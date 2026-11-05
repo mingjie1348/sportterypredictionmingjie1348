@@ -1,0 +1,11 @@
+# 竞彩足球预测系统 — 运行依赖 (Python 3.9+)
+# 安装: pip install -r requirements.txt
+#
+# 说明:
+#   - 前四项为主线必需 (run.py doctor 会逐个检查)
+#   - SWOT 高级情报抓取的 Node 依赖见 package.json (npm install, 可选)
+
+requests>=2.25        # HTTP 抓取 (体彩/nowscore/500.com/leisu)
+reportlab>=3.6        # PDF 报告生成
+pypdf>=3.0            # PDF 合并/校验
+pillow>=9.0           # 图片处理 (报告配图)

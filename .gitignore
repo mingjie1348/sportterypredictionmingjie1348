@@ -1,0 +1,97 @@
+__pycache__/
+*.pyc
+*.pyo
+nowscore_cache/
+node_modules/
+*.log
+.DS_Store
+
+# --- 本地运行时产物（不入库）---
+*.zip
+*.jpg
+sporttery_ultra_6.5_*/
+predictions/sporttery_history.db
+predictions/swot_data_fast.json
+predictions/swot_links_temp.json
+predictions/team_ratings.json
+predictions/deep_analysis.md
+predictions/history_analysis.md
+predictions/half_full_empirical.json
+predictions/pred_20260725_*.json
+predictions/pred_20260726_210_217.json
+predictions/pred_20260730_*.json
+predictions/report_20260725_*.pdf
+verify_2026072[1235].html
+verify_20260725.pdf
+predictions/verify_*.json
+predictions/historical_odds.db.bak
+
+# --- Ultra 7.8: 历史验证报告/中间产物不入库 ---
+verify_*.html
+verify_*.pdf
+predictions/verify-analysis-*/
+predictions/prediction-analysis-*/
+# 所有历史预测JSON和PDF报告(仅保留最新一期)
+predictions/pred_2026072*.json
+predictions/report_2026072*.pdf
+predictions/report_2026072*.html
+
+# --- 数据库文件(大文件, 不入库) ---
+sporttery.db
+*.db.bak
+predictions/*.db
+
+# --- 运行时数据产物(不入库) ---
+predictions/league_calibration.json
+predictions/memory_store.json
+predictions/swot_data_refreshed.json
+
+# --- 所有预测输出和报告(不入库, 仅保留代码) ---
+predictions/pred_*.json
+predictions/report_*.pdf
+predictions/report_*.html
+
+# --- 临时/调试文件 ---
+downloaded_files/
+# 注意: solve_waf_*.js 是运行必需依赖, 必须纳入版本控制 (ERR-20260731-001/ERR-20260804-001)
+waf_script_*.js
+analysis_report_*.html
+renderData.json
+.wbtest_venv/
+
+# --- 生成报告与产物 ---
+# P2-9 (Ultra 13.10, 2026-08-16): 顶层 bet_guide_*.html / pred_*.pdf 是每日交付物,
+# 仓库策略=最新一期入库(此前每次都要 git add -f, 容易漏提交), 故不再忽略;
+# 历史积累由人工定期清理, 分析类HTML继续忽略
+prediction-analysis-*.html
+verify_analysis_*.html
+
+# 预测归档与 HTML 分析报告目录
+predictions/archive/
+predictions/draw-fix-*/
+predictions/*-review/
+predictions/*-result-review/
+predictions/*-guide-review/
+
+# 分析脚本输出（scripts/analyze_*.py → *_analysis.json）
+predictions/*_analysis.json
+
+# lab/数据采集管线输出 (lab/run_pipeline.py → 训练/回测产物)
+predictions/predictions.csv
+predictions/feature_importance.csv
+predictions/backtest_results.json
+
+# qiumiwu 前瞻赛程缓存 + 对比报告
+predictions/qiumiwu_schedule.json
+predictions/compare_*.md
+
+# 工具/AI 助手产出的审查报告与草稿（非项目代码）
+.workbuddy/
+.trae-html-share-packages/
+code-review-sporttery/
+deep-factor-analysis/
+
+# --- 基线补齐 (2026-11-05): 回归库备份与已生成的报告资源包不入库 ---
+predictions/backups/
+review-260814/
+match-009-swot-analysis/

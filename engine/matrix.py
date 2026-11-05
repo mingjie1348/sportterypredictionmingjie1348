@@ -1,0 +1,94 @@
+"""engine.matrix — 比分概率矩阵计算（含负二项 + Dixon-Coles + 二元泊松）
+
+从 v215_e2e.py 迁入，行为完全一致。
+_MU / UPGRADES 通过依赖注入传入，保持纯函数可测性。
+"""
+from __future__ import annotations
+
+from .math import negbin_pmf, poisson, skellam_pmf
+from .stats import dynamic_dc_rho
+
+# 二元泊松共同冲击系数 (单一真源)
+BP_RHO = 0.12
+
+# 联赛特定离散参数 r (数据驱动, 运行时从 model_upgrades 加载)
+# 默认空 dict 时使用自适应启发式
+LEAGUE_R_PARAM = {}
+
+# 联赛特定半场进球比例 (运行时从 model_upgrades 加载, 默认 0.45)
+LEAGUE_HT_RATIO = {}
+
+# 各联赛 r 参数样本量 (运行时从 model_upgrades 加载, 用于自适应 TTG 权重)
+LEAGUE_R_N = {}
+
+
+def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
+                      mu=None, upgrades=None):
+    """计算比分概率矩阵 (10×10 + 负二项 + Dixon-Coles + 二元泊松)
+
+    Args:
+        mu: 模型升级对象 (提供 bp_matrix), None 时跳过二元泊松混合
+        upgrades: 升级开关 dict, None 时跳过二元泊松混合
+    """
+    probs = {}
+    total_lam = lam_h + lam_a
+    r_param = LEAGUE_R_PARAM.get(league, 0)
+    if r_param <= 0:
+        r_param = max(6.0, min(14.0, 10.0 + (total_lam - 2.5) * 1.5))
+
+    _MAX_GOALS = 10
+    for i in range(_MAX_GOALS):
+        for j in range(_MAX_GOALS):
+            if use_negbin:
+                p = negbin_pmf(i, lam_h, r=r_param) * negbin_pmf(j, lam_a, r=r_param)
+            else:
+                p = poisson(i, lam_h) * poisson(j, lam_a)
+            probs[f"{i}-{j}"] = p
+
+    total_p = sum(probs.values())
+    if total_p > 0:
+        for k in probs:
+            probs[k] /= total_p
+
+    if use_dc:
+        rho = dynamic_dc_rho(lam_h, lam_a)
+        if '0-0' in probs:
+            probs['0-0'] *= (1 - lam_h * lam_a * rho)
+        if '1-0' in probs:
+            probs['1-0'] *= (1 + lam_a * rho)
+        if '0-1' in probs:
+            probs['0-1'] *= (1 + lam_h * rho)
+        if '1-1' in probs:
+            probs['1-1'] *= (1 - rho)
+        total_p = sum(probs.values())
+        if total_p > 0:
+            for k in probs:
+                probs[k] /= total_p
+
+    # 二元泊松共同冲击混合 (依赖 mu + upgrades, 缺省时跳过)
+    if mu and (upgrades or {}).get('bivariate_poisson'):
+        try:
+            _bp = mu.bp_matrix(lam_h, lam_a, rho=BP_RHO, max_goals=_MAX_GOALS - 1)
+            if _bp:
+                for _bi in range(_MAX_GOALS):
+                    for _bj in range(_MAX_GOALS):
+                        _bk = f"{_bi}-{_bj}"
+                        _bpv = _bp.get((_bi, _bj), 0.0)
+                        if _bk in probs:
+                            probs[_bk] = 0.5 * probs[_bk] + 0.5 * _bpv
+                _tp = sum(probs.values())
+                if _tp > 0:
+                    for _bk in probs:
+                        probs[_bk] /= _tp
+        except Exception:
+            pass
+
+    margin_probs = {}
+    for k in range(-10, 11):
+        margin_probs[k] = skellam_pmf(k, lam_h, lam_a)
+    tail = max(0.0, 1.0 - sum(margin_probs.values()))
+    pos_share = lam_h / (lam_h + lam_a) if (lam_h + lam_a) > 0 else 0.5
+    margin_probs[11] = tail * pos_share
+    margin_probs[-11] = tail * (1 - pos_share)
+
+    return probs, margin_probs

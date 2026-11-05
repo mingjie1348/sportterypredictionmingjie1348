@@ -1,0 +1,182 @@
+{
+ "version": "Ultra 13.14-clean",
+ "generated_at": "2026-08-16 05:55:24",
+ "total_had_sample": 4327,
+ "total_hhad_sample": 2453,
+ "total_conflict_sample": 4329,
+ "description": "官方API核对数据(score_verified=1)重建 — 原3274场版本基于被污染的bulk导入(平局率33.1%, 物理不可能), 已于2026-08-16作废备份",
+ "data_quality": {
+  "filter": "score_verified=1",
+  "base_draw_rate": 0.255,
+  "note": "样本门槛(n>=100等)由引擎侧自动过滤小样本单元"
+ },
+ "draw_change": {
+  "description": "平局赔率变动方向与赛果关系 (官方核对数据重建)",
+  "base_draw_rate": 0.255,
+  "变动": {
+   "上升": {
+    "n": 1626,
+    "draw_rate": 0.234,
+    "home_rate": 0.459,
+    "away_rate": 0.308
+   },
+   "不变": {
+    "n": 1320,
+    "draw_rate": 0.259,
+    "home_rate": 0.415,
+    "away_rate": 0.326
+   },
+   "下降": {
+    "n": 1381,
+    "draw_rate": 0.277,
+    "home_rate": 0.405,
+    "away_rate": 0.319
+   }
+  }
+ },
+ "conflict_signal": {
+  "description": "HAD/HHAD矛盾信号 (官方核对数据重建, 静态终赔口径)",
+  "conflict_distribution": {},
+  "confidence_diff": {
+   "HAD自信度更高(>5pp)": {
+    "n": 2065,
+    "had_accuracy": 62.3,
+    "hhad_可靠度": 0.365
+   },
+   "HAD略高(2~5pp)": {
+    "n": 159,
+    "had_accuracy": 53.5,
+    "hhad_可靠度": 0.245
+   },
+   "HAD-HHAD接近(±2pp)": {
+    "n": 230,
+    "had_accuracy": 40.9,
+    "hhad_可靠度": 0.261
+   },
+   "HHAD略高(-5~-2pp)": {
+    "n": 190,
+    "had_accuracy": 49.5,
+    "hhad_可靠度": 0.2
+   },
+   "HHAD自信度更高(<-5pp)": {
+    "n": 1685,
+    "had_accuracy": 42.3,
+    "hhad_可靠度": 0.307
+   }
+  },
+  "conflict_patterns": {}
+ },
+ "had_hhad_linkage": {
+  "description": "HAD-HHAD主赔联动信号 (官方核对数据重建)",
+  "both_down": {
+   "n": 1072,
+   "home_rate": 0.448
+  },
+  "both_up": {
+   "n": 1381,
+   "home_rate": 0.329
+  }
+ },
+ "had_change_detail": {
+  "description": "HAD赔率变动幅度分层信号(概率口径, 官方核对数据重建)",
+  "direction": {
+   "上升(概率↑赔率↓)": {
+    "n": 1733,
+    "home_rate": 0.505,
+    "draw_rate": 0.246,
+    "away_rate": 0.249
+   },
+   "下降(概率↓赔率↑)": {
+    "n": 1926,
+    "home_rate": 0.366,
+    "draw_rate": 0.264,
+    "away_rate": 0.37
+   },
+   "不变": {
+    "n": 668,
+    "home_rate": 0.409,
+    "draw_rate": 0.254,
+    "away_rate": 0.337
+   }
+  },
+  "magnitude_bins": {
+   "-5~5pp": {
+    "n": 3730,
+    "home_rate": 0.427,
+    "draw_rate": 0.255,
+    "away_rate": 0.318
+   },
+   "<-5pp": {
+    "n": 295,
+    "home_rate": 0.349,
+    "draw_rate": 0.271,
+    "away_rate": 0.38
+   },
+   ">5pp": {
+    "n": 302,
+    "home_rate": 0.526,
+    "draw_rate": 0.238,
+    "away_rate": 0.235
+   }
+  }
+ },
+ "odds_movement": {
+  "description": "体彩初赔→终赔变动方向与命中率关系 (官方核对数据重建)",
+  "version": "Ultra 13.14-clean",
+  "threshold": 0.05,
+  "baseline_home": 0.428,
+  "baseline_draw": 0.255,
+  "baseline_away": 0.317,
+  "h": {
+   "上升": {
+    "n": 1628,
+    "hit_rate": 0.316,
+    "lr": 0.739
+   },
+   "下降": {
+    "n": 1240,
+    "hit_rate": 0.452,
+    "lr": 1.055
+   },
+   "不变": {
+    "n": 1459,
+    "hit_rate": 0.533,
+    "lr": 1.245
+   }
+  },
+  "d": {
+   "上升": {
+    "n": 1626,
+    "hit_rate": 0.234,
+    "lr": 0.916
+   },
+   "下降": {
+    "n": 1381,
+    "hit_rate": 0.277,
+    "lr": 1.084
+   },
+   "不变": {
+    "n": 1320,
+    "hit_rate": 0.259,
+    "lr": 1.015
+   }
+  },
+  "a": {
+   "上升": {
+    "n": 1753,
+    "hit_rate": 0.248,
+    "lr": 0.782
+   },
+   "下降": {
+    "n": 1636,
+    "hit_rate": 0.352,
+    "lr": 1.112
+   },
+   "不变": {
+    "n": 938,
+    "hit_rate": 0.384,
+    "lr": 1.212
+   }
+  }
+ }
+}
