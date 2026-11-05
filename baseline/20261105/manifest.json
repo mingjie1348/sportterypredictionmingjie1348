@@ -1,0 +1,102 @@
+{
+  "baseline_date": "2026-11-05",
+  "generated_at": "2026-11-05 20:03:42 +08:00",
+  "purpose": "只读基线快照：代码提交 09cb569 对应的回归库与验证产物副本，不含任何逻辑变更",
+  "readonly": true,
+  "naming_note": "源文件 verify_*.pdf / verify_*.html 命中 .gitignore 全局忽略规则，归档副本改名以可入库，未修改 .gitignore 中这些规则",
+  "regression_db": {
+    "file": "regression.db",
+    "source_path": "predictions/regression.db",
+    "source_mtime": "2026-11-05 19:58:51",
+    "sha256": "011A8C4F744298CFF2309E56648C938FD9037851EC0E640D26BE3BB55C547111",
+    "size_bytes": 53248,
+    "verify_history_rows": 52,
+    "batches": [
+      {
+        "verify_date": "2026-08-16",
+        "rows": 27,
+        "had_rate": 37.04,
+        "hhad_rate": 48.15,
+        "avg_roi": -35.15,
+        "brier_score": 0.2762,
+        "created_at": "2026-11-01 16:59:11"
+      },
+      {
+        "verify_date": "2026-11-01",
+        "rows": 20,
+        "had_rate": 75.0,
+        "hhad_rate": 35.0,
+        "avg_roi": 40.63,
+        "brier_score": 0.2291,
+        "created_at": "2026-11-05 19:58:51"
+      },
+      {
+        "verify_date": "2026-11-03",
+        "rows": 5,
+        "had_rate": 60.0,
+        "hhad_rate": 20.0,
+        "avg_roi": 4.2,
+        "brier_score": 0.2581,
+        "created_at": "2026-11-04 21:24:49"
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "file": "20261101_verify_report.pdf",
+      "source_path": "verify_20261101.pdf",
+      "source_mtime": "2026-11-05 19:58:52",
+      "sha256": "649126EA094422CFF9C3F8321F87F3F96D3E9CBFE3CC5F05648D181C6BFB0556",
+      "size_bytes": 58544
+    },
+    {
+      "file": "20261101_verify_analysis.html",
+      "source_path": "verify_analysis_20261101.html",
+      "source_mtime": "2026-11-05 19:58:52",
+      "sha256": "4070BA0F169F93157C401BD923861950488FB63CC16A37A3B6E2DD088B091B90",
+      "size_bytes": 19964
+    },
+    {
+      "file": "20261103_verify_report.pdf",
+      "source_path": "verify_20261103.pdf",
+      "source_mtime": "2026-11-04 21:24:50",
+      "sha256": "04AC315E399A7FF73FDD413DA11D680D5B63A404CEF6505F73735683765102BB",
+      "size_bytes": 38914
+    },
+    {
+      "file": "20261103_verify_analysis.html",
+      "source_path": "verify_analysis_20261103.html",
+      "source_mtime": "2026-11-04 21:24:50",
+      "sha256": "41D137BA084049A6D9AF786AD80D387DF41BEF6F7B99C647BF7019B5BA74821B",
+      "size_bytes": 10074
+    }
+  ],
+  "known_anomalies": [
+    {
+      "item": "predictions/backups/regression_20261105_194953.db",
+      "fact": "0 字节",
+      "source_mtime": "2026-11-05 19:49:53",
+      "note": "疑似中断的备份；仅记录事实，未归档该文件"
+    },
+    {
+      "item": "2026-11-01 / 周日011",
+      "fact": "pred_had_odds=0.0，roi_return=NULL",
+      "note": "赔率缺失进入报告展示，HTML 显示为 @0.0"
+    },
+    {
+      "item": "2026-11-01 验证报告",
+      "fact": "HTML 显示 Brier N/A；verify_stats.brier_score=0.2291",
+      "note": "同批次 20 条 brier_score 均为 NULL，展示与统计口径不一致，原因未能确认"
+    },
+    {
+      "item": "verify_history 2026-11-01",
+      "fact": "created_at 被重跑覆盖为 2026-11-05 19:58:51",
+      "note": "表上有 UNIQUE(verify_date, match_key)，同一批次重跑会原地覆盖，无历史版本"
+    },
+    {
+      "item": "predictions/regression.db",
+      "fact": "归档前观察到 mtime 由 2026-11-05 19:55:13 变为 19:58:51",
+      "note": "盘点后至归档前发生了同批次再次验证（行数仍 52），本次快照取 19:58:51 版本"
+    }
+  ]
+}
