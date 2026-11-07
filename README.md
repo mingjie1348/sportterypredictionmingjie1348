@@ -54,15 +54,31 @@ python run.py simulate                    # 模拟投注 (自动选最新预测)
 python run.py -- model_upgrades.py        # 重训 odds_calibrator / dc_model
 ```
 
-非 git 仓库或未安装 git 时同步自动跳过；也可显式加 `--no-sync`。
+非 git 仓库、未配置 origin 远端或未安装 git 时同步自动跳过；网络不可达时降级为警告、不阻塞主流程；结构性失败（如本地与远端分叉）仍会阻塞。也可显式加 `--no-sync`。
 
 ### 产物
 
 | 文件 | 说明 |
 |---|---|
-| `predictions/pred_<开盘日>_<周X>.json` | 结构化预测结论（HAD/HHAD/比分/总进球/半全场） |
-| `pred_<日期>_<周X>.pdf` | 预测报告（手机阅读优化） |
-| `bet_guide_<日期>_<周X>.html` | 四档主推 + 三票方案（稳胆 60% / 平衡 30% / 高命中 10%） |
+| `predictions/pred_<开盘日>_<周X>.json` | 结构化预测结论（HAD/HHAD/比分/总进球/半全场），仍在 `predictions/` |
+| `outputs/pred_pdf/pred_<日期>_<周X>.pdf` | 预测报告（手机阅读优化） |
+| `outputs/bet_guide/bet_guide_<日期>_<周X>.html` | 四档主推 + 三票方案（稳胆 60% / 平衡 30% / 高命中 10%） |
+| `outputs/verify/verify_<日期>.pdf`、`outputs/verify/verify_analysis_<日期>.html` | 赛果验证报告与逐场分析 |
+
+`outputs/` 整体不入库（见 `.gitignore`），只读的历史基线保存在 `baseline/`（如 `baseline/20261105/`）。
+
+### 工程结构
+
+| 目录 / 文件 | 职责 |
+|---|---|
+| `v215_e2e.py` | 预测主入口（取数 → 多源融合 → 七步预测 → 写 JSON + PDF） |
+| `v215_verify.py` | 验证/复盘入口（取赛果 → 比对 → 写回归库 → 出报告） |
+| `engine/` | 预测算法分层：`math`、`stats`、`scenario`、`matrix`、`markets`、`form`、`odds`、`fusion`、`fusion_pipeline`、`hhad_pipeline`、`lambda_model`、`lambda_adjust`、`lambda_pipeline`、`odds_pipeline`、`odds_change`、`odds_calibration`、`score_predictions`、`score_calibration`、`calibration`、`advanced_calibration`、`confidence`、`confidence_calc`、`cross_market`、`data_extract`、`quality`、`intent`、`formatting`；`engine/predict.py` 提供 `predict_match` |
+| `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`cache`、`feedback`、`history` |
+| `presentation/` | 展示层：`report_pdf`、`report_html`、`formatters`、`result_builder` |
+| `config/` | 配置与标定加载：`settings`、`calibration_loader` |
+| `domain/` | 领域模型与规则：`models`、`enums`、`rules` |
+| `calibrate/` | 训练入口：`trainer` |
 
 ### 文档
 
