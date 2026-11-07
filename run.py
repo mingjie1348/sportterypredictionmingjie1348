@@ -285,6 +285,10 @@ def main():
         if not cmd:
             print('[run] 缺少命令')
             return 2
+        # Python 脚本显式经解释器执行 (Windows 直接执行 .py 会报 WinError 193)
+        script = cmd[0] if os.path.isabs(cmd[0]) else os.path.join(SCRIPT_DIR, cmd[0])
+        if cmd[0].endswith('.py') or os.path.isfile(script):
+            cmd = [sys.executable, script] + cmd[1:]
     elif first in COMMANDS:
         script = os.path.join(SCRIPT_DIR, COMMANDS[first])
         cmd = [sys.executable, script] + args[1:]
