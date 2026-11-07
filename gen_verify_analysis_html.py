@@ -74,6 +74,8 @@ def generate(verify_date=None):
         return None
     rows = conn.execute(
         'SELECT * FROM verify_history WHERE verify_date=? ORDER BY match_key', (verify_date,)).fetchall()
+    stats_row = conn.execute(
+        'SELECT brier_score FROM verify_stats WHERE verify_date=?', (verify_date,)).fetchone()
     conn.close()
     if not rows:
         print(f'[错误] {verify_date} 无验证数据')
@@ -82,12 +84,18 @@ def generate(verify_date=None):
     # 汇总统计
     tot = len(rows)
     hits = {k: sum(1 for r in rows if r[HIT_COLS[k]] == 1) for k in PLAY_KEYS}
-    roi = sum((r['roi_return'] or 0) for r in rows)
-    roi_pct = roi / tot * 100 if tot else 0
+    # 无投注记录(roi_return=NULL, 通常为赔率缺失)不参与 ROI 分母
+    roi_rows = [r for r in rows if r['roi_return'] is not None]
+    roi_pct = (sum(r['roi_return'] for r in roi_rows) / len(roi_rows) * 100) if roi_rows else 0
     brier_vals = [r['brier_score'] for r in rows if r['brier_score'] is not None]
     rps_vals = [r['rps_score'] for r in rows if r['rps_score'] is not None]
     ll_vals = [r['log_loss'] for r in rows if r['log_loss'] is not None]
     brier = sum(brier_vals) / len(brier_vals) if brier_vals else None
+    brier_note = ''
+    # 逐场 brier_score 未落库时, 回退到 verify_stats 的批次口径 (只读, 不改库)
+    if brier is None and stats_row is not None and stats_row['brier_score'] is not None:
+        brier = stats_row['brier_score']
+        brier_note = f'批次口径, n={tot}'
     rps = sum(rps_vals) / len(rps_vals) if rps_vals else None
     logloss = sum(ll_vals) / len(ll_vals) if ll_vals else None
     had_rate = hits['had'] / tot * 100 if tot else 0
@@ -98,6 +106,10 @@ def generate(verify_date=None):
     w_in_d = [r for r in draw_rows if r['pred_had_dir'] == '胜']  # 预测胜实际平
 
     # 每场行
+    def _odds_txt(o):
+        """赔率展示: None/0 视为缺失, 不显示 @0.0"""
+        return f'{float(o):g}' if float(o or 0) > 0 else '赔率缺失'
+
     def _cell(pred_txt, act, key, r):
         ok = r[HIT_COLS[key]] == 1
         cls = 'c-hit' if ok else 'c-miss'
@@ -108,10 +120,16 @@ def generate(verify_date=None):
         score = f"{r['home_score']}-{r['away_score']}"
         n_hit = sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] == 1)
         row_cls = 'row-win' if r['had_hit'] == 1 else 'row-lose'
+        had_odds = _odds_txt(r['pred_had_odds'])
+        hhad_odds = _odds_txt(r['pred_hhad_odds'])
+        had_txt = (f'胜平负 <b>{r["pred_had_dir"]}</b>@{had_odds}' if had_odds != '赔率缺失'
+                   else f'胜平负 <b>{r["pred_had_dir"]}</b>（赔率缺失）')
+        hhad_txt = (f'让球 <b>{r["pred_hhad_dir"]}</b>@{hhad_odds}' if hhad_odds != '赔率缺失'
+                    else f'让球 <b>{r["pred_hhad_dir"]}</b>（赔率缺失）')
         body_rows += (f'<tr class="{row_cls}"><td class="no">{r["match_key"].replace("周", "周")}</td>'
                       f'<td class="teams"><b>{r["home"]}</b> vs {r["away"]}<div class="final">{score}</div></td>'
-                      + _cell(f'胜平负 <b>{r["pred_had_dir"]}</b>@{r["pred_had_odds"]}', r['actual_had'] or r['had_result'], 'had', r)
-                      + _cell(f'让球 <b>{r["pred_hhad_dir"]}</b>@{r["pred_hhad_odds"]}', r['actual_hhad'] or r['hhad_result'], 'hhad', r)
+                      + _cell(had_txt, r['actual_had'] or r['had_result'], 'had', r)
+                      + _cell(hhad_txt, r['actual_hhad'] or r['hhad_result'], 'hhad', r)
                       + f'<td class="c-meta">{n_hit}/5 种玩法命中</td></tr>')
 
     # 命中矩阵
@@ -158,6 +176,7 @@ def generate(verify_date=None):
 
     date_disp = verify_date
     kpi_brier = f'{brier:.3f}' if brier is not None else 'N/A'
+    kpi_brier_label = f'Brier({brier_note})' if brier_note else 'Brier(越低越好)'
     kpi_rps = f'{rps:.3f}' if rps is not None else 'N/A'
     kpi_ll = f'{logloss:.2f}' if logloss is not None else 'N/A'
 
@@ -200,7 +219,7 @@ tr.row-win{{background:#f0fdf4}} tr.row-lose{{background:#fff1f2}}
 <div class="grid5">{rings}</div>
 <div class="kpis">
   <div class="kpi"><b style="color:#16a34a">{roi_pct:+.1f}%</b><span>累计ROI(固定1单位)</span></div>
-  <div class="kpi"><b>{kpi_brier}</b><span>Brier(越低越好)</span></div>
+  <div class="kpi"><b>{kpi_brier}</b><span>{kpi_brier_label}</span></div>
   <div class="kpi"><b>{kpi_rps}</b><span>RPS(越低越好)</span></div>
   <div class="kpi"><b>{had_rate:.1f}%</b><span>胜平负准确率</span></div>
 </div></div>

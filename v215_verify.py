@@ -2515,8 +2515,10 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
              int(half_parts[1]) if len(half_parts) > 1 and half_parts[1].isdigit() else 0,
              v.get('actual_had', ''), v.get('actual_hhad', ''),
              v.get('goal_line', 0), v.get('total_goals', 0),
-             v.get('pred_had_dir', ''), float(v.get('pred_had_odds') or 0),
-             v.get('pred_hhad_dir', ''), float(v.get('pred_hhad_odds') or 0),
+             v.get('pred_had_dir', ''),
+             float(v.get('pred_had_odds')) if v.get('pred_had_odds') not in (None, '') else None,
+             v.get('pred_hhad_dir', ''),
+             float(v.get('pred_hhad_odds')) if v.get('pred_hhad_odds') not in (None, '') else None,
              v.get('pred_top3', ''), v.get('pred_score_main', ''),
              # Ultra 13.5: 无预测场次 had_hit=None → 入库NULL (不参与命中率统计)
              None if v.get('had_hit') is None else (1 if v.get('had_hit') else 0),
