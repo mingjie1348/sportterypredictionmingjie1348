@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-04 21:57:08"
+  "updated": "2026-11-07 16:03:01"
  },
  "teams": {
   "金泉尚武": {
@@ -453,7 +453,8 @@
   "纽卡斯尔": {
    "aliases": [
     "纽卡素",
-    "Newcastle United"
+    "Newcastle United",
+    "纽卡斯尔联"
    ],
    "sources": {
     "nowscore": [
@@ -461,6 +462,9 @@
     ],
     "en": [
      "Newcastle United"
+    ],
+    "leisu": [
+     "纽卡斯尔联"
     ]
    }
   },
@@ -561,7 +565,8 @@
   "诺丁汉": {
    "aliases": [
     "诺定咸",
-    "Nottingham Forest"
+    "Nottingham Forest",
+    "诺丁汉森林"
    ],
    "sources": {
     "nowscore": [
@@ -569,6 +574,9 @@
     ],
     "en": [
      "Nottingham Forest"
+    ],
+    "leisu": [
+     "诺丁汉森林"
     ]
    }
   },
@@ -767,6 +775,9 @@
     ],
     "en": [
      "Bayern Munich"
+    ],
+    "leisu": [
+     "拜仁慕尼黑"
     ]
    }
   },
@@ -1719,6 +1730,9 @@
     ],
     "en": [
      "Sparta Prague"
+    ],
+    "qiumiwu": [
+     "布拉格斯巴达"
     ]
    }
   },
@@ -2525,6 +2539,9 @@
     "en": [
      "Union SG",
      "Union Saint-Gilloise"
+    ],
+    "qiumiwu": [
+     "圣吉罗斯"
     ]
    }
   },
@@ -2532,7 +2549,8 @@
    "aliases": [
     "皇家贝蒂斯",
     "Betis",
-    "Real Betis"
+    "Real Betis",
+    "埃尔沃斯贝格"
    ],
    "sources": {
     "nowscore": [
@@ -2541,6 +2559,9 @@
     "en": [
      "Betis",
      "Real Betis"
+    ],
+    "leisu": [
+     "埃尔沃斯贝格"
     ]
    }
   },
@@ -2877,6 +2898,9 @@
    "sources": {
     "short": [
      "波兹南莱赫"
+    ],
+    "qiumiwu": [
+     "波兹南莱赫"
     ]
    }
   },
@@ -3176,11 +3200,15 @@
   },
   "莱红牛": {
    "aliases": [
-    "RasenBallsport Leipzig"
+    "RasenBallsport Leipzig",
+    "RB莱比锡"
    ],
    "sources": {
     "en": [
      "RasenBallsport Leipzig"
+    ],
+    "leisu": [
+     "RB莱比锡"
     ]
    }
   },
@@ -3216,11 +3244,19 @@
   },
   "不来梅": {
    "aliases": [
-    "Werder Bremen"
+    "Werder Bremen",
+    "不莱梅",
+    "云达不莱梅"
    ],
    "sources": {
     "en": [
      "Werder Bremen"
+    ],
+    "qiumiwu": [
+     "不莱梅"
+    ],
+    "leisu": [
+     "云达不莱梅"
     ]
    }
   },
@@ -3266,11 +3302,19 @@
   },
   "埃沃斯堡": {
    "aliases": [
-    "Elversberg"
+    "Elversberg",
+    "艾禾斯堡",
+    "埃尔沃斯贝格"
    ],
    "sources": {
     "en": [
      "Elversberg"
+    ],
+    "qiumiwu": [
+     "艾禾斯堡"
+    ],
+    "leisu": [
+     "埃尔沃斯贝格"
     ]
    }
   },
@@ -3984,6 +4028,9 @@
    "sources": {
     "qiumiwu": [
      "拉科鲁尼亚"
+    ],
+    "leisu": [
+     "拉科鲁尼亚"
     ]
    }
   },
@@ -4024,6 +4071,93 @@
    "sources": {
     "leisu": [
      "卡迪夫城"
+    ]
+   }
+  },
+  "费伦茨": {
+   "aliases": [
+    "费伦茨瓦罗斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "费伦茨瓦罗斯"
+    ]
+   }
+  },
+  "萨迪纳摩": {
+   "aliases": [
+    "萨格勒布迪纳摩"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "萨格勒布迪纳摩"
+    ]
+   }
+  },
+  "帕梅拉斯": {
+   "aliases": [
+    "帕尔梅拉斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "帕尔梅拉斯"
+    ]
+   }
+  },
+  "朴次茅斯": {
+   "aliases": [
+    "朴茨茅斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "朴茨茅斯"
+    ],
+    "leisu": [
+     "朴茨茅斯"
+    ]
+   }
+  },
+  "弗洛西诺": {
+   "aliases": [
+    "弗洛西诺内",
+    "弗罗西诺内"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "弗洛西诺内"
+    ],
+    "leisu": [
+     "弗罗西诺内"
+    ]
+   }
+  },
+  "珀斯": {
+   "aliases": [
+    "珀斯光荣"
+   ],
+   "sources": {
+    "leisu": [
+     "珀斯光荣"
+    ]
+   }
+  },
+  "纽喷气机": {
+   "aliases": [
+    "纽卡斯尔喷气机"
+   ],
+   "sources": {
+    "leisu": [
+     "纽卡斯尔喷气机"
+    ]
+   }
+  },
+  "洛城银河": {
+   "aliases": [
+    "洛杉矶银河"
+   ],
+   "sources": {
+    "leisu": [
+     "洛杉矶银河"
     ]
    }
   }
