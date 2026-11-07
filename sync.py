@@ -77,8 +77,18 @@ def sync(check_only=False):
         print((r.stderr or '').strip()[-300:])
         return 2
 
+    # 1.5) 解析远端跟踪分支: 优先当前分支 upstream, 取不到回退 origin/master
+    r = _run(git, ['-C', repo, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+    remote_ref = (r.stdout or '').strip() if r.returncode == 0 else ''
+    if not remote_ref:
+        remote_ref = 'origin/master'
+        if _run(git, ['-C', repo, 'rev-parse', '--verify', remote_ref]).returncode != 0:
+            print('[sync] ℹ️ 无可用远端跟踪分支 (upstream 与 origin/master 均不可用), 跳过同步')
+            return 0
+    remote_name, _, remote_branch = remote_ref.partition('/')
+
     # 2) 比较本地 HEAD 与远端
-    r = _run(git, ['-C', repo, 'rev-parse', 'HEAD', 'origin/master'])
+    r = _run(git, ['-C', repo, 'rev-parse', 'HEAD', remote_ref])
     if r.returncode != 0:
         print('[sync] ⚠️ 无法读取分支状态 (可能无远端分支):')
         print((r.stderr or '').strip()[-200:])
@@ -95,14 +105,14 @@ def sync(check_only=False):
 
     if check_only:
         ahead_behind = _run(git, ['-C', repo, 'rev-list', '--left-right', '--count',
-                                  'HEAD...origin/master'])
+                                  f'HEAD...{remote_ref}'])
         print(f'[sync] 有更新可拉取 (本地 {local[:7]} → 远端 {remote[:7]})')
         if ahead_behind.returncode == 0:
             print(f'[sync] {ahead_behind.stdout.strip()}')
         return 0
 
     # 3) 快进拉取 (只快进, 安全)
-    r = _run(git, ['-C', repo, 'pull', '--ff-only', 'origin', 'master'])
+    r = _run(git, ['-C', repo, 'pull', '--ff-only', remote_name, remote_branch])
     if r.returncode == 0:
         print('[sync] ✅ 已同步到最新')
         out = (r.stdout or '').strip()
