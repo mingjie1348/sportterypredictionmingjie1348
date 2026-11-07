@@ -23,7 +23,7 @@ gen_bet_guide_html.py — 投注选择显性化指南 (HTML, 数据驱动)
 用法:
   python3 gen_bet_guide_html.py <pred_json路径>        # 指定预测文件
   python3 gen_bet_guide_html.py                        # 最新预测文件
-输出: {SPORTTERY_WORKSPACE|脚本目录}/bet_guide_YYYYMMDD_周X.html
+输出: outputs/bet_guide/bet_guide_YYYYMMDD_周X.html (生成物统一目录, 不入库)
 """
 
 import os
@@ -636,9 +636,11 @@ h1{{font-size:21px;font-weight:800}}
 <div class="foot">基于 {base} {len(cards)} 场预测 · 四档主推 + 首推参考 + 三票方案 · 仅供研究学习，不构成投注建议</div>
 </body></html>'''
 
-    # 交付物输出到脚本所在目录 (/workspace/sporttery, 用户可见可打开)
-    # 运行数据(pred JSON)仍在 SPORTTERY_WORKSPACE 隐藏目录, 仅最终指南落地用户区
-    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f'bet_guide_{base}.html')
+    # 交付物统一输出到 outputs/bet_guide/ (生成物不入库, 见 .gitignore)
+    # 运行数据(pred JSON)仍留在 SPORTTERY_WORKSPACE / predictions 目录
+    _out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'outputs', 'bet_guide')
+    os.makedirs(_out_dir, exist_ok=True)
+    out_path = os.path.join(_out_dir, f'bet_guide_{base}.html')
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(html)
     print(f'[指南] 已生成: {out_path} (四档: 🎯{n_draw} ✅{n_single} ⚠️{n_cover} 🚫{n_avoid} | '

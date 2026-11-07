@@ -3394,7 +3394,10 @@ def main():
     html = html.replace('</div>\n</body>', regression_section + '\n\n</div>\n</body>')
 
     # Ultra 8.2: 直接从HTML字符串生成PDF (不保存HTML文件)
-    pdf_file = os.path.join(REPORT_DIR, f'verify_{date_str.replace("-","")}.pdf')
+    # 验证产物统一输出到 outputs/verify/ (生成物不入库, 见 .gitignore)
+    _verify_out_dir = os.path.join(REPORT_DIR, 'outputs', 'verify')
+    os.makedirs(_verify_out_dir, exist_ok=True)
+    pdf_file = os.path.join(_verify_out_dir, f'verify_{date_str.replace("-","")}.pdf')
     try:
         from gen_verify_pdf import generate_verify_pdf
         generate_verify_pdf(html, pdf_file)

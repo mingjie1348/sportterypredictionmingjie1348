@@ -1,11 +1,235 @@
-"""engine.predict — 预测引擎层接口
+"""engine.predict — predict_match 核心编排 (predict_match 主体)
 
-当前通过 re-export v215_e2e.predict_match 建立接口，后续将逐步把
-七步预测的纯计算逻辑（概率融合、Shin 校准、Poisson 比分矩阵、平局窗口、
-SWOT 融合、置信度分级）迁入本模块，去除其中的 IO 依赖。
+从 v215_e2e.py `predict_match` 迁入，行为完全一致。
+九步 pipeline 串联: 数据提取 → 赔率解析 → λ计算 → 0-0校准 →
+四源融合 → 比分预测 → HHAD融合 → 置信度 → 结果装配。
 
-保证: from engine.predict import predict_match 与原 v215_e2e.predict_match 行为完全一致。
+v215 特有回调/常量通过 runtime 字典注入，避免循环依赖。
 """
-from v215_e2e import predict_match
+from engine.math import shin_method, power_method, pool_margin, kelly_criterion
+from engine.stats import ensemble_fuse
+from engine.calibration import calibrate_probabilities, post_fusion_hhad_draw_calibration
+from engine.fusion import compute_fuse_weights
+from engine.odds_change import apply_odds_change_analysis_calibration
+from engine.cross_market import compute_cross_market_value, _hhad_display_label
+from engine.form import exponential_decay_form
+from engine.data_extract import extract_market_data
+from engine.odds_pipeline import run_odds_pipeline
+from engine.lambda_pipeline import run_lambda_pipeline
+from engine.score_calibration import apply_zero_zero_calibration
+from engine.fusion_pipeline import run_fusion_pipeline
+from engine.score_predictions import build_score_predictions
+from engine.hhad_pipeline import run_hhad_pipeline
+from engine.confidence_calc import run_confidence_calc
+from presentation.result_builder import build_match_result
 
-__all__ = ["predict_match"]
+
+def predict_match(match_num, data, *, runtime):
+    """七步预测 — 内部计算，仅输出结论。
+
+    runtime 必须包含所有 v215 特有回调与常量:
+      callbacks: _get_adv_db, team_name_variants, fetch_xg_rolling_stats,
+                 _build_initial_summary, get_cup_leg_penalty, get_league_param,
+                 _is_cup_league, _get_drift_multipliers, query_draw_bias,
+                 query_historical_feedback
+      constants: _MU, UPGRADES, _UPG_PARAMS, _CALIBRATION, _ODDS_MOVEMENT_CALIB,
+                 LEAGUE_AVG_GF_MAP, LEAGUE_HOME_ADV, LEAGUE_AVG_GOALS_MAP,
+                 DC_LAMBDA_BLEND, _ADV_CALIB, _ODDS_CHANGE_ANALYSIS_CALIB,
+                 _MODEL_CALIB, _POOLS_CALIB, _OVER_UNDER_CALIB,
+                 _LEAGUE_PATTERNS_CALIB, _HHAD_CALIB, RECOMMEND_MODE
+    """
+    sp = data
+    # 盘口数据提取 + 市场盘口推断 (engine.data_extract)
+    _md = extract_market_data(sp, get_adv_db_fn=runtime['_get_adv_db'])
+    had = _md['had']; hhad = _md['hhad']; ouzhi = _md['ouzhi']; shuju = _md['shuju']
+    init_ouzhi = _md['init_ouzhi']; init_yazhi = _md['init_yazhi']; init_daxiao = _md['init_daxiao']
+    league = _md['league']
+    market_goal_line = _md['market_goal_line']; market_gl_source = _md['market_gl_source']
+    initial_goal_line = _md['initial_goal_line']
+    v611_notes = _md['v611_notes']; v611_flags = _md['v611_flags']
+
+    # Step 2-5b: 赔率解析 + P0初始概率推导 (engine.odds_pipeline)
+    _op = run_odds_pipeline(
+        {'had': had, 'hhad': hhad, 'shuju': shuju, 'ouzhi': ouzhi,
+         'init_ouzhi': init_ouzhi, 'league': league, 'match_num': match_num,
+         'v611_notes': v611_notes, 'v611_flags': v611_flags},
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
+        calibration=runtime['_CALIBRATION'],
+        odds_movement_calib=runtime['_ODDS_MOVEMENT_CALIB'])
+    p1_w = _op['p1_w']; p1_d = _op['p1_d']; p1_l = _op['p1_l']
+    had_min_idx = _op['had_min_idx']; handicap = _op['handicap']; odds = _op['odds']
+    ow = _op['ow']; od = _op['od']; ol = _op['ol']
+    pw5 = _op['pw5']; pd5 = _op['pd5']; pl5 = _op['pl5']
+    avg_odds = _op['avg_odds']; ouzhi_is_rr = _op['ouzhi_is_rr']
+    ouzhi_change_str = _op['ouzhi_change_str']; _euro_anchor_src = _op['_euro_anchor_src']
+    home_form = _op['home_form']; away_form = _op['away_form']
+    home_form_cache = _op['home_form_cache']; away_form_cache = _op['away_form_cache']
+
+    # Step 6-7: λ计算全流程编排 (engine.lambda_pipeline)
+    _lp = run_lambda_pipeline(
+        {'sp': sp, 'home_form': home_form, 'away_form': away_form,
+         'home_form_cache': home_form_cache, 'away_form_cache': away_form_cache,
+         'p1_w': p1_w, 'p1_l': p1_l, 'had_min_idx': had_min_idx,
+         'market_goal_line': market_goal_line, 'handicap': handicap, 'shuju': shuju,
+         'init_ouzhi': init_ouzhi, 'init_yazhi': init_yazhi, 'init_daxiao': init_daxiao,
+         'v611_notes': v611_notes, 'v611_flags': v611_flags},
+        conn_fn=runtime['_get_adv_db'], team_variants_fn=runtime['team_name_variants'],
+        xg_fn=runtime['fetch_xg_rolling_stats'], decay_form_fn=exponential_decay_form,
+        build_initial_summary_fn=runtime['_build_initial_summary'],
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'],
+        league_avg_gf_map=runtime['LEAGUE_AVG_GF_MAP'],
+        league_home_adv=runtime['LEAGUE_HOME_ADV'],
+        league_avg_goals_map=runtime['LEAGUE_AVG_GOALS_MAP'],
+        dc_lambda_blend=runtime['DC_LAMBDA_BLEND'])
+    home_name = _lp['home_name']; away_name = _lp['away_name']
+    home_stats = _lp['home_stats']; away_stats = _lp['away_stats']
+    _hist_elo_h = _lp['hist_elo_h']; _hist_elo_a = _lp['hist_elo_a']
+    _xg_home = _lp['xg_home']; _xg_away = _lp['xg_away']; _xg_data = _lp['xg_data']
+    home_form = _lp['home_form']; away_form = _lp['away_form']
+    home_form_cache = _lp['home_form_cache']; away_form_cache = _lp['away_form_cache']
+    lam_h = _lp['lam_h']; lam_a = _lp['lam_a']
+    _ppda_stab_factor = _lp['ppda_stab_factor']
+    scores = _lp['scores']
+
+    # --- 修正4: 0-0赔率校准 (engine.score_calibration) ---
+    _zz_notes, _zz_flags = apply_zero_zero_calibration(scores, sp, market_goal_line)
+    v611_notes.extend(_zz_notes)
+    v611_flags.update(_zz_flags)
+
+    # ===== Ultra 5.0: 四源概率融合 + 自适应校准 (engine.fusion_pipeline) =====
+    lam_total = lam_h + lam_a
+    _fp = run_fusion_pipeline(
+        {
+            'sp': sp, 'had': had, 'hhad': hhad,
+            'ow': ow, 'od': od, 'ol': ol,
+            'scores': scores, 'lam_h': lam_h, 'lam_a': lam_a,
+            'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+            'home_form_cache': home_form_cache, 'away_form_cache': away_form_cache,
+            'home_stats': home_stats, 'away_stats': away_stats,
+            '_hist_elo_h': _hist_elo_h, '_hist_elo_a': _hist_elo_a,
+            'handicap': handicap, 'market_goal_line': market_goal_line,
+            'match_num': match_num,
+            '_xg_home': _xg_home, '_xg_away': _xg_away,
+            '_ppda_stab_factor': _ppda_stab_factor,
+            'home_name': home_name, 'away_name': away_name,
+            'had_min_idx': had_min_idx,
+            'league_home_adv_map': runtime['LEAGUE_HOME_ADV'],
+        },
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'],
+        adv_calib=runtime['_ADV_CALIB'], odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'],
+        calibration=runtime['_CALIBRATION'], model_calib=runtime['_MODEL_CALIB'],
+        get_adv_db_fn=runtime['_get_adv_db'], get_cup_leg_fn=runtime['get_cup_leg_penalty'],
+        get_league_param_fn=runtime['get_league_param'], is_cup_league_fn=runtime['_is_cup_league'],
+        drift_mult_fn=runtime['_get_drift_multipliers'], query_draw_bias_fn=runtime['query_draw_bias'])
+    p1_w = _fp['p1_w']; p1_d = _fp['p1_d']; p1_l = _fp['p1_l']
+    fused_probs = _fp['fused_probs']; had_dirs = _fp['had_dirs']; had_min_idx = _fp['had_min_idx']
+    market_probs = _fp['market_probs']; poisson_calibrated = _fp['poisson_calibrated']
+    power_probs = _fp['power_probs']; elo_probs = _fp['elo_probs']
+    fuse_weights = _fp['fuse_weights']; model_agreement = _fp['model_agreement']
+    js_agreement = _fp['js_agreement']; dq = _fp['dq']; _xg_is_proxy = _fp['_xg_is_proxy']
+    scores = _fp['scores']; lam_h = _fp['lam_h']; lam_a = _fp['lam_a']
+    lam_recalibrated = _fp['lam_recalibrated']; lam_calib_note = _fp['lam_calib_note']
+    lam_h_orig = _fp['lam_h_orig']; lam_a_orig = _fp['lam_a_orig']
+    cup_leg_penalty_info = _fp['cup_leg_penalty_info']
+    _draw_override = _fp['_draw_override']; _draw_override_reason = _fp['_draw_override_reason']
+    _market_first = _fp['_market_first']; _adv_notes = _fp['_adv_notes']
+    _league_for_cal = _fp['_league_for_cal']; _draw_odds_for_cal = _fp['_draw_odds_for_cal']
+    league = _fp['league']
+    v611_notes.extend(_fp['notes'])
+    v611_flags.update(_fp['flags'])
+
+    # ===== 半全场/总进球/进球预期 (engine.score_predictions) =====
+    _sp = build_score_predictions(
+        {'lam_h': lam_h, 'lam_a': lam_a, 'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+         'sp': sp, '_xg_data': _xg_data, '_xg_home': _xg_home, '_xg_away': _xg_away,
+         'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line},
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
+        pools_calib=runtime['_POOLS_CALIB'], over_under_calib=runtime['_OVER_UNDER_CALIB'],
+        league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'])
+    half_full = _sp['half_full']; total_goals_pred = _sp['total_goals_pred']; goals = _sp['goals']
+
+    # ===== 三条预测: HAD方向 + HHAD让球融合 (engine.hhad_pipeline) =====
+    _hhad_ctx = {
+        'had': had, 'hhad': hhad, 'handicap': handicap,
+        'had_min_idx': had_min_idx, 'had_dirs': had_dirs,
+        'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+        'scores': scores, 'lam_h': lam_h, 'lam_a': lam_a, 'lam_total': lam_total,
+        '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,
+        'dq': dq, '_hist_elo_h': _hist_elo_h, '_hist_elo_a': _hist_elo_a,
+        '_xg_is_proxy': _xg_is_proxy, '_ppda_stab_factor': _ppda_stab_factor,
+        'sp': sp,
+    }
+    _hhad = run_hhad_pipeline(
+        _hhad_ctx,
+        shin_fn=shin_method, power_fn=power_method,
+        calibrate_fn=calibrate_probabilities,
+        fuse_weights_fn=compute_fuse_weights,
+        ensemble_fn=ensemble_fuse,
+        post_hhad_draw_fn=post_fusion_hhad_draw_calibration,
+        odds_change_fn=apply_odds_change_analysis_calibration,
+        hhad_display_fn=_hhad_display_label,
+        is_cup_league_fn=runtime['_is_cup_league'], drift_mult_fn=runtime['_get_drift_multipliers'],
+        query_draw_bias_fn=runtime['query_draw_bias'],
+        calibration=runtime['_CALIBRATION'], hhad_calib=runtime['_HHAD_CALIB'],
+        odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'])
+    had_open = _hhad['had_open']; had_probs = _hhad['had_probs']
+    had_dir = _hhad['had_dir']; odds = _hhad['odds']
+    hhad_dirs = _hhad['hhad_dirs']; hhad_final_probs = _hhad['hhad_final_probs']
+    hhad_final_idx = _hhad['hhad_final_idx']; hhad_dir = _hhad['hhad_dir']
+    hhad_odds_val = _hhad['hhad_odds_val']; _oca_hhad_notes = _hhad['_oca_hhad_notes']
+
+    # ===== 置信度计算 + 庄家意图 (engine.confidence_calc) =====
+    _cc = run_confidence_calc(
+        {'had_probs': had_probs, 'hhad_final_probs': hhad_final_probs,
+         'had_min_idx': had_min_idx, 'hhad_final_idx': hhad_final_idx,
+         'dq': dq, '_xg_is_proxy': _xg_is_proxy, '_xg_data': _xg_data,
+         '_xg_home': _xg_home, '_xg_away': _xg_away, 'scores': scores,
+         'model_agreement': model_agreement, 'hhad': hhad,
+         'had_dir': had_dir, 'hhad_dir': hhad_dir, 'odds': odds,
+         'hhad_odds_val': hhad_odds_val, 'cup_leg_penalty_info': cup_leg_penalty_info,
+         'sp': sp, 'had': had, 'had_open': had_open, 'had_dirs': had_dirs,
+         'v611_notes': v611_notes, 'v611_flags': v611_flags},
+        feedback_fn=runtime['query_historical_feedback'],
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'])
+    had_conf = _cc['had_conf']; hhad_conf = _cc['hhad_conf']
+    had_hit_rate = _cc['had_hit_rate']; hhad_hit_rate = _cc['hhad_hit_rate']
+    consistency_note = _cc['consistency_note']; difficulty = _cc['difficulty']
+    historical_feedback = _cc['historical_feedback']
+    bookmaker_intent = _cc['bookmaker_intent']
+
+    # ===== 证据收集 + 分歧检测 + 最终dict装配 (presentation.result_builder) =====
+    _rb_ctx = {
+        'match_num': match_num, 'sp': sp,
+        'had': had, 'had_open': had_open, 'had_dir': had_dir, 'had_dirs': had_dirs,
+        'had_min_idx': had_min_idx, 'had_probs': had_probs,
+        'had_conf': had_conf, 'had_hit_rate': had_hit_rate,
+        'hhad': hhad, 'hhad_dir': hhad_dir, 'handicap': handicap,
+        'hhad_odds_val': hhad_odds_val, 'hhad_final_probs': hhad_final_probs,
+        'hhad_final_idx': hhad_final_idx, 'hhad_conf': hhad_conf, 'hhad_hit_rate': hhad_hit_rate,
+        'odds': odds, 'ouzhi': ouzhi, 'avg_odds': avg_odds, 'init_ouzhi': init_ouzhi,
+        'init_yazhi': init_yazhi, 'init_daxiao': init_daxiao,
+        'ouzhi_change_str': ouzhi_change_str, 'ouzhi_is_rr': ouzhi_is_rr,
+        'pw5': pw5, 'pd5': pd5, 'pl5': pl5, 'ow': ow, 'od': od, 'ol': ol,
+        '_euro_anchor_src': _euro_anchor_src,
+        'home_form': home_form, 'away_form': away_form,
+        'scores': scores, 'lam_h': lam_h, 'lam_a': lam_a,
+        'lam_recalibrated': lam_recalibrated, 'lam_h_orig': lam_h_orig, 'lam_a_orig': lam_a_orig,
+        'lam_calib_note': lam_calib_note,
+        'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+        'dq': dq, 'difficulty': difficulty, 'model_agreement': model_agreement, 'js_agreement': js_agreement,
+        'goals': goals, 'half_full': half_full, 'total_goals_pred': total_goals_pred,
+        'market_gl_source': market_gl_source, 'initial_goal_line': initial_goal_line,
+        'consistency_note': consistency_note, '_adv_notes': _adv_notes,
+        'v611_notes': v611_notes, '_oca_hhad_notes': _oca_hhad_notes, 'v611_flags': v611_flags,
+        '_xg_data': _xg_data, '_xg_is_proxy': _xg_is_proxy,
+        '_draw_override': _draw_override, '_market_first': _market_first,
+        'bookmaker_intent': bookmaker_intent, 'cup_leg_penalty_info': cup_leg_penalty_info,
+        'historical_feedback': historical_feedback,
+    }
+    return build_match_result(
+        _rb_ctx,
+        cross_market_fn=compute_cross_market_value,
+        kelly_fn=kelly_criterion, pool_margin_fn=pool_margin, shin_fn=shin_method,
+        build_initial_summary_fn=runtime['_build_initial_summary'],
+        recommend_mode=runtime['RECOMMEND_MODE'],
+        mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'])

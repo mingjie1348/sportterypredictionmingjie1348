@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 from .odds import odds_bin as _default_odds_bin
 
@@ -304,5 +305,266 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
     s = pw_new + pd_new + pl_new
     if s > 0:
         pw_new, pd_new, pl_new = pw_new / s, pd_new / s, pl_new / s
+
+    return [pw_new, pd_new, pl_new]
+
+
+def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
+                                      calibration=None, hhad_calib=None):
+    """融合后让球平局校准 — 针对-1/-2/+1/+2盘口的让平率修正
+
+    参数:
+      probs: [pw, pd, pl] 融合后HHAD概率 (让胜/让平/让负)
+      had: 体彩HAD赔率dict {'h':, 'd':, 'a':}
+      hhad: 体彩HHAD赔率dict {'h':, 'd':, 'a':}
+      handicap: 让球数 (负数表示主队让球, 如-1表示主队让1球)
+      league: 联赛名
+      calibration: 历史标定数据 (_CALIBRATION), None 时直接返回原概率
+      hhad_calib: HHAD 专项标定 (_HHAD_CALIB), None 时跳过 Step 10
+
+    返回: [pw, pd, pl] 校准后概率
+    """
+    # 支持的盘口: -1, -2, +1, +2
+    # handicap为整数, 标定数据key带符号前缀(如'+1', '-1')
+    if handicap is None:
+        return probs
+    hcap_key = str(handicap) if handicap < 0 else f'+{handicap}'
+    if not calibration or hcap_key not in ('-1', '-2', '+1', '+2'):
+        return probs
+
+    if not had or 'h' not in had:
+        return probs
+
+    pw, pd, pl = probs
+    home_odds = had.get('h', 0)
+    if home_odds <= 1:
+        return probs
+
+    # 获取该盘口的标定数据
+    hcap_data = calibration.get('hcap_calibration', {}).get(hcap_key, {})
+    if not hcap_data:
+        return probs
+
+    # --- 1. 按HAD主赔区间获取历史让平率 ---
+    h_label = None
+    for lo, hi, lbl in [(1.0, 1.3, '1.0-1.3'), (1.3, 1.5, '1.3-1.5'),
+                         (1.5, 1.8, '1.5-1.8'), (1.8, 2.0, '1.8-2.0'),
+                         (2.0, 2.5, '2.0-2.5'), (2.5, 99, '2.5+')]:
+        if lo <= home_odds < hi:
+            h_label = lbl
+            break
+
+    hcap_cal = hcap_data.get('by_range', {}).get(h_label) if h_label else None
+
+    # --- 2. 按联赛获取让平率 ---
+    # 标定数据中联赛名不含赛季后缀(如'挪超'), 而引擎传入含后缀(如'挪超_2026')
+    # 先精确匹配, 再尝试去后缀匹配
+    lg_hcap = hcap_data.get('by_league', {}).get(league)
+    if not lg_hcap and league:
+        lg_short = re.sub(r'_\d{4}(-\d{2})?$', '', league)
+        if lg_short != league:
+            lg_hcap = hcap_data.get('by_league', {}).get(lg_short)
+
+    # --- 3. 综合目标让平率 ---
+    # 赔率区间信号55% (直接反映该赔率档的让平频率), 联赛信号45%
+    targets = []
+    weights = []
+
+    if hcap_cal and hcap_cal.get('sample', 0) >= 10:
+        targets.append(hcap_cal['actual_draw_rate'])
+        weights.append(0.55)
+
+    if lg_hcap and lg_hcap.get('sample', 0) >= 10:
+        targets.append(lg_hcap['draw_rate'])
+        weights.append(0.45)
+
+    if not targets:
+        return probs
+
+    total_w = sum(weights)
+    target_draw = sum(t * w for t, w in zip(targets, weights)) / total_w
+
+    # --- 4. 计算偏差 ---
+    gap = target_draw - pd
+
+    # 双向校准: gap > 0.01 上调(模型低估), gap < -0.02 下调(模型高估)
+    # -1/-2球: 历史显示系统性低估(正偏差为主)
+    # +1球: 历史显示系统性高估(负偏差, 2.5-3.5区间-3.8pp)
+    if abs(gap) < 0.01:
+        return probs
+
+    # --- 5. 有界修正 ---
+    draw_bias = hcap_cal.get('draw_bias', 0) if hcap_cal else 0
+
+    if gap > 0:
+        # 上调: 65% of gap, cap 10pp
+        correction = min(0.10, gap * 0.65)
+        # 赔率偏差大时额外增强
+        if draw_bias > 0.04:
+            correction = min(0.12, correction + 0.015)
+    else:
+        # 下调: 50% of gap (更保守), cap 8pp
+        correction = max(-0.08, gap * 0.50)
+
+    # --- 6. 应用修正 ---
+    pd_new = pd + correction
+
+    # 从pw和pl中按比例分配
+    total_non_draw = pw + pl
+    if total_non_draw > 0:
+        pw_share = pw / total_non_draw
+        pl_share = pl / total_non_draw
+        pw_new = pw - correction * pw_share
+        pl_new = pl - correction * pl_share
+    else:
+        pw_new = pw - correction * 0.5
+        pl_new = pl - correction * 0.5
+
+    # --- 7. 让平概率下限: 不低于目标的75% ---
+    draw_floor = target_draw * 0.75
+    if pd_new < draw_floor:
+        deficit = draw_floor - pd_new
+        pd_new = draw_floor
+        non_draw = pw_new + pl_new
+        if non_draw > 0:
+            pw_new -= deficit * (pw_new / non_draw)
+            pl_new -= deficit * (pl_new / non_draw)
+        else:
+            pw_new -= deficit * 0.5
+            pl_new -= deficit * 0.5
+
+    # --- 8. 让平概率上限: 不超过40% (让平概率天然低于HAD平局) ---
+    if pd_new > 0.40:
+        excess = pd_new - 0.40
+        pd_new = 0.40
+        pw_new += excess * 0.5
+        pl_new += excess * 0.5
+
+    # --- 9. 边界保护 + 归一化 ---
+    pw_new = max(0.05, min(0.85, pw_new))
+    pd_new = max(0.08, min(0.45, pd_new))
+    pl_new = max(0.05, min(0.85, pl_new))
+
+    s = pw_new + pd_new + pl_new
+    if s > 0:
+        pw_new, pd_new, pl_new = pw_new / s, pd_new / s, pl_new / s
+
+    # ===== Step 10: HHAD穿盘/输盘规律二次校准 (Ultra 10.4) =====
+    # 基于4412场历史数据: Skellam分布系统性高估走水概率(偏差-9.2pp)
+    # 同时按盘口和联赛做更精细校准, 与上层_CALIBRATION校准叠加
+    if hhad_calib:
+        hhad_analysis = hhad_calib.get('hhad_analysis', {})
+        implied_vs_actual = hhad_analysis.get('implied_vs_actual', {})
+
+        # 1. 整体隐含偏差: Skellam高估走水
+        push_bias_pp = implied_vs_actual.get('push', {}).get('bias_pp', 0)
+
+        # 2. 按盘口区间 (handicap为整数, 转为HHAD浮点key)
+        hhad_gl_key = f'{float(handicap):.1f}'
+        gl_data = hhad_analysis.get('by_goal_line', {}).get(hhad_gl_key, {})
+
+        # 3. 按联赛
+        lg_hhad = hhad_analysis.get('by_league', {}).get(league)
+        if not lg_hhad and league:
+            lg_short = re.sub(r'_\d{4}(-\d{2})?$', '', league)
+            if lg_short != league:
+                lg_hhad = hhad_analysis.get('by_league', {}).get(lg_short)
+
+        # 构建二次校准目标
+        hhad_targets = []
+        hhad_weights = []
+
+        # 整体偏差信号(权重30%): bias -9.2pp → 实际走水率更低
+        if push_bias_pp < -3:
+            adjusted_push = pd_new + push_bias_pp / 100.0 * 0.5  # 保守50%
+            hhad_targets.append(adjusted_push)
+            hhad_weights.append(0.30)
+
+        # 盘口区间信号(权重40%)
+        gl_push = gl_data.get('push', {}) if gl_data else {}
+        if gl_push and gl_push.get('n', 0) >= 50:
+            actual_push_rate = gl_push.get('pct', 0)
+            if actual_push_rate > 0:
+                hhad_targets.append(actual_push_rate)
+                hhad_weights.append(0.40)
+
+        # 联赛信号(权重30%)
+        if lg_hhad and lg_hhad.get('n', 0) >= 20:
+            lg_push_rate = lg_hhad.get('push_rate', 0)
+            if lg_push_rate > 0:
+                hhad_targets.append(lg_push_rate)
+                hhad_weights.append(0.30)
+
+        if hhad_targets:
+            total_hw = sum(hhad_weights)
+            hhad_target_draw = sum(t * w for t, w in zip(hhad_targets, hhad_weights)) / total_hw
+
+            # 二次校准偏差
+            gap2 = hhad_target_draw - pd_new
+            if abs(gap2) >= 0.01:
+                # 保守修正: 40% of gap, cap 5pp
+                correction2 = max(-0.05, min(0.05, gap2 * 0.40))
+                pd_new += correction2
+                # 从pw和pl按比例分配
+                total_non_draw = pw_new + pl_new
+                if total_non_draw > 0:
+                    pw_share = pw_new / total_non_draw
+                    pl_share = pl_new / total_non_draw
+                    pw_new -= correction2 * pw_share
+                    pl_new -= correction2 * pl_share
+                else:
+                    pw_new -= correction2 * 0.5
+                    pl_new -= correction2 * 0.5
+
+                # 重新边界保护 + 归一化
+                pw_new = max(0.05, min(0.85, pw_new))
+                pd_new = max(0.08, min(0.45, pd_new))
+                pl_new = max(0.05, min(0.85, pl_new))
+                s2 = pw_new + pd_new + pl_new
+                if s2 > 0:
+                    pw_new, pd_new, pl_new = pw_new / s2, pd_new / s2, pl_new / s2
+
+    # ===== Step 11: 让平概率虚高下修 (Ultra 11.4, 专项回归 2026-08-06) =====
+    # 回归发现(51场HHAD): 模型平均让平概率27.1% vs 实际让平率15.7%, 让平概率虚高超11pp
+    # 且让平零判别度(实际让平场26.1% vs 总体27.1%, 无差异)
+    # 修正: 让平概率向实测让平率上沿(~20%)收敛, 差额等比分配给让胜/让负
+    # 效果: 不改变方向选择(让平从未为argmax), 但修正让胜/让负概率欠自信偏差
+    #       提升方向概率准确性 → 改善EV/置信度标定
+    # 说明: 与其他Step的"上调让平"逻辑不同, 本步专门处理让平虚高的回归发现
+    HHAD_DRAW_DEFLATE_TARGET = 0.20   # 实测让平率15.7%, 取上沿20%作为目标
+    HHAD_DRAW_DEFLATE_STRENGTH = 0.5  # 修正强度: 只修正50%偏差, 保守
+    if pd_new > HHAD_DRAW_DEFLATE_TARGET:
+        _excess = pd_new - HHAD_DRAW_DEFLATE_TARGET
+        _corr = _excess * HHAD_DRAW_DEFLATE_STRENGTH
+        pd_new -= _corr
+        _dd_tot = pw_new + pl_new
+        if _dd_tot > 0:
+            pw_new += _corr * (pw_new / _dd_tot)
+            pl_new += _corr * (pl_new / _dd_tot)
+        else:
+            pw_new += _corr * 0.5
+            pl_new += _corr * 0.5
+        # 边界保护 + 归一化
+        pw_new = max(0.05, min(0.85, pw_new))
+        pd_new = max(0.08, min(0.45, pd_new))
+        pl_new = max(0.05, min(0.85, pl_new))
+        _dd_s = pw_new + pd_new + pl_new
+        if _dd_s > 0:
+            pw_new, pd_new, pl_new = pw_new / _dd_s, pd_new / _dd_s, pl_new / _dd_s
+
+    # ===== Step 12: 方向概率欠自信上调 (Ultra 11.5, 专项回归 2026-08-06) =====
+    # 回归发现(51场HHAD): 方向概率整体欠自信, 实测定向概率(P)系统性低于实际命中率
+    # 校准曲线: 实际命中率在多个P档均>预测P(欠自信), 低档P<40%实际命中53% vs 预测31%
+    # 修正: 概率尺度校准 f(p)=p^r (r<1增强高概率, 压缩低概率), 等比归一化
+    # 效果: 单调变换保持方向排序不变 → 不改变方向命中率, 但提升概率校准(Brier/ECE)
+    #       及EV/置信度标定精度
+    # 说明: 幂变换是单调的, 不会翻转argmax; 方向命中率由特征排序决定, 非概率尺度
+    HHAD_UC_POWER = 0.85   # 幂指数 r<1 = 欠自信上调 (增强高概率方向)
+    pw_new = pw_new ** HHAD_UC_POWER
+    pd_new = pd_new ** HHAD_UC_POWER
+    pl_new = pl_new ** HHAD_UC_POWER
+    _uc_s = pw_new + pd_new + pl_new
+    if _uc_s > 0:
+        pw_new, pd_new, pl_new = pw_new / _uc_s, pd_new / _uc_s, pl_new / _uc_s
 
     return [pw_new, pd_new, pl_new]

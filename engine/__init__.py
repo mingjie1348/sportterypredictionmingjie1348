@@ -26,7 +26,26 @@ from .markets import compute_scores, compute_half_full, compute_total_goals
 from .form import parse_h2h_record, exponential_decay_form
 from .calibration import calibrate_probabilities, LEAGUE_DRAW_RATE, CUP_DRAW_BASE
 from .calibration import post_fusion_draw_calibration
+from .calibration import post_fusion_hhad_draw_calibration
 from .advanced_calibration import apply_advanced_calibration
+from .intent import analyze_bookmaker_intent
+from .odds_change import apply_odds_change_analysis_calibration
+from .fusion import compute_fuse_weights, infer_goal_line_from_had, match_difficulty_score
+from .cross_market import compute_cross_market_value, HYBRID_PROB_TOLERANCE, DOUBLE_QUALIFY_PROB
+from .odds_calibration import (calibrate_shin_probs, calibrate_global_odds_bias,
+                                calibrate_odds_change_signal)
+from .quality import assess_data_quality
+from .lambda_model import load_team_context, compute_lambdas
+from .lambda_adjust import apply_scenario_corrections, apply_ttg_bias_adjustment
+from .confidence import compute_confidence, calibrate_hit_rate, hit_rate_to_score
+from .fusion_pipeline import run_fusion_pipeline
+from .hhad_pipeline import run_hhad_pipeline
+from .score_calibration import apply_zero_zero_calibration
+from .odds_pipeline import run_odds_pipeline
+from .data_extract import extract_market_data
+from .score_predictions import build_score_predictions
+from .confidence_calc import run_confidence_calc
+from .lambda_pipeline import run_lambda_pipeline
 
 __all__ = [
     # math
@@ -52,6 +71,39 @@ __all__ = [
     # calibration
     "calibrate_probabilities", "LEAGUE_DRAW_RATE", "CUP_DRAW_BASE",
     "post_fusion_draw_calibration",
+    "post_fusion_hhad_draw_calibration",
     "apply_advanced_calibration",
+    # intent
+    "analyze_bookmaker_intent",
+    "apply_odds_change_analysis_calibration",
+    # fusion
+    "compute_fuse_weights", "infer_goal_line_from_had", "match_difficulty_score",
+    # cross_market / quality
+    "compute_cross_market_value", "HYBRID_PROB_TOLERANCE", "DOUBLE_QUALIFY_PROB",
+    "assess_data_quality",
+    # lambda_model
+    "load_team_context", "compute_lambdas",
+    # lambda_adjust
+    "apply_scenario_corrections", "apply_ttg_bias_adjustment",
+    # confidence
+    "compute_confidence", "calibrate_hit_rate", "hit_rate_to_score",
+    # fusion_pipeline
+    "run_fusion_pipeline",
+    # hhad_pipeline
+    "run_hhad_pipeline",
+    # score_calibration
+    "apply_zero_zero_calibration",
+    # odds_pipeline
+    "run_odds_pipeline",
+    # data_extract
+    "extract_market_data",
+    # score_predictions
+    "build_score_predictions",
+    # confidence_calc
+    "run_confidence_calc",
+    # lambda_pipeline
+    "run_lambda_pipeline",
+    # odds_calibration
+    "calibrate_shin_probs", "calibrate_global_odds_bias", "calibrate_odds_change_signal",
 ]
 

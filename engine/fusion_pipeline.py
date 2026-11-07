@@ -1,0 +1,308 @@
+"""engine.fusion_pipeline — 四源融合 + 标定编排 (Ultra 5.0 / 13.16)
+
+从 v215_e2e.py `predict_match` 融合段迁入，行为完全一致。
+输入通过 ctx 字典传入；运行时标定数据与 DB 回调通过显式参数注入。
+"""
+from functools import partial
+
+from engine.math import power_method, shin_method
+from engine.stats import elo_probabilities, ensemble_fuse, compute_js_agreement
+from engine.quality import assess_data_quality
+from engine.fusion import compute_fuse_weights
+from engine.calibration import calibrate_probabilities, post_fusion_draw_calibration
+from engine.advanced_calibration import apply_advanced_calibration
+from engine.odds_change import apply_odds_change_analysis_calibration
+from engine.markets import compute_scores
+from data.history import compute_rest_days, compute_form_score, compute_h2h
+
+
+def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
+                        adv_calib=None, odds_change_calib=None, calibration=None,
+                        model_calib=None, get_adv_db_fn=None, get_cup_leg_fn=None,
+                        get_league_param_fn=None, is_cup_league_fn=None,
+                        drift_mult_fn=None, query_draw_bias_fn=None):
+    """四源融合 + 高级标定 + 市场优先四策 + λ冲突校准 + 杯赛惩罚
+
+    ctx 必须包含:
+      sp, had, hhad, ow, od, ol, scores, lam_h, lam_a,
+      p1_w, p1_d, p1_l, home_form_cache, away_form_cache,
+      home_stats, away_stats, _hist_elo_h, _hist_elo_a,
+      handicap, market_goal_line, match_num,
+      _xg_home, _xg_away, _ppda_stab_factor, home_name, away_name, had_min_idx
+
+    返回 dict: 融合后的概率/λ/scores 等全部下游所需字段 + notes/flags
+    """
+    # --- 绑定输入 ---
+    sp = ctx['sp']
+    had = ctx['had']
+    hhad = ctx['hhad']
+    ow = ctx['ow']; od = ctx['od']; ol = ctx['ol']
+    scores = ctx['scores']
+    lam_h = ctx['lam_h']; lam_a = ctx['lam_a']
+    p1_w = ctx['p1_w']; p1_d = ctx['p1_d']; p1_l = ctx['p1_l']
+    home_form_cache = ctx['home_form_cache']; away_form_cache = ctx['away_form_cache']
+    home_stats = ctx['home_stats']; away_stats = ctx['away_stats']
+    _hist_elo_h = ctx['_hist_elo_h']; _hist_elo_a = ctx['_hist_elo_a']
+    handicap = ctx['handicap']; market_goal_line = ctx['market_goal_line']
+    match_num = ctx['match_num']
+    _xg_home = ctx['_xg_home']; _xg_away = ctx['_xg_away']
+    _ppda_stab_factor = ctx['_ppda_stab_factor']
+    home_name = ctx['home_name']; away_name = ctx['away_name']
+    had_min_idx = ctx['had_min_idx']
+
+    notes = []
+    flags = {}
+
+    # Ultra 6.4: 平局校准先验参数
+    _league_for_cal = sp.get('league', '')
+    _draw_odds_for_cal = had.get('d') if had and 'd' in had else (od if od > 1.5 else None)
+
+    # 1. 负二项模型概率 → 自适应Logit校准
+    poisson_wdl_raw = [v / 100 for v in scores['poisson_wdl']]
+    _qdb = query_draw_bias_fn() if query_draw_bias_fn else None
+    poisson_calibrated = calibrate_probabilities(
+        poisson_wdl_raw, source='poisson', lam_total=lam_h + lam_a, lam_h=lam_h, lam_a=lam_a,
+        league=_league_for_cal, draw_odds=_draw_odds_for_cal,
+        is_cup_league_fn=is_cup_league_fn, draw_bias=_qdb)
+
+    # 2. 市场隐含概率
+    market_probs = [p1_w, p1_d, p1_l]
+    market_probs = calibrate_probabilities(
+        market_probs, source='market', lam_total=lam_h + lam_a, lam_h=lam_h, lam_a=lam_a,
+        league=_league_for_cal, draw_odds=_draw_odds_for_cal,
+        is_cup_league_fn=is_cup_league_fn, draw_bias=_qdb)
+
+    # 3. Power方法概率
+    if had and 'h' in had:
+        power_probs = power_method([had['h'], had['d'], had['a']])
+    elif ow > 0:
+        power_probs = power_method([ow, od, ol])
+    else:
+        power_probs = market_probs
+
+    # 4. Elo评级概率
+    h_wr_for_elo = home_form_cache[0] if home_form_cache else 0.5
+    a_wr_for_elo = away_form_cache[0] if away_form_cache else 0.5
+    league = sp.get('league', '')
+    # 主场优势: 通过注入参数或本地常量推导
+    league_home_adv_map = ctx.get('league_home_adv_map', {})
+    elo_hfa = int((league_home_adv_map.get(league, 1.15) - 1.0) * 400)
+    elo_probs = elo_probabilities(home_stats, away_stats, h_wr_for_elo, a_wr_for_elo,
+                                  league_home_adv=elo_hfa,
+                                  hist_elo_h=_hist_elo_h, hist_elo_a=_hist_elo_a)
+
+    # 5. 集成融合
+    dq = assess_data_quality(sp)
+    _xg_is_proxy = bool((_xg_home and _xg_home.get('is_proxy')) or
+                        (_xg_away and _xg_away.get('is_proxy')))
+    fuse_weights = compute_fuse_weights(
+        dq['score'], market_probs=market_probs, power_probs=power_probs,
+        hist_elo=(_hist_elo_h is not None and _hist_elo_a is not None),
+        xg_proxy=_xg_is_proxy, ppda_stab=_ppda_stab_factor,
+        drift_mult=drift_mult_fn() if drift_mult_fn else None)
+    if mu and upgrades and upgrades.get('learned_fusion') and upg_params and upg_params.get('fusion_weights'):
+        _lw = upg_params['fusion_weights'].get('weights')
+        if _lw and len(_lw) == 4 and abs(sum(_lw) - 1.0) < 0.05:
+            fuse_weights = _lw
+    if _xg_is_proxy:
+        print(f"  [融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
+    fused_probs, model_agreement = ensemble_fuse(
+        [market_probs, power_probs, poisson_calibrated, elo_probs], weights=fuse_weights)
+    js_agreement = compute_js_agreement([market_probs, power_probs, poisson_calibrated, elo_probs])
+    p1_w, p1_d, p1_l = fused_probs
+
+    # 升级2: 赔率→概率 isotonic 校准
+    if mu and upgrades and upgrades.get('odds_calibration') and upg_params and upg_params.get('odds_calibrator'):
+        try:
+            p1_w, p1_d, p1_l = mu.apply_odds_calibrator(
+                [p1_w, p1_d, p1_l], upg_params['odds_calibrator'])
+        except Exception:
+            pass
+
+    # Ultra 6.7: 高级标定
+    _adv_probs, _adv_notes = apply_advanced_calibration(
+        [p1_w, p1_d, p1_l], sp, had, hhad,
+        adv_calib=adv_calib,
+        rest_days_fn=partial(compute_rest_days, conn_fn=get_adv_db_fn),
+        league_param_fn=get_league_param_fn,
+        form_score_fn=partial(compute_form_score, conn_fn=get_adv_db_fn),
+        h2h_fn=partial(compute_h2h, conn_fn=get_adv_db_fn),
+        model_calib=model_calib)
+    p1_w, p1_d, p1_l = _adv_probs
+
+    # Ultra 11.0: 赔率变动特征分析校准
+    _oca_notes = []
+    if odds_change_calib and had and 'h' in had:
+        _had_init = sp.get('sporttery_bonus', {}).get('had_init')
+        _hhad_init = sp.get('sporttery_bonus', {}).get('hhad_init')
+        _oca_probs, _oca_notes, _ = apply_odds_change_analysis_calibration(
+            [p1_w, p1_d, p1_l], had, hhad, _league_for_cal,
+            odds_change=None, had_hhad_change=None, had_init=_had_init, hhad_init=_hhad_init,
+            calib=odds_change_calib)
+        p1_w, p1_d, p1_l = _oca_probs
+    if _oca_notes:
+        _adv_notes.extend(_oca_notes)
+
+    # Ultra 6.9: 融合后平局校准
+    p1_w, p1_d, p1_l = post_fusion_draw_calibration(
+        [p1_w, p1_d, p1_l], had, _league_for_cal,
+        calibration=calibration, league_param_fn=get_league_param_fn)
+
+    # Ultra 8.0: HAD主场偏差修正
+    away_odds_val = had.get('a', 0) if had else 0
+    if p1_w > 0.65:
+        excess = p1_w - 0.65
+        p1_w = 0.65
+        p1_d += excess * 0.5
+        p1_l += excess * 0.5
+    if away_odds_val and 1 < away_odds_val < 3.0 and p1_w > 0.40:
+        p1_w -= 0.03
+        p1_d += 0.015
+        p1_l += 0.015
+
+    fused_probs = [p1_w, p1_d, p1_l]
+    had_dirs = ['胜', '平', '负']
+
+    # Ultra 13.16: 市场优先四策
+    _draw_override = False
+    _draw_override_reason = ""
+    _market_first = {'enabled': False, 'lambda_model': None, 'policies': [],
+                     'fav_dir': None, 'model_probs_pre': None}
+    _mkt_anchor = None
+    if had and all(had.get(k, 0) > 1.01 for k in ('h', 'd', 'a')):
+        try:
+            _mkt_anchor = shin_method([had['h'], had['d'], had['a']])
+        except Exception:
+            _mkt_anchor = None
+
+    if _mkt_anchor:
+        _market_first['enabled'] = True
+        _model_probs_pre = [p1_w, p1_d, p1_l]
+        _market_first['model_probs_pre'] = [round(x, 4) for x in _model_probs_pre]
+        _dq_s = dq.get('score', 55) if isinstance(dq, dict) else 55
+        _lam_m = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
+        _market_first['lambda_model'] = _lam_m
+        p1_w = _lam_m * p1_w + (1 - _lam_m) * _mkt_anchor[0]
+        p1_d = _lam_m * p1_d + (1 - _lam_m) * _mkt_anchor[1]
+        p1_l = _lam_m * p1_l + (1 - _lam_m) * _mkt_anchor[2]
+        _s = p1_w + p1_d + p1_l
+        p1_w, p1_d, p1_l = p1_w / _s, p1_d / _s, p1_l / _s
+        fused_probs = [p1_w, p1_d, p1_l]
+        had_min_idx = fused_probs.index(max(fused_probs))
+        _fav_i = _mkt_anchor.index(max(_mkt_anchor))
+        _market_first['fav_dir'] = had_dirs[_fav_i]
+        _market_first['policies'].append(f"市场锚λ={_lam_m}")
+        flags['market_first'] = True
+
+        # 改3: 主推禁平
+        if had_min_idx == 1:
+            _draw_top = p1_d
+            had_min_idx = _fav_i
+            _market_first['policies'].append(f"平局不作主推(P平{_draw_top:.0%}→跟热门)")
+            flags['draw_demoted'] = True
+            notes.append(
+                f"主推禁平: 融合argmax=平({_draw_top:.0%}), 主推改跟热门{had_dirs[_fav_i]}"
+                f" (45场实测平局主推0/4, v13.9覆盖6中1 — 平局价值由指南🎯直击/覆盖小注承担)")
+
+        # 改2: 偏离门槛
+        if had_min_idx != _fav_i:
+            _model_pick_i = had_min_idx
+            _edge = _model_probs_pre[_model_pick_i] - _mkt_anchor[_model_pick_i]
+            if _edge < 0.15:
+                had_min_idx = _fav_i
+                _market_first['policies'].append(f"偏离不足{_edge * 100:.0f}pp<15pp→回跟热门")
+                flags['deviation_gated'] = True
+                notes.append(
+                    f"偏离门槛: 模型{had_dirs[_model_pick_i]}领先市场隐含仅{_edge * 100:.0f}pp(<15pp), "
+                    f"主推回跟热门{had_dirs[_fav_i]} (分歧场实测模型命中仅20%, 同场热门40%)")
+
+        # 改4: 低置信让位
+        _p_pick = fused_probs[had_min_idx]
+        _p_cal = _p_pick * (0.66 if _p_pick >= 0.60 else 1.00 if _p_pick >= 0.50
+                            else 1.15 if _p_pick >= 0.40 else 1.30)
+        if _p_cal < 0.28 and had_min_idx != _fav_i:
+            had_min_idx = _fav_i
+            _market_first['policies'].append(f"低置信{_p_cal:.0%}→跟热门")
+            flags['lowconf_fallback'] = True
+            notes.append(
+                f"低置信让位: 校准命中{_p_cal:.0%}(≤2星档), 主推跟热门{had_dirs[_fav_i]} "
+                f"(≤2星实测33% vs ≥3星69%)")
+
+        # 平局价值窗标注
+        _draw_t_band = 0.35 if (is_cup_league_fn(league) if (league and is_cup_league_fn) else False) else 0.33
+        if _draw_t_band <= p1_d < _draw_t_band + 0.03:
+            notes.append(
+                f"平局价值窗: P平={p1_d:.0%}∈真价值带(实测平局率39%), 建议指南🎯直击小注, 不占主推")
+
+        if len(_market_first['policies']) > 1:
+            print(f"  [市场优先] λ={_lam_m} 策略: {'; '.join(_market_first['policies'][1:])}")
+    else:
+        had_min_idx = fused_probs.index(max(fused_probs))
+        if had_min_idx == 1:
+            _alt_i = 0 if p1_w >= p1_l else 2
+            had_min_idx = _alt_i
+            _market_first['policies'].append(f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
+            flags['draw_demoted'] = True
+
+    # Ultra 6.0: λ-赔率方向冲突校准
+    lam_dir_home_strong = lam_h > lam_a
+    fused_dir_home_strong = p1_w > p1_l
+    lam_conflict = lam_dir_home_strong != fused_dir_home_strong
+
+    lam_recalibrated = False
+    lam_h_orig, lam_a_orig = round(lam_h, 2), round(lam_a, 2)
+    lam_calib_note = ""
+
+    if lam_conflict:
+        total_lam = lam_h + lam_a
+        home_share = p1_w + 0.5 * p1_d
+        away_share = p1_l + 0.5 * p1_d
+        if home_share > 0.01 and away_share > 0.01:
+            lam_h_new = total_lam * home_share
+            lam_a_new = total_lam * away_share
+            lam_h = max(0.3, min(lam_h_new, 4.0))
+            lam_a = max(0.3, min(lam_a_new, 4.0))
+            lam_recalibrated = True
+            lam_calib_note = f"λ校准: {lam_h_orig}/{lam_a_orig}→{round(lam_h,2)}/{round(lam_a,2)}(方向冲突,按融合概率重分配)"
+            scores = compute_scores(lam_h, lam_a, goal_line=handicap, market_goal_line=market_goal_line,
+                                    mu=mu, upgrades=upgrades)
+
+    # Ultra 7.7: 杯赛首回合大比分惩罚
+    cup_leg_penalty_info = None
+    try:
+        cup_leg_penalty_info = get_cup_leg_fn(match_num, league, home_name, away_name) if get_cup_leg_fn else None
+        if cup_leg_penalty_info and cup_leg_penalty_info.get('applied'):
+            factor = cup_leg_penalty_info['lambda_factor']
+            leader_factor = cup_leg_penalty_info.get('leader_factor', 1.0)
+            side = cup_leg_penalty_info['trailing_side']
+            if side == 'home':
+                lam_h *= factor
+                lam_a *= leader_factor
+            else:
+                lam_a *= factor
+                lam_h *= leader_factor
+            lam_h = max(0.3, min(lam_h, 4.0))
+            lam_a = max(0.3, min(lam_a, 4.0))
+            scores = compute_scores(lam_h, lam_a, goal_line=handicap, market_goal_line=market_goal_line,
+                                    mu=mu, upgrades=upgrades)
+            notes.append(f"杯赛首回合惩罚: {cup_leg_penalty_info['note']}")
+            flags['cup_leg_penalty'] = True
+    except Exception:
+        pass
+
+    return {
+        'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+        'fused_probs': fused_probs, 'had_dirs': had_dirs, 'had_min_idx': had_min_idx,
+        'market_probs': market_probs, 'poisson_calibrated': poisson_calibrated,
+        'power_probs': power_probs, 'elo_probs': elo_probs, 'fuse_weights': fuse_weights,
+        'model_agreement': model_agreement, 'js_agreement': js_agreement,
+        'dq': dq, '_xg_is_proxy': _xg_is_proxy, 'scores': scores,
+        'lam_h': lam_h, 'lam_a': lam_a,
+        'lam_recalibrated': lam_recalibrated, 'lam_calib_note': lam_calib_note,
+        'lam_h_orig': lam_h_orig, 'lam_a_orig': lam_a_orig,
+        'cup_leg_penalty_info': cup_leg_penalty_info,
+        '_draw_override': _draw_override, '_draw_override_reason': _draw_override_reason,
+        '_market_first': _market_first, '_adv_notes': _adv_notes,
+        '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,
+        'league': league, 'notes': notes, 'flags': flags,
+    }

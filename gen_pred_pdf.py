@@ -10,6 +10,7 @@
   - 手机 / 平板阅读优化
 
 用法: python3 gen_pred_pdf.py <json_path> [output_path]
+默认输出: outputs/pred_pdf/<json 文件名>.pdf (生成物统一目录, 不入库)
 """
 
 import json
@@ -1301,8 +1302,10 @@ def main():
     if len(sys.argv) >= 3:
         pdf_path = sys.argv[2]
     else:
-        base = os.path.splitext(json_path)[0]
-        pdf_path = base + '.pdf'
+        _out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'outputs', 'pred_pdf')
+        _base = os.path.basename(os.path.splitext(json_path)[0])
+        pdf_path = os.path.join(_out_dir, _base + '.pdf')
+    os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
 
     data = load_json(json_path)
     generate_pdf(data, pdf_path)

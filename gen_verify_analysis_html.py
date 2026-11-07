@@ -10,7 +10,7 @@ gen_verify_analysis_html.py — 直观版验证分析报告生成器 (HTML, 数�
   python3 gen_verify_analysis_html.py 2026-08-11                 # 指定日期
   python3 gen_verify_analysis_html.py                            # 最近一次验证
 输出:
-  {SPORTTERY_WORKSPACE|/workspace/sporttery}/verify_analysis_YYYYMMDD.html
+  {SPORTTERY_WORKSPACE|脚本目录}/outputs/verify/verify_analysis_YYYYMMDD.html
 
 数据源: verify_history 表 (had_hit/hhad_hit/score_hit/tg_hit/hf_hit, 五玩法命中)
        及 pred_* 预测字段 / actual_* 实际字段 / roi_return/rps_score/log_loss 指标
@@ -22,8 +22,8 @@ import sqlite3
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
-# 交付物输出到脚本所在目录 (/workspace/sporttery, 用户可见可打开), 无论隐藏运行与否
-REPORT_DIR = os.path.dirname(os.path.abspath(__file__))
+# 交付物统一输出到 outputs/verify/ (生成物不入库, 见 .gitignore)
+REPORT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'outputs', 'verify')
 
 PLAY_KEYS = ['had', 'hhad', 'score', 'ttg', 'hf']
 PLAY_LABELS = {'had': '胜平负', 'hhad': '让球胜平负', 'score': '比分',

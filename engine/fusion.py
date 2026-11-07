@@ -1,0 +1,129 @@
+"""engine.fusion — 融合权重 / 可预测性评分 / 让球推断（纯函数）
+
+从 v215_e2e.py 迁入，行为完全一致。
+运行时依赖（漂移乘数）通过 drift_mult 参数注入。
+"""
+
+import math
+
+
+def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
+                         hist_elo=False, xg_proxy=False, ppda_stab=0.0,
+                         drift_mult=None):
+    """根据数据质量/方向一致性/数据精度计算四源融合权重
+
+    参数:
+      dq_score:      数据质量评分 0-100 (assess_data_quality)
+      market_probs:  市场概率 [w,d,l] (用于方向一致性判断)
+      power_probs:   Power方法概率
+      hist_elo:      是否有历史Elo (完整时间序列, 高精度)
+      xg_proxy:      xG是否为占位符proxy (非五大联赛真实Understat数据)
+      ppda_stab:     PPDA稳定性因子 0-1
+      drift_mult:    CUSUM漂移乘数 dict {'market','power','poisson','elo'} 或 None
+    返回:
+      [market_w, power_w, poisson_w, elo_w]
+    """
+    # P2: dq渐变化 — 连续过渡替代二值跳变
+    # 过渡带 40→75 (dq评分分布集中在40~70, 50→80会让多数比赛停在低区分度段)
+    f = max(0.0, min(1.0, (dq_score - 40) / 35.0))  # 40→0, 75→1
+    market_w  = 1.5 + (1 - f) * 0.5   # 1.5~2.0 (低质量时偏向市场)
+    power_w   = 0.8 + (1 - f) * 0.2   # 0.8~1.0 (Power同样源自赔率)
+    poisson_w = 0.3 + f * 0.9         # 0.3~1.2 (渐变, 消除0.3↔1.2悬崖)
+    elo_w     = 0.2 + f * 0.8         # 0.2~1.0
+
+    # P12: proxy xG → Poisson可信度降权 (占位符无法反映真实攻防)
+    if xg_proxy:
+        poisson_w = min(poisson_w, 0.6)
+    elif ppda_stab > 0.7:
+        # 报告建议4: PPDA稳定时Poisson小幅加权 (仅在真实xG前提下)
+        poisson_w *= 1.1
+
+    # P8: Elo按数据精度分级
+    if hist_elo:
+        elo_w = min(1.3, elo_w * 1.3)   # 历史Elo高精度 → 最高1.3
+    else:
+        elo_w = min(elo_w, 0.8)         # 推导Elo低精度 → 上限0.8
+
+    # P3: Power悖论修复 — 方向一致时是独立验证信号, 应加分而非减分
+    if market_probs and power_probs:
+        if market_probs.index(max(market_probs)) == power_probs.index(max(power_probs)):
+            power_w = max(power_w, 1.0)
+
+    # Ultra 13.4: CUSUM漂移响应 — 漂移期降权Power/Elo, 偏向市场赔率
+    # 依据: v215_verify CUSUM检测到2026-08-10起准确率显著下降 (42.9%→36.8%),
+    #       建议降权Power/Elo源。乘数由 predictions/drift_state.json 提供。
+    if drift_mult:
+        market_w *= drift_mult.get('market', 1.0)
+        power_w *= drift_mult.get('power', 1.0)
+        poisson_w *= drift_mult.get('poisson', 1.0)
+        elo_w *= drift_mult.get('elo', 1.0)
+
+    return [round(market_w, 3), round(power_w, 3), round(poisson_w, 3), round(elo_w, 3)]
+
+
+def infer_goal_line_from_had(had):
+    """P4: HHAD让球盘口缺失/为0时, 从HAD赔率反推让球档
+
+    竞彩让球为整数档, 主胜赔率与让球数强相关:
+      主胜<1.40 → 让2球(-2); 1.40~1.80 → 让1球(-1)
+      主胜>4.00 → 受让2球(+2); 2.60~4.00 → 受让1球(+1)
+      其余 → 0 (不让球, 不强行推断)
+    返回: 推断的goalLine (整数), 无法判断时返回0
+    """
+    if not had or 'h' not in had:
+        return 0
+    h, a = had.get('h', 0), had.get('a', 0)
+    if h <= 1 or a <= 1:
+        return 0
+    if h < 1.40:
+        return -2
+    if h < 1.80:
+        return -1
+    if a < 1.40:
+        return 2
+    if a < 1.80:
+        return 1
+    return 0
+
+
+def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement):
+    """比赛可预测性评分 (Ultra 3.0)
+
+    综合评估一场比赛的可预测性, 用于:
+      1. 调整置信度星级
+      2. 决定是否推荐(低可预测性 → 谨慎推荐)
+      3. 模拟投注选场(高可预测性 → 优先选入串关)
+
+    评分维度:
+      1. 概率差距 (30%): top1-top2 概率差越大越可预测
+      2. 模型一致性 (25%): 市场方向 vs 模型方向一致 → 高分
+      3. 数据质量 (25%): 数据越完整越可靠
+      4. 方向集中度 (20%): 概率越集中(非均匀)越可预测
+
+    返回: 0-100 分数, 100=最可预测
+    """
+    # 1. 概率差距 (0-100)
+    sorted_probs = sorted(had_probs, reverse=True)
+    prob_gap = sorted_probs[0] - sorted_probs[1]
+    gap_score = min(100, prob_gap * 300)  # 0.33差距 → 100分
+
+    # 2. 模型一致性 (0-100)
+    consistency_score = agreement * 100
+
+    # 3. 数据质量 (0-100)
+    dq_score = data_quality if isinstance(data_quality, (int, float)) else 50
+
+    # 4. 方向集中度: 熵的逆指标 (0-100)
+    # 熵越低 → 概率越集中 → 越可预测
+    entropy = 0
+    for p in had_probs:
+        if p > 0.001:
+            entropy -= p * math.log2(p)
+    max_entropy = math.log2(3)  # 均匀分布的熵 ≈ 1.585
+    concentration_score = (1 - entropy / max_entropy) * 100
+
+    # 加权综合
+    total = (gap_score * 0.30 + consistency_score * 0.25 +
+             dq_score * 0.25 + concentration_score * 0.20)
+
+    return round(total, 1)

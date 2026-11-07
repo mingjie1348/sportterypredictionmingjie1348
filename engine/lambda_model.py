@@ -1,0 +1,310 @@
+"""engine.lambda_model — λ(进球期望)计算链
+
+从 v215_e2e.py `predict_match` Step 6 迁入，行为完全一致。
+拆为两步：
+  load_team_context — 球队上下文装配（历史库/外部数据，IO 经 conn_fn/xg_fn 注入）
+  compute_lambdas   — 纯计算：xG/实际进球 → λ、PPDA 修正、主场优势、
+                      近况修正、市场 O/U 校准
+
+说明: 联赛常量字典由调用方注入，未注入时退化为空字典（走原有默认值分支）。
+"""
+from engine.stats import bayesian_shrinkage
+
+
+def _variants(team_variants_fn, name):
+    """队名变体查询; 未注入时退化为 [name]"""
+    if team_variants_fn is None:
+        return [name]
+    try:
+        return team_variants_fn(name)
+    except Exception:
+        return [name]
+
+
+def load_team_context(sp, home_form='', away_form='',
+                      home_form_cache=None, away_form_cache=None,
+                      conn_fn=None, team_variants_fn=None, xg_fn=None,
+                      decay_form_fn=None, mu=None, upgrades=None):
+    """装配球队上下文 (历史库统计/Elo/xG/近况)
+
+    参数:
+      sp: 单场数据字典
+      home_form / away_form: 当前近况串 (历史库补全时可被覆盖)
+      home_form_cache / away_form_cache: 上方已算好的指数衰减近况
+      conn_fn: 历史库取连接函数 (缺省视为无库)
+      team_variants_fn: 队名变体函数
+      xg_fn: (team, date, league) -> xG 统计 dict|None
+      decay_form_fn: 指数衰减近况函数
+      mu / upgrades: 运行时参数
+
+    返回 dict:
+      home_stats / away_stats / hist_elo_h / hist_elo_a /
+      xg_home / xg_away / xg_data /
+      home_form / away_form / home_form_cache / away_form_cache
+    """
+    shuju = sp.get('shuju') or {}
+    home_name = sp.get('home', '')
+    away_name = sp.get('away', '')
+    home_stats = None
+    away_stats = None
+    for k, v in shuju.items():
+        if k.startswith('stats_'):
+            name = k.replace('stats_', '')
+            if name in home_name or home_name in name:
+                home_stats = v
+            elif name in away_name or away_name in name:
+                away_stats = v
+
+    # Bug3修复: 无外部数据时, 从历史库获取球队统计
+    if not home_stats or not away_stats:
+        _conn = conn_fn() if conn_fn else None
+        if _conn:
+            _c = _conn.cursor()
+            try:
+                _md = sp.get('match_date', '9999')
+
+                if not home_stats:
+                    # Ultra 7.6: 队名别名变体IN查询 (修复队名割裂)
+                    _hv = _variants(team_variants_fn, home_name)
+                    _ph = ','.join(['?'] * len(_hv))
+                    _c.execute(f'''SELECT avg_gf_overall, avg_ga_overall, games_total, form_wr, form_string
+                                  FROM team_rolling_stats
+                                  WHERE team_name IN ({_ph}) AND match_date < ? AND avg_gf_overall IS NOT NULL
+                                  ORDER BY match_date DESC LIMIT 1''', (*_hv, _md))
+                    _row = _c.fetchone()
+                    if _row and _row[0] is not None:
+                        home_stats = {'avg_gf': _row[0], 'avg_ga': _row[1], 'games': _row[2],
+                                      'form_wr': _row[3] or 0.5, 'form_string': _row[4] or ''}
+                        print(f"  [历史库] {home_name} 统计: 场均进{_row[0]:.1f}/失{_row[1]:.1f} {_row[2]}场 胜率{_row[3]:.2f}")
+
+                if not away_stats:
+                    _av = _variants(team_variants_fn, away_name)
+                    _ph = ','.join(['?'] * len(_av))
+                    _c.execute(f'''SELECT avg_gf_overall, avg_ga_overall, games_total, form_wr, form_string
+                                  FROM team_rolling_stats
+                                  WHERE team_name IN ({_ph}) AND match_date < ? AND avg_gf_overall IS NOT NULL
+                                  ORDER BY match_date DESC LIMIT 1''', (*_av, _md))
+                    _row = _c.fetchone()
+                    if _row and _row[0] is not None:
+                        away_stats = {'avg_gf': _row[0], 'avg_ga': _row[1], 'games': _row[2],
+                                      'form_wr': _row[3] or 0.5, 'form_string': _row[4] or ''}
+                        print(f"  [历史库] {away_name} 统计: 场均进{_row[0]:.1f}/失{_row[1]:.1f} {_row[2]}场 胜率{_row[3]:.2f}")
+            except Exception as e:
+                print(f"  [历史库] 球队统计查询失败: {e}")
+
+    # Bug3修复: 同时获取Elo评级 (用于第4源概率)
+    _hist_elo_h = None
+    _hist_elo_a = None
+    _conn = conn_fn() if conn_fn else None
+    if _conn:
+        _c = _conn.cursor()
+        try:
+            _md = sp.get('match_date', '9999')
+            _hv = _variants(team_variants_fn, home_name)
+            _av = _variants(team_variants_fn, away_name)
+            _phh = ','.join(['?'] * len(_hv))
+            _pha = ','.join(['?'] * len(_av))
+            _c.execute(f'''SELECT elo_rating FROM team_elo_history
+                          WHERE team_name IN ({_phh}) AND match_date < ? AND elo_rating IS NOT NULL
+                          ORDER BY match_date DESC LIMIT 1''', (*_hv, _md))
+            _row = _c.fetchone()
+            if _row:
+                _hist_elo_h = _row[0]
+            _c.execute(f'''SELECT elo_rating FROM team_elo_history
+                          WHERE team_name IN ({_pha}) AND match_date < ? AND elo_rating IS NOT NULL
+                          ORDER BY match_date DESC LIMIT 1''', (*_av, _md))
+            _row = _c.fetchone()
+            if _row:
+                _hist_elo_a = _row[0]
+            if _hist_elo_h and _hist_elo_a:
+                print(f"  [历史库] Elo: {home_name}={_hist_elo_h:.0f} vs {away_name}={_hist_elo_a:.0f}")
+        except Exception as e:
+            print(f"  [历史库] Elo查询失败: {e}")
+
+    # Bug3修复: 无外部近况数据时, 从历史库form_string补充
+    if not home_form and home_stats and home_stats.get('form_string'):
+        home_form = home_stats['form_string']
+        home_form_cache = decay_form_fn(home_form, decay_rate=0.15, mu=mu, upgrades=upgrades) if decay_form_fn else None
+        print(f"  [历史库] {home_name} 近况: {home_form}")
+    if not away_form and away_stats and away_stats.get('form_string'):
+        away_form = away_stats['form_string']
+        away_form_cache = decay_form_fn(away_form, decay_rate=0.15, mu=mu, upgrades=upgrades) if decay_form_fn else None
+        print(f"  [历史库] {away_name} 近况: {away_form}")
+
+    # Ultra 8.0: 获取 xG/xGA 数据 (替代实际进球, 降低运气噪声)
+    _md_xg = sp.get('match_date', '9999')
+    _lg_xg = sp.get('league', '')
+    _xg_home = xg_fn(home_name, _md_xg, _lg_xg) if xg_fn else None
+    _xg_away = xg_fn(away_name, _md_xg, _lg_xg) if xg_fn else None
+    _xg_data = None
+    if _xg_home:
+        _ppda_str = f", PPDA={_xg_home.get('avg_ppda', '?')}, 压迫={_xg_home.get('pressure_index', '?')}" if _xg_home.get('avg_ppda') else ""
+        print(f"  [xG] {home_name}: xG进{_xg_home['avg_xg_for']}/失{_xg_home['avg_xg_against']} "
+              f"(n={_xg_home['n_games']}, 质量={_xg_home['cv_quality']}, 超额={_xg_home['overperformance']:+.2f}{_ppda_str})")
+    if _xg_away:
+        _ppda_str = f", PPDA={_xg_away.get('avg_ppda', '?')}, 压迫={_xg_away.get('pressure_index', '?')}" if _xg_away.get('avg_ppda') else ""
+        print(f"  [xG] {away_name}: xG进{_xg_away['avg_xg_for']}/失{_xg_away['avg_xg_against']} "
+              f"(n={_xg_away['n_games']}, 质量={_xg_away['cv_quality']}, 超额={_xg_away['overperformance']:+.2f}{_ppda_str})")
+    if _xg_home and _xg_away:
+        _xg_data = {
+            'home': _xg_home,
+            'away': _xg_away,
+            'cv_quality_avg': round((_xg_home['cv_quality'] + _xg_away['cv_quality']) / 2, 3),
+        }
+
+    return {
+        'home_stats': home_stats,
+        'away_stats': away_stats,
+        'hist_elo_h': _hist_elo_h,
+        'hist_elo_a': _hist_elo_a,
+        'xg_home': _xg_home,
+        'xg_away': _xg_away,
+        'xg_data': _xg_data,
+        'home_form': home_form,
+        'away_form': away_form,
+        'home_form_cache': home_form_cache,
+        'away_form_cache': away_form_cache,
+    }
+
+
+def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
+                    home_form_cache=None, away_form_cache=None,
+                    p1_w=0.0, p1_l=0.0, had_min_idx=1, market_goal_line=2.5,
+                    league_avg_gf_map=None, league_home_adv=None,
+                    league_avg_goals_map=None):
+    """λ 计算 (Step 6)
+
+    返回: (lam_h, lam_a, ppda_stab_factor, notes, flags)
+      notes: 需追加到 v611_notes 的文案
+      flags: 需合并到 v611_flags 的标记
+    """
+    _LGF = league_avg_gf_map or {}
+    _LHA = league_home_adv or {}
+    _LAG = league_avg_goals_map or {}
+    notes = []
+    flags = {}
+    ppda_stab_factor = 0.0
+    lam_h = lam_a = 0.0
+
+    if home_stats and away_stats:
+        if xg_home and xg_away:
+            # Ultra 8.0: 使用 xG/xGA 替代实际进球 (降低运气噪声)
+            # xG 过滤了折射、乌龙等运气成分, 更稳定地反映球队真实实力
+            lam_h = (xg_home['avg_xg_for'] + xg_away['avg_xg_against']) / 2
+            lam_a = (xg_away['avg_xg_for'] + xg_home['avg_xg_against']) / 2
+            # 贝叶斯收缩 — 用实际样本量而非硬编码10
+            league = sp.get('league', '')
+            LEAGUE_AVG_GF = _LGF.get(league, 1.3)
+            # 优化① (Ultra 13.11): xG小样本(n<3)收缩强度k放大 10→30
+            # n=1时样本权重从 1/11≈9% 压到 1/31≈3%, 单场漂亮数据不再能拉动λ
+            # 260816实证: 026客队n=1(xG1.47/失0球), 旧k=10下λ_a仍被拉高, 模型偏客胜
+            # 与市场主胜51%反向; k=30后向联赛均值(1.3)充分回归, 以市场信号为主
+            _k_h = 30 if xg_home['n_games'] < 3 else 10
+            _k_a = 30 if xg_away['n_games'] < 3 else 10
+            if _k_h > 10 or _k_a > 10:
+                flags['xg_small_sample'] = True
+                _ss_parts = []
+                if _k_h > 10:
+                    _ss_parts.append(f"主队n={xg_home['n_games']}")
+                if _k_a > 10:
+                    _ss_parts.append(f"客队n={xg_away['n_games']}")
+                notes.append(f"xG小样本降权({'+'.join(_ss_parts)}): 贝叶斯收缩k=30+cv_quality按n/3打折, λ向联赛均值回归")
+                print(f"  [xG] ⚠️ 小样本降权: {'/'.join(_ss_parts)} <3场, 收缩k=10→30, cv_quality按n/3打折")
+            lam_h = bayesian_shrinkage(lam_h, xg_home['n_games'], LEAGUE_AVG_GF, k=_k_h)
+            lam_a = bayesian_shrinkage(lam_a, xg_away['n_games'], LEAGUE_AVG_GF, k=_k_a)
+            # xG超额修正: 超额表现(实际>xG)不可持续, 适度回调
+            # Ultra 7.7: 超额>+0.5 视为强回归信号, 加大回调力度
+            if xg_home['overperformance'] > 0.3:
+                _adj = min(0.10, xg_home['overperformance'] * 0.05)
+                # 超额>+0.5: 回归风险高, 额外增加5%回调
+                if xg_home['overperformance'] > 0.5:
+                    _adj += 0.05
+                lam_h *= (1 - _adj)
+            if xg_away['overperformance'] > 0.3:
+                _adj = min(0.10, xg_away['overperformance'] * 0.05)
+                # 超额>+0.5: 回归风险高, 额外增加5%回调
+                if xg_away['overperformance'] > 0.5:
+                    _adj += 0.05
+                lam_a *= (1 - _adj)
+
+            # Ultra 9.0: PPDA压迫强度修正
+            # 数据分析: 高压球队(PPDA<7)场均xG=1.90, 低压球队(PPDA>14)场均xG=1.47
+            # 压迫强度差越大, 强队xG提升越多, 弱队xG下降
+            # 调整公式: adj = ppda_diff * sensitivity * stability_factor
+            #   - ppda_diff > 0: 主队压迫更强 → 主队xG↑, 客队xG↓
+            #   - 有界调整 ±8%, 避免过度修正
+            _ppda_h = xg_home.get('avg_ppda')
+            _ppda_a = xg_away.get('avg_ppda')
+            _ppda_stab_h = xg_home.get('ppda_stability', 0.5)
+            _ppda_stab_a = xg_away.get('ppda_stability', 0.5)
+            if _ppda_h is not None and _ppda_a is not None:
+                # PPDA差: 正值=主队压迫更强(PPDA更低)
+                _ppda_diff = _ppda_a - _ppda_h
+                # 灵敏度系数: 每单位PPDA差调整0.4% (经验值)
+                _ppda_sensitivity = 0.004
+                # 稳定性因子: 两队PPDA稳定性的几何平均 (0.3~1.0)
+                _stab_factor = (_ppda_stab_h * _ppda_stab_a) ** 0.5
+                _stab_factor = max(0.3, min(1.0, _stab_factor))
+                ppda_stab_factor = _stab_factor  # Ultra 7.6: 供融合权重使用
+                # 计算调整比例 (有界 ±8%)
+                _ppda_adj = _ppda_diff * _ppda_sensitivity * _stab_factor
+                _ppda_adj = max(-0.08, min(0.08, _ppda_adj))
+                if abs(_ppda_adj) > 0.005:
+                    lam_h *= (1 + _ppda_adj)
+                    lam_a *= (1 - _ppda_adj)
+                    _p_label = "高压" if _ppda_diff > 0 else "低压"
+                    print(f"  [PPDA] 压迫修正: {_p_label} 主队PPDA={_ppda_h:.1f} vs 客队PPDA={_ppda_a:.1f} "
+                          f"→ λ_h{'×' if _ppda_adj > 0 else '÷'}{1+abs(_ppda_adj):.3f} "
+                          f"λ_a{'×' if _ppda_adj < 0 else '÷'}{1+abs(_ppda_adj):.3f} "
+                          f"(稳定度={_stab_factor:.2f})")
+        else:
+            # 回退: 基于实际进球数据
+            lam_h = (home_stats['avg_gf'] + away_stats['avg_ga']) / 2
+            lam_a = (away_stats['avg_gf'] + home_stats['avg_ga']) / 2
+            league = sp.get('league', '')
+            LEAGUE_AVG_GF = _LGF.get(league, 1.3)
+            lam_h = bayesian_shrinkage(lam_h, 10, LEAGUE_AVG_GF, k=10)
+            lam_a = bayesian_shrinkage(lam_a, 10, LEAGUE_AVG_GF, k=10)
+        # Ultra 1.0: 主场优势用乘除法
+        league = sp.get('league', '')
+        home_adv = _LHA.get(league, 1.15)
+        lam_h *= home_adv
+        lam_a /= home_adv
+    else:
+        # 降级: 从赔率隐含概率推算，总进球基数由市场盘口决定
+        total_goals_base = _LAG.get(sp.get('league', ''), market_goal_line)
+        if had_min_idx == 0:
+            lam_h = total_goals_base * p1_w / (p1_w + p1_l) * 1.1
+            lam_a = total_goals_base * p1_l / (p1_w + p1_l) * 0.9
+        elif had_min_idx == 2:
+            lam_h = total_goals_base * p1_w / (p1_w + p1_l) * 0.9
+            lam_a = total_goals_base * p1_l / (p1_w + p1_l) * 1.1
+        else:
+            lam_h = total_goals_base * 0.45
+            lam_a = total_goals_base * 0.45
+
+    # 近况修正 — Ultra 3.0: 复用缓存的form结果
+    if home_form_cache:
+        h_wr = home_form_cache[0]
+        lam_h *= (0.90 + h_wr * 0.25)
+    if away_form_cache:
+        a_wr = away_form_cache[0]
+        lam_a *= (0.90 + a_wr * 0.25)
+
+    # Ultra 6.4: 市场大小球盘口校准总λ (修复总进球系统性偏低)
+    # 贝叶斯收缩(k=10→向1.3收缩50%)系统性压低总进球;
+    # 市场O/U盘口线是总进球期望的直接定价信号, 此前仅用于大小标签未参与λ。
+    # 混合: target = 65%模型 + 35%市场, 等比缩放进而保持主客强弱比例不变
+    if market_goal_line and 1.5 <= market_goal_line <= 4.0:
+        lam_total_model = lam_h + lam_a
+        # O/U盘口≈总进球中位数, 期望≈中位数+0.1 (右偏分布)
+        lam_total_market = market_goal_line + 0.1
+        lam_total_target = 0.65 * lam_total_model + 0.35 * lam_total_market
+        if lam_total_model > 0.3:
+            scale = lam_total_target / lam_total_model
+            scale = max(0.80, min(1.25, scale))  # 有界缩放, 防止极端
+            if abs(scale - 1.0) > 0.02:  # 偏差>2%才调整
+                lam_h *= scale
+                lam_a *= scale
+
+    return lam_h, lam_a, ppda_stab_factor, notes, flags

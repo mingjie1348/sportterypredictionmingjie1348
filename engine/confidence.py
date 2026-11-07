@@ -1,0 +1,307 @@
+"""engine.confidence — 置信度与星级计算
+
+从 v215_e2e.py `predict_match` 置信度段迁入，行为完全一致。
+所有输入通过 ctx 字典传入，所有输出通过返回字典 + notes/flags 返回。
+"""
+from engine.formatting import format_stars
+from engine.fusion import match_difficulty_score
+
+
+def calibrate_hit_rate(p):
+    """模型概率 → 校准命中率 (经验分段, 修正高概率系统性高估)"""
+    if p >= 0.60:
+        return p * 0.66
+    if p >= 0.50:
+        return p * 1.00
+    if p >= 0.40:
+        return p * 1.15
+    return p * 1.30
+
+
+def hit_rate_to_score(p_cal):
+    """校准命中率 → 星级分档 (越高越稳, 单调可解读)
+    5★≥65%(极稳) 4.5★≥58% 4★≥52% 3.5★≥45% 3★≥38% 2.5★≥33% 2★≥28% 1.5★≥24% 1★<24%"""
+    if p_cal >= 0.65:
+        return 5.0
+    if p_cal >= 0.58:
+        return 4.5
+    if p_cal >= 0.52:
+        return 4.0
+    if p_cal >= 0.45:
+        return 3.5
+    if p_cal >= 0.38:
+        return 3.0
+    if p_cal >= 0.33:
+        return 2.5
+    if p_cal >= 0.28:
+        return 2.0
+    if p_cal >= 0.24:
+        return 1.5
+    return 1.0
+
+
+def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params=None):
+    """置信度与星级计算
+
+    ctx 必须包含:
+      had_probs, hhad_final_probs, had_min_idx, hhad_final_idx,
+      dq, _xg_is_proxy, _xg_data, _xg_home, _xg_away,
+      scores, model_agreement, hhad, had_dir, hhad_dir, odds, hhad_odds_val,
+      bookmaker_intent, cup_leg_penalty_info, sp
+
+    返回 dict:
+      had_conf_score, hhad_conf_score, had_conf, hhad_conf,
+      had_delta, hhad_delta, had_hit_rate, hhad_hit_rate,
+      had_poisson_consistent, consistency_note, difficulty, golden_hit,
+      historical_feedback, notes, flags
+    """
+    # --- 绑定输入 ---
+    had_probs = ctx['had_probs']
+    hhad_final_probs = ctx['hhad_final_probs']
+    had_min_idx = ctx['had_min_idx']
+    hhad_final_idx = ctx['hhad_final_idx']
+    dq = ctx['dq']
+    _xg_is_proxy = ctx['_xg_is_proxy']
+    _xg_data = ctx['_xg_data']
+    _xg_home = ctx['_xg_home']
+    _xg_away = ctx['_xg_away']
+    scores = ctx['scores']
+    model_agreement = ctx['model_agreement']
+    hhad = ctx['hhad']
+    had_dir = ctx['had_dir']
+    hhad_dir = ctx['hhad_dir']
+    odds = ctx['odds']
+    hhad_odds_val = ctx['hhad_odds_val']
+    bookmaker_intent = ctx['bookmaker_intent']
+    cup_leg_penalty_info = ctx['cup_leg_penalty_info']
+    sp = ctx['sp']
+
+    notes = []
+    flags = {}
+
+    had_spread = sorted(had_probs, reverse=True)
+    had_delta = had_spread[0] - had_spread[1]
+    had_hit_rate = calibrate_hit_rate(had_probs[had_min_idx])
+    had_conf_score = hit_rate_to_score(had_hit_rate)
+
+    # Ultra 8.0: 平局风险惩罚 — 预测"胜/负"但平局概率>25%时置信度封顶★★★★
+    if had_probs[1] > 0.25 and had_min_idx != 1:
+        had_conf_score = min(had_conf_score, 4.0)
+
+    hhad_spread = sorted(hhad_final_probs, reverse=True)
+    hhad_delta = hhad_spread[0] - hhad_spread[1]
+    hhad_hit_rate = calibrate_hit_rate(hhad_final_probs[hhad_final_idx])
+    hhad_conf_score = hit_rate_to_score(hhad_hit_rate)
+
+    # 数据质量调节
+    if dq['score'] < 50:
+        had_conf_score = max(1.0, had_conf_score - 0.5)
+        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        had_conf_score = min(had_conf_score, 3.0)
+    elif dq['score'] >= 80:
+        had_conf_score = min(5.0, had_conf_score + 0.0)
+
+    # Ultra 7.6 (P12): proxy xG 置信度封顶★★★★
+    if _xg_is_proxy:
+        had_conf_score = min(had_conf_score, 4.0)
+        hhad_conf_score = min(hhad_conf_score, 4.0)
+
+    # Ultra 8.0: 联赛专项置信度封顶
+    _league_name = sp.get('league', '')
+    if _league_name == '韩职':
+        had_conf_score = min(had_conf_score, 3.0)
+        hhad_conf_score = min(hhad_conf_score, 3.0)
+    if _league_name in ('欧冠', '欧罗巴'):
+        hhad_conf_score = min(hhad_conf_score, 3.5)
+
+    # Ultra 8.0: xG 交叉验证质量加星
+    if _xg_data and _xg_data['cv_quality_avg'] >= 0.45:
+        had_conf_score = min(5.0, had_conf_score + 0.5)
+        hhad_conf_score = min(5.0, hhad_conf_score + 0.5)
+
+    # HAD-Poisson一致性验证
+    poisson_wdl = [v / 100 for v in scores['poisson_wdl']]
+    poisson_had_idx = poisson_wdl.index(max(poisson_wdl))
+    had_poisson_consistent = (had_min_idx == poisson_had_idx)
+    if not had_poisson_consistent:
+        had_conf_score = max(1.0, had_conf_score - 0.5)
+
+    # Ultra 3.0: 模型一致性降星
+    if model_agreement < 0.5:
+        had_conf_score = max(1.0, had_conf_score - 0.5)
+
+    # HAD-HHAD一致性验证
+    hhad_has_data = hhad and 'h' in hhad
+    consistency_note = ""
+    if hhad_has_data:
+        if had_min_idx == hhad_final_idx:
+            consistency_note = f"HAD({had_dir})=HHAD({hhad_dir})一致"
+        elif (had_min_idx == 0 and hhad_final_idx == 2) or (had_min_idx == 2 and hhad_final_idx == 0):
+            consistency_note = f"HAD({had_dir})≠HHAD({hhad_dir})弱一致(险胜)"
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+        else:
+            consistency_note = f"HAD({had_dir})≠HHAD({hhad_dir})分歧"
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+    else:
+        consistency_note = "HHAD未开盘"
+
+    # Ultra 3.0: 比赛可预测性评分
+    difficulty = match_difficulty_score(had_probs, poisson_wdl, dq['score'], model_agreement)
+
+    had_conf = format_stars(had_conf_score)
+    # Ultra 6.0: 历史规律反馈
+    historical_feedback = None
+    if feedback_fn is not None:
+        try:
+            historical_feedback = feedback_fn(
+                league=sp.get('league', ''),
+                had_dir=had_dir,
+                conf_score=had_conf_score,
+                odds=odds,
+            )
+        except Exception:
+            historical_feedback = None
+
+    # 根据历史反馈调整置信度 (Ultra 7.7: 硬约束升级)
+    if historical_feedback:
+        if historical_feedback.get('league_rate', 100) < 50 and historical_feedback.get('league_samples', 0) >= 3:
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            had_conf = format_stars(had_conf_score)
+        if historical_feedback.get('direction_rate', 100) < 45 and historical_feedback.get('direction_samples', 0) >= 5:
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            had_conf = format_stars(had_conf_score)
+        if historical_feedback.get('calibration_warning'):
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            had_conf = format_stars(had_conf_score)
+        _hc_rate = historical_feedback.get('high_conf_rate', 100)
+        _hc_samples = historical_feedback.get('high_conf_samples', 0)
+        if _hc_rate < 45 and _hc_samples >= 3:
+            had_conf_score = max(1.0, had_conf_score - 0.5)
+            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            had_conf = format_stars(had_conf_score)
+            notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%严重偏低, 追加-0.5★")
+        if _hc_rate < 40 and _hc_samples >= 3:
+            had_conf_score = min(had_conf_score, 3.5)
+            hhad_conf_score = min(hhad_conf_score, 3.5)
+            had_conf = format_stars(had_conf_score)
+            notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%极低, 硬封顶★★★½")
+
+    # Ultra 7.7: xG超额表现回归风险
+    if _xg_home and _xg_home.get('overperformance', 0) > 0.5:
+        had_conf_score = max(1.0, had_conf_score - 0.5)
+        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        had_conf = format_stars(had_conf_score)
+        notes.append(f"[xG回归] 主队超额{_xg_home['overperformance']:+.2f}>+0.5, 置信度-0.5★")
+    if _xg_away and _xg_away.get('overperformance', 0) > 0.5:
+        had_conf_score = max(1.0, had_conf_score - 0.5)
+        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        had_conf = format_stars(had_conf_score)
+        notes.append(f"[xG回归] 客队超额{_xg_away['overperformance']:+.2f}>+0.5, 置信度-0.5★")
+
+    # Ultra 13.12: 庄家意图联动置信度
+    if bookmaker_intent and bookmaker_intent.get('conf_delta'):
+        _bk_cd = bookmaker_intent['conf_delta']
+        if _bk_cd > 0:
+            had_conf_score = min(5.0, had_conf_score + _bk_cd)
+            hhad_conf_score = min(5.0, hhad_conf_score + _bk_cd)
+        else:
+            had_conf_score = max(1.0, had_conf_score + _bk_cd)
+            hhad_conf_score = max(1.0, hhad_conf_score + _bk_cd)
+        had_conf = format_stars(had_conf_score)
+        notes.append(f"[庄家意图·{bookmaker_intent['tier_label']}] "
+                      f"{bookmaker_intent['note']} → 置信度{_bk_cd:+.1f}★")
+        if bookmaker_intent['tier'] in ('strong_confirm', 'caution', 'fade'):
+            flags['bookmaker_intent'] = True
+
+    # Ultra 7.4: 杯赛首回合大比分惩罚
+    if cup_leg_penalty_info and cup_leg_penalty_info.get('applied'):
+        conf_cap = cup_leg_penalty_info.get('conf_cap', 4.0)
+        if had_conf_score > conf_cap:
+            had_conf_score = conf_cap
+            had_conf = format_stars(had_conf_score)
+        if hhad_conf_score > conf_cap:
+            hhad_conf_score = conf_cap
+
+    # Ultra 7.5: 高难度比赛置信度封顶
+    if difficulty < 30:
+        had_conf_score = min(had_conf_score, 3.0)
+        hhad_conf_score = min(hhad_conf_score, 3.0)
+    elif difficulty < 40:
+        had_conf_score = min(had_conf_score, 3.5)
+        hhad_conf_score = min(hhad_conf_score, 3.5)
+
+    # Ultra 11.6: 高赔价值陷阱降置信
+    if odds and odds > 2.5:
+        _hc_odds_cap = 2.5 if odds <= 3.0 else 2.0
+        had_conf_score = min(had_conf_score, _hc_odds_cap)
+        notes.append(f"[回归] 高赔{odds:.2f}>2.5价值陷阱(命中率16.7%), 置信度封顶{format_stars(_hc_odds_cap)}")
+
+    # Ultra 11.7: 高置信热度惩罚
+    if had_conf_score >= 3.5 and odds and odds <= 2.0:
+        had_conf_score = min(had_conf_score - 0.5, 3.0)
+        notes.append(f"[回归] 高置信{format_stars(had_conf_score+0.5 if had_conf_score<3.5 else 3.0)}低赔热门{odds:.2f}热度惩罚, 封顶★★★")
+
+    # Ultra 11.9: 强化热度惩罚
+    if odds and odds <= 1.5 and _xg_home and _xg_home.get('overperformance', 0) > 0.3:
+        had_conf_score = min(had_conf_score, 2.0)
+        notes.append(f"[回归] 低赔热门{odds:.2f}≤1.5+主队xG超额{_xg_home['overperformance']:+.2f}>+0.3热度陷阱, 置信度封顶★★, 提示反向风险")
+
+    # Ultra 11.12: 深度因子分析ROI修正
+    _had_main_prob = had_probs[had_min_idx] if had_probs else 0
+
+    # ① 热量陷阱降权
+    if had_conf_score >= 4.0 and odds and odds < 1.8:
+        had_conf_score = min(had_conf_score - 0.5, 2.5)
+        notes.append(f"[因子] 高置信≥4★+低赔{odds:.2f}<1.8热量陷阱(命中29%), 置信度封顶★★½")
+
+    # ③ 黄金窗口加码
+    golden_hit = False
+    if had_dir == '负' and odds and odds < 1.5:
+        had_conf_score = min(5.0, had_conf_score + 0.5)
+        golden_hit = True
+        notes.append(f"[因子] HAD负+低赔{odds:.2f}<1.5黄金窗口(100%命中), 置信度+0.5★")
+    if hhad_has_data and hhad_final_idx == 2 and hhad_odds_val and hhad_odds_val < 1.5:
+        hhad_conf_score = min(5.0, hhad_conf_score + 0.5)
+        notes.append(f"[因子] HHAD让负+低赔{hhad_odds_val:.2f}<1.5黄金窗口(75%命中), 置信度+0.5★")
+
+    # 升级10: 置信度 ECE 校准封顶
+    if mu and upgrades and upgrades.get('conf_ece') and upg_params and upg_params.get('conf_calibrator'):
+        try:
+            _sp_had = sorted(had_probs, reverse=True)
+            _delta = _sp_had[0] - _sp_had[1]
+            _exp_hit = mu.calibrated_confidence(_delta, upg_params['conf_calibrator'])
+            if _exp_hit is not None:
+                _ece_cap = (5.0 if _exp_hit >= 0.65 else
+                            4.5 if _exp_hit >= 0.58 else
+                            4.0 if _exp_hit >= 0.50 else
+                            3.5 if _exp_hit >= 0.42 else 3.0)
+                if had_conf_score > _ece_cap:
+                    had_conf_score = _ece_cap
+                    notes.append(
+                        f"[ECE] Δ={_delta:.2f}→期望命中{_exp_hit:.0%}, 置信度封顶{format_stars(_ece_cap)}")
+        except Exception:
+            pass
+
+    had_conf = format_stars(had_conf_score)
+    hhad_conf = format_stars(hhad_conf_score)
+
+    return {
+        'had_conf_score': had_conf_score,
+        'hhad_conf_score': hhad_conf_score,
+        'had_conf': had_conf,
+        'hhad_conf': hhad_conf,
+        'had_delta': had_delta,
+        'hhad_delta': hhad_delta,
+        'had_hit_rate': had_hit_rate,
+        'hhad_hit_rate': hhad_hit_rate,
+        'had_poisson_consistent': had_poisson_consistent,
+        'consistency_note': consistency_note,
+        'difficulty': difficulty,
+        'golden_hit': golden_hit,
+        'historical_feedback': historical_feedback,
+        'notes': notes,
+        'flags': flags,
+    }

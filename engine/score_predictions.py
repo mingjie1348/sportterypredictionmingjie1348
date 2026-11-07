@@ -1,0 +1,81 @@
+"""engine.score_predictions — 比分/半全场/总进球预测构建
+
+从 v215_e2e.py `predict_match` 迁入，行为完全一致。
+包含: compute_half_full、compute_total_goals 调用，以及 goals 字段
+(预期进球/近况/xG/关键洞察) 的装配。
+"""
+from engine.markets import compute_half_full, compute_total_goals
+
+
+def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
+                            total_goals_fn=compute_total_goals,
+                            mu=None, upgrades=None,
+                            pools_calib=None, over_under_calib=None,
+                            league_patterns_calib=None):
+    """构建半全场、总进球、进球预期分析。
+
+    ctx 必须包含:
+      lam_h, lam_a, p1_w, p1_d, p1_l, sp,
+      _xg_data, _xg_home, _xg_away, home_stats, away_stats, market_goal_line
+
+    返回 dict: half_full, total_goals_pred, goals
+    """
+    lam_h = ctx['lam_h']; lam_a = ctx['lam_a']
+    p1_w = ctx['p1_w']; p1_d = ctx['p1_d']; p1_l = ctx['p1_l']
+    sp = ctx['sp']
+    _xg_data = ctx['_xg_data']; _xg_home = ctx['_xg_home']; _xg_away = ctx['_xg_away']
+    home_stats = ctx['home_stats']; away_stats = ctx['away_stats']
+    market_goal_line = ctx['market_goal_line']
+
+    # ===== 半全场胜平负 (体彩第五种玩法) =====
+    half_full = half_full_fn(lam_h, lam_a, fused_wdl=[p1_w, p1_d, p1_l],
+                             league=sp.get('league', ''))
+
+    # ===== 总进球数 (体彩第三种玩法) =====
+    _ttg_odds = sp.get('sporttery_bonus', {}).get('ttg') if sp.get('sporttery_bonus') else None
+    _xg_quality = _xg_data['cv_quality_avg'] if _xg_data else None
+    total_goals_pred = total_goals_fn(lam_h, lam_a, ttg_odds=_ttg_odds,
+                                      league=sp.get('league', ''),
+                                      xg_cv_quality=_xg_quality,
+                                      mu=mu, upgrades=upgrades,
+                                      pools_calib=pools_calib,
+                                      over_under_calib=over_under_calib,
+                                      league_patterns_calib=league_patterns_calib)
+
+    # ===== 进球预期分析 (goals字段) =====
+    total_expected = round(lam_h + lam_a, 1)
+    over_under = '大' if (lam_h + lam_a) > market_goal_line else '小'
+    if lam_h > lam_a * 1.3:
+        if _xg_home:
+            attack = f"主队进攻占优(xG {_xg_home['avg_xg_for']:.1f})"
+        elif home_stats:
+            attack = f"主队进攻占优(场均{home_stats.get('avg_gf',0):.1f}球)"
+        else:
+            attack = "主队预期占优"
+        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}, 总{total_expected}球偏{over_under}"
+    elif lam_a > lam_h * 1.3:
+        if _xg_away:
+            attack = f"客队进攻占优(xG {_xg_away['avg_xg_for']:.1f})"
+        elif away_stats:
+            attack = f"客队进攻占优(场均{away_stats.get('avg_gf',0):.1f}球)"
+        else:
+            attack = "客队预期占优"
+        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}, 总{total_expected}球偏{over_under}"
+    else:
+        key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}), 总{total_expected}球偏{over_under}"
+    goals = {
+        'home_expected': round(lam_h, 1),
+        'away_expected': round(lam_a, 1),
+        'home_recent': f"{home_stats.get('avg_gf',0):.1f}/{home_stats.get('avg_ga',0):.1f}" if home_stats else "N/A",
+        'away_recent': f"{away_stats.get('avg_gf',0):.1f}/{away_stats.get('avg_ga',0):.1f}" if away_stats else "N/A",
+        'total_expected': total_expected,
+        'over_under': over_under,
+        'key_insight': key_insight,
+        'home_xg': f"{_xg_home['avg_xg_for']:.1f}/{_xg_home['avg_xg_against']:.1f}" if _xg_home else None,
+        'away_xg': f"{_xg_away['avg_xg_for']:.1f}/{_xg_away['avg_xg_against']:.1f}" if _xg_away else None,
+        'xg_overperformance': f"主{_xg_home['overperformance']:+.2f}/客{_xg_away['overperformance']:+.2f}" if _xg_home and _xg_away else None,
+        'xg_cv_quality': _xg_data['cv_quality_avg'] if _xg_data else None,
+        'using_xg': bool(_xg_home and _xg_away),
+    }
+
+    return {'half_full': half_full, 'total_goals_pred': total_goals_pred, 'goals': goals}
