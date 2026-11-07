@@ -73,8 +73,18 @@ def sync(check_only=False):
         print('[sync] 可直接用 python run.py <命令> --no-sync 跳过同步')
         return 2
     if r.returncode != 0:
-        print('[sync] ⚠️ fetch 失败 (可能无网络):')
-        print((r.stderr or '').strip()[-300:])
+        err = (r.stderr or '').strip()
+        first_line = err.splitlines()[0] if err else ''
+        # 网络不可达/超时: 降级为警告, 不阻塞主流程
+        is_net_failure = any(k in err for k in (
+            'unable to access', 'Could not resolve host', 'Could not resolve',
+            'Failed to connect', 'Connection refused', 'Connection reset',
+            'timed out', 'Operation timed out'))
+        if is_net_failure:
+            print(f'[sync] ⚠️ 无法连接远端 (网络不可达), 已跳过同步: {first_line[:160]}')
+            return 0
+        print('[sync] ⚠️ fetch 失败:')
+        print(err[-300:])
         return 2
 
     # 1.5) 解析远端跟踪分支: 优先当前分支 upstream, 取不到回退 origin/master
