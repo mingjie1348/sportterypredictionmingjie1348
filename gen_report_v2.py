@@ -106,7 +106,7 @@ def score_option(name, market, direction, odds, conf_str, prob, swot_consistency
     total = prob_score + conf_score + swot_bonus + coverage_bonus
     
     # 隐含概率 = 1/赔率 (庄家概率)
-    implied_prob = round(1 / odds * 100, 1) if odds > 0 else 0
+    implied_prob = round(1 / odds * 100, 1) if (odds and odds > 0) else 0
     # 模型优势 = 模型概率 - 庄家隐含概率
     edge = round(prob - implied_prob, 1)
     
@@ -575,7 +575,10 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
         html += '<div class="extra-info">\n'
         if goals:
             html += f'<span class="extra-item">🎯 预期进球: {goals.get("home_expected","")}-{goals.get("away_expected","")} (总{goals.get("total_expected","")})</span>\n'
-            html += f'<span class="extra-item">📊 大小: {goals.get("over_under","")} {score_info.get("market_gl_str","")}</span>\n'
+            if score_info.get("market_gl_str"):
+                html += f'<span class="extra-item">📊 大小: {goals.get("over_under","")} {score_info.get("market_gl_str","")}</span>\n'
+            else:
+                html += '<span class="extra-item">📊 大小: 盘口缺失(不参与)</span>\n'
         if half_full:
             html += f'<span class="extra-item">半全场: {half_full.get("main","")}</span>\n'
         if total_goals:

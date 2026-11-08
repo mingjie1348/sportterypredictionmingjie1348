@@ -327,7 +327,10 @@ def build_match_card(m, styles):
         te = goals.get('total_expected', '')
         ou = goals.get('over_under', '')
         gl = score_info.get('market_gl_str', '')
-        extra_parts.append(f'预期进球: {he}-{ae} (总{te}) | 大小: {ou} {gl}')
+        if gl:
+            extra_parts.append(f'预期进球: {he}-{ae} (总{te}) | 大小: {ou} {gl}')
+        else:
+            extra_parts.append(f'预期进球: {he}-{ae} (总{te}) | 大小: 盘口缺失(不参与)')
     if half_full and half_full.get('main'):
         extra_parts.append(f'半全场: {normalize_text(half_full["main"])}')
     if total_goals and total_goals.get('main'):

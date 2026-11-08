@@ -465,6 +465,8 @@ def build_match_page(m, page_num, total):
     if m['market_gl']:
         over_str = f'大 {m["over_main"]}%' if m['over_main'] else ''
         score_parts.append(f'盘口 {m["market_gl"]} {over_str}')
+    else:
+        score_parts.append('盘口缺失(不参与)')
     data_rows.append(_make_row('比分 / 盘口', '  |  '.join(score_parts)))
 
     tg_val = m['tg_top3'] if m['tg_top3'] else m['tg_main']

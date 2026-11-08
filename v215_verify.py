@@ -28,10 +28,10 @@ Ultra 6.0 保留:
   - 统计显著性检验 (二项检验)
   - 历史规律反馈闭环 (验证→预测)
 """
-import json, re, time, os, sys, sqlite3, math, html
+import json, re, time, os, sys, sqlite3, math, html, uuid
 from datetime import datetime, timedelta
 import requests
-from v215_e2e import stars_to_score
+from v215_e2e import stars_to_score, ENGINE_VERSION
 from gen_bet_guide_html import classify, _parse_probs
 
 # Phase 2 (架构重构): 取数逻辑迁入 data/ 包，此处委托导入
@@ -556,22 +556,35 @@ def verify_prediction(pred_data, result_data):
     # 验证
     # Ultra 13.5: HAD未开盘/无方向时 had_hit=None (不参与命中率统计, 避免误判为未命中)
     _had_valid = pred_had_dir in ('胜', '平', '负')
-    had_hit = (pred_had_dir == actual_had) if (_had_valid and actual_had) else (None if not _had_valid else False)
+    if not _had_valid or not actual_had:
+        # 无有效预测方向, 或赛果方向缺失 → 不判定 (None), 不写成未命中
+        had_hit = None
+    else:
+        had_hit = pred_had_dir == actual_had
     # Ultra 13.5: HHAD方向归一化 — 受让胜/让胜→胜, 受让平/让平→平, 受让负/让负→负
     # (受让盘(+1)与让盘(-1)的末字才是方向, 直接字符串比较会误判 007 受让胜=让胜)
     _norm_hhad = lambda s: (s or '')[-1] if s else ''
     _hhad_valid = _norm_hhad(pred_hhad_dir) in ('胜', '平', '负')
-    hhad_hit = (_norm_hhad(pred_hhad_dir) == _norm_hhad(actual_hhad)
-                if (_hhad_valid and actual_hhad) else (None if not _hhad_valid else False))
+    if not _hhad_valid or not actual_hhad:
+        # 无有效让球方向, 或让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
+        hhad_hit = None
+    else:
+        hhad_hit = _norm_hhad(pred_hhad_dir) == _norm_hhad(actual_hhad)
 
     # 比分预测验证 (top3)
     score_pred = pred.get('score', {})
     top3_str = score_pred.get('top3', '')
-    actual_score = f"{result_data['home_score']}-{result_data['away_score']}"
+    _hs = result_data.get('home_score')
+    _as = result_data.get('away_score')
+    # 比分缺失 → '数据未获取' + score_hit=None (禁止 "None-None"/0 占位)
+    actual_score = f"{_hs}-{_as}" if _hs is not None and _as is not None else '数据未获取'
 
     # 解析top3比分
     top3_scores = re.findall(r'(\d+-\d+):\d+\.\d', top3_str)
-    score_hit = actual_score in top3_scores if top3_scores else False
+    if _hs is None or _as is None:
+        score_hit = None
+    else:
+        score_hit = actual_score in top3_scores if top3_scores else False
 
     # 总进球验证
     pred_total = score_pred.get('main_dir', '')
@@ -584,18 +597,21 @@ def verify_prediction(pred_data, result_data):
     # 提取预测组合 (前两个字)
     pred_hf_combo = pred_hf_main[:2] if len(pred_hf_main) >= 2 else ''
 
-    # 计算实际半全场结果
-    half_home = result_data.get('half_home', 0)
-    half_away = result_data.get('half_away', 0)
-    if half_home > half_away:
-        actual_ht = '胜'
-    elif half_home == half_away:
-        actual_ht = '平'
-    else:
-        actual_ht = '负'
-    actual_ft = actual_had  # 全场结果 = HAD结果
-    actual_hf_combo = f"{actual_ht}{actual_ft}"
-    hf_hit = pred_hf_combo == actual_hf_combo if pred_hf_combo and actual_hf_combo else False
+    # 计算实际半全场结果 (半场缺失 → 不判定, hf_hit=None, 禁止按 0:0 处理)
+    half_home = result_data.get('half_home')
+    half_away = result_data.get('half_away')
+    actual_hf_combo = ''
+    hf_hit = None
+    if half_home is not None and half_away is not None and actual_had:
+        if half_home > half_away:
+            actual_ht = '胜'
+        elif half_home == half_away:
+            actual_ht = '平'
+        else:
+            actual_ht = '负'
+        actual_ft = actual_had  # 全场结果 = HAD结果
+        actual_hf_combo = f"{actual_ht}{actual_ft}"
+        hf_hit = pred_hf_combo == actual_hf_combo if pred_hf_combo else False
 
     # 总进球数验证 (Pro 3.2: 体彩第三种玩法)
     pred_tg = pred.get('total_goals', {})
@@ -607,14 +623,13 @@ def verify_prediction(pred_data, result_data):
         if m:
             pred_tg_combo = m.group(1)
 
-    # 计算实际总进球数类别
+    # 计算实际总进球数类别 (总进球缺失 → 不判定, tg_hit=None)
     actual_tg_label = ''
-    if actual_total >= 7:
-        actual_tg_label = '7+'
-    else:
-        actual_tg_label = str(actual_total)
+    if actual_total is not None:
+        actual_tg_label = '7+' if actual_total >= 7 else str(actual_total)
 
-    tg_hit = pred_tg_combo == actual_tg_label if pred_tg_combo and actual_tg_label else False
+    tg_hit = (pred_tg_combo == actual_tg_label
+              if pred_tg_combo and actual_tg_label else (None if actual_total is None else False))
 
     # 检查实际总进球数是否在预测Top3中
     pred_tg_top3_str = pred_tg.get('top3', '')
@@ -667,8 +682,10 @@ def verify_prediction(pred_data, result_data):
         'home': result_data['home'],
         'away': result_data['away'],
         'league': result_data['league'],
-        'actual_score': f"{result_data['home_score']}-{result_data['away_score']}",
-        'half_score': f"{result_data['half_home']}-{result_data['half_away']}",
+        'actual_score': actual_score,
+        # 半场缺失 → '' (入库解析为 NULL), 禁止拼成 "None-None"
+        'half_score': (f"{half_home}-{half_away}"
+                       if half_home is not None and half_away is not None else ''),
         'actual_had': actual_had,
         'actual_hhad': actual_hhad,
         'actual_hf': actual_hf_combo,
@@ -688,8 +705,8 @@ def verify_prediction(pred_data, result_data):
         'pred_tg_main': pred_tg_main,
         'pred_tg_top3': pred_tg.get('top3', ''),
         'pred_top3': top3_str,
-        'pred_score_main': score_pred.get('main_dir', ''),
-        'pred_market_gl': score_pred.get('market_gl_str', ''),
+        'pred_score_main': score_pred.get('main_dir') or '',
+        'pred_market_gl': score_pred.get('market_gl_str') or '',
         'pred_file': pred_data['file'],
         'had_hit': had_hit,
         'hhad_hit': hhad_hit,
@@ -741,7 +758,8 @@ def verify_bet_guide(pred_data, result_data):
         hh_dir = hh.get('dir', '')
         if hh_dir:
             level, bet = 'single', hh_dir
-            hit = (hh_dir == actual_hhad) if actual_hhad else False
+            # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
+            hit = (hh_dir == actual_hhad) if actual_hhad else None
         else:
             level, bet, hit = 'avoid', '', None
     else:
@@ -750,10 +768,10 @@ def verify_bet_guide(pred_data, result_data):
         level, _reason, _ds, _dsr, _dv, _dvr = classify(dr, argmax_p, w, l, league)
         if level == 'draw':
             bet = '平'
-            hit = (actual_had == '平') if actual_had else False
+            hit = (actual_had == '平') if actual_had else None
         elif level == 'single':
             bet = had.get('dir', '')
-            hit = (bet == actual_had) if bet and actual_had else False
+            hit = (bet == actual_had) if bet and actual_had else None
         elif level == 'cover':
             if handicap is not None:
                 try:
@@ -762,7 +780,8 @@ def verify_bet_guide(pred_data, result_data):
                     bet = hh.get('dir', '')
             else:
                 bet = hh.get('dir', '')
-            hit = (bet == actual_hhad) if bet and actual_hhad else False
+            # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
+            hit = (bet == actual_hhad) if bet and actual_hhad else None
         else:  # avoid
             bet = ''
             hit = None
@@ -774,10 +793,11 @@ def verify_bet_guide(pred_data, result_data):
     primary_opt = pb.get('option', '')
     if primary_market == 'HAD':
         primary_bet = primary_opt.replace('HAD', '')
-        primary_hit = (primary_bet == actual_had) if actual_had else False
+        primary_hit = (primary_bet == actual_had) if actual_had else None
     elif primary_market == 'HHAD':
         primary_bet = primary_opt.replace('HHAD', '')
-        primary_hit = (primary_bet == actual_hhad) if actual_hhad else False
+        # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
+        primary_hit = (primary_bet == actual_hhad) if actual_hhad else None
     else:
         primary_bet, primary_hit = '', None
 
@@ -2161,7 +2181,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
           <td class="{'hit' if v['had_hit'] else 'miss'}">{'命中' if v['had_hit'] else '未中'}</td>
         </tr>
         <tr>
-          <td>HHAD(让{int(abs(v['goal_line']))}球)</td>
+          <td>HHAD{('(让' + str(int(abs(v['goal_line']))) + '球)') if v['goal_line'] is not None else '(让球盘未获取)'}</td>
           <td>{v['pred_hhad_dir']}</td>
           <td>{v['pred_hhad_p']}</td>
           <td>{v['pred_hhad_odds']}</td>
@@ -2473,8 +2493,71 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'primary_bets', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'primary_hits', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'primary_rate', 'REAL')
+
+    # ===== 记录层 (run 可追溯) =====
+    # 设计: verify_history/verify_stats 继续保存「最新 run」, 现有读取代码零改动;
+    #       旧 run 追加进 *_archive (只增不覆盖), 按 run_id/verified_at 可追溯。
+    safe_alter(conn, 'verify_history', 'run_id', 'TEXT')
+    safe_alter(conn, 'verify_history', 'engine_version', 'TEXT')
+    safe_alter(conn, 'verify_history', 'verified_at', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'run_id', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'engine_version', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'verified_at', 'TEXT')
+    # 归档表: 结构与主表完全一致(含上面新增列), 仅 INSERT
+    conn.execute('''CREATE TABLE IF NOT EXISTS verify_history_archive AS
+                    SELECT * FROM verify_history WHERE 0''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS verify_stats_archive AS
+                    SELECT * FROM verify_stats WHERE 0''')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_run '
+                 'ON verify_history_archive(run_id)')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_date '
+                 'ON verify_history_archive(verify_date)')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_vs_archive_run '
+                 'ON verify_stats_archive(run_id)')
+
     conn.commit()
     conn.close()
+
+
+def _odds_or_none(val):
+    """赔率入库统一口径: 缺失/0/非法 → NULL (0 不是有效赔率, 不得写成有效值)"""
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+def _int_or_none(val):
+    """整数入库统一口径: 缺失/空/非数字/N/A → NULL (禁止 0 占位)"""
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.upper() == 'N/A':
+        return None
+    try:
+        return int(float(s))
+    except (TypeError, ValueError):
+        return None
+
+
+def _archive_previous_run(c, run_id, verify_date, match_keys):
+    """把本次 run 将覆盖的历史行追加到 *_archive (只增不覆盖)。
+
+    主表 verify_history/verify_stats 保持原有 UNIQUE 约束与「最新 run」语义,
+    现有读取代码(SELECT ... FROM verify_history/verify_stats)无需改动;
+    归档表按 run_id/verified_at 追溯多次验证。
+    仅归档会被本次写入覆盖的 match_key; 未覆盖场次仍留在主表, 维持原有按日累积行为。
+    """
+    for key in match_keys:
+        c.execute('''INSERT INTO verify_history_archive
+                     SELECT * FROM verify_history
+                     WHERE verify_date=? AND match_key=? AND (run_id IS NULL OR run_id<>?)''',
+                  (verify_date, key, run_id))
+    c.execute('''INSERT INTO verify_stats_archive
+                 SELECT * FROM verify_stats
+                 WHERE verify_date=? AND (run_id IS NULL OR run_id<>?)''',
+              (verify_date, run_id))
 
 
 def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None):
@@ -2487,6 +2570,13 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     conn.execute("PRAGMA busy_timeout=5000")
     c = conn.cursor()
     now = time.strftime('%Y-%m-%d %H:%M:%S')
+    # 记录层: 本次 verify 批次唯一标识 + 引擎版本 + 入库时间 (支持多 run 追溯)
+    run_id = f"{date_str}-{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
+    engine_version = ENGINE_VERSION
+    # 归档本次将被覆盖的旧行 (在 upsert 之前)
+    _run_keys = [v['key'] for v in verified_matches
+                 if v.get('data_available', True) and v.get('actual_score') != '数据未获取']
+    _archive_previous_run(c, run_id, date_str, _run_keys)
 
     # 保存逐场记录 (INSERT OR REPLACE: 重复则替换, 依赖 UNIQUE(verify_date, match_key))
     for v in verified_matches:
@@ -2494,8 +2584,9 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
         # 否则 actual_score='数据未获取' 被split成['0','0']伪造0-0, total_goals=-1计入均值
         if not v.get('data_available', True) or v.get('actual_score') == '数据未获取':
             continue
-        score_parts = v.get('actual_score', '0-0').split('-') if '-' in v.get('actual_score', '') else ['0', '0']
-        half_parts = v.get('half_score', '0-0').split('-') if '-' in v.get('half_score', '') else ['0', '0']
+        # 比分/半场解析失败一律 NULL (禁止 0 占位, 与真实 0:0 区分)
+        score_parts = str(v.get('actual_score') or '').split('-')
+        half_parts = str(v.get('half_score') or '').split('-')
         roi_info = v.get('roi') or {}
         roi_return = roi_info.get('return', 0) if roi_info.get('bet', 0) > 0 else None
         c.execute('''INSERT OR REPLACE INTO verify_history
@@ -2505,32 +2596,36 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
              pred_had_dir, pred_had_odds, pred_hhad_dir, pred_hhad_odds,
              pred_top3, pred_score_main,
              had_hit, hhad_hit, score_hit,
-             pred_file, data_source, created_at, roi_return)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+             pred_file, data_source, created_at, roi_return,
+             run_id, engine_version, verified_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (date_str, v['key'], date_str,
              v.get('home', ''), v.get('away', ''), v.get('league', ''),
-             int(score_parts[0]) if len(score_parts) > 0 and score_parts[0].isdigit() else 0,
-             int(score_parts[1]) if len(score_parts) > 1 and score_parts[1].isdigit() else 0,
-             int(half_parts[0]) if len(half_parts) > 0 and half_parts[0].isdigit() else 0,
-             int(half_parts[1]) if len(half_parts) > 1 and half_parts[1].isdigit() else 0,
-             v.get('actual_had', ''), v.get('actual_hhad', ''),
-             v.get('goal_line', 0), v.get('total_goals', 0),
+             _int_or_none(score_parts[0] if len(score_parts) > 0 else None),
+             _int_or_none(score_parts[1] if len(score_parts) > 1 else None),
+             _int_or_none(half_parts[0] if len(half_parts) > 0 else None),
+             _int_or_none(half_parts[1] if len(half_parts) > 1 else None),
+             v.get('actual_had', '') or '', v.get('actual_hhad', '') or '',
+             v.get('goal_line'), v.get('total_goals'),
              v.get('pred_had_dir', ''),
-             float(v.get('pred_had_odds')) if v.get('pred_had_odds') not in (None, '') else None,
+             _odds_or_none(v.get('pred_had_odds')),
              v.get('pred_hhad_dir', ''),
-             float(v.get('pred_hhad_odds')) if v.get('pred_hhad_odds') not in (None, '') else None,
+             _odds_or_none(v.get('pred_hhad_odds')),
              v.get('pred_top3', ''), v.get('pred_score_main', ''),
              # Ultra 13.5: 无预测场次 had_hit=None → 入库NULL (不参与命中率统计)
              None if v.get('had_hit') is None else (1 if v.get('had_hit') else 0),
              None if v.get('hhad_hit') is None else (1 if v.get('hhad_hit') else 0),
              None if v.get('score_hit') is None else (1 if v.get('score_hit') else 0),
-             v.get('pred_file', ''), v.get('source', '500.com'), now, roi_return))
+             v.get('pred_file', ''), v.get('source', '500.com'), now, roi_return,
+             run_id, engine_version, now))
         # Ultra 6.0: 扩展数据 (概率向量/难度/一致性/RPS/主推)
         pred = v.get('prediction', {})
         had_p = v.get('pred_had_p', '')
         difficulty = pred.get('difficulty', 0) if isinstance(pred, dict) else 0
         model_agree = pred.get('model_agreement', 0) if isinstance(pred, dict) else 0
-        # 计算单场RPS
+        # 计算单场 RPS (三分类口径, r=3):
+        #   RPS = 1/(r-1) * Σ_{i=1..r-1} (Σ_{j<=i} p_j - Σ_{j<=i} a_j)^2, r-1=2
+        #   与 calculate_rps 批次口径一致 (按实际结果的 one-hot 向量累积)
         single_rps = None
         single_ll = None
         if had_p and had_p != 'N/A':
@@ -2553,14 +2648,31 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                         single_ll = round(ll_val, 4)
             except:
                 pass
+        # 计算单场 Brier (二选向口径):
+        #   brier = (p_所选项 - hit)^2
+        #   p_所选项 = pred_had_p 中 pred_had_dir(预测方向)对应的概率
+        #   hit = 1(had_hit 为真) / 0(否则)
+        #   与 calculate_brier_score 批次口径完全一致, 保证逐场均值 == verify_stats.brier_score
+        single_brier = None
+        if had_p and had_p != 'N/A':
+            try:
+                probs_b = [float(x.strip().rstrip('%')) / 100 for x in had_p.split('/')]
+                _dirs = ['胜', '平', '负']
+                _pred_dir = v.get('pred_had_dir', '')
+                if len(probs_b) == 3 and _pred_dir in _dirs:
+                    p_sel = probs_b[_dirs.index(_pred_dir)]
+                    hit = 1.0 if v.get('had_hit') else 0.0
+                    single_brier = round((p_sel - hit) ** 2, 4)
+            except (TypeError, ValueError):
+                pass
         c.execute('''UPDATE verify_history SET
                      pred_had_probs=?, pred_difficulty=?, pred_model_agreement=?,
-                     rps_score=?, log_loss=?, pb_hit=?, pb_option=?, pb_odds=?,
+                     brier_score=?, rps_score=?, log_loss=?, pb_hit=?, pb_option=?, pb_odds=?,
                      pred_had_conf=?, pred_hhad_conf=?, pred_had_p=?, pred_hhad_p=?,
                      actual_had=?, actual_hhad=?, difficulty=?, model_agreement=?
                      WHERE verify_date=? AND match_key=?''',
                   (had_p, difficulty, model_agree,
-                   single_rps, single_ll,
+                   single_brier, single_rps, single_ll,
                    1 if v.get('pb_hit') else 0, v.get('pb_option', ''),
                    float(v.get('pb_odds') or 0),
                    v.get('pred_had_conf', ''), v.get('pred_hhad_conf', ''),
@@ -2606,7 +2718,9 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     # M13: 计算均值时同样排除赛果未获取的记录(total_goals=-1)
     valid_stats = [v for v in verified_matches
                    if v.get('data_available', True) and v.get('actual_score') != '数据未获取']
-    total_goals_list = [v.get('total_goals', 0) for v in valid_stats]
+    # 缺失(None)不参与均值, 禁止按 0 计入
+    total_goals_list = [v.get('total_goals') for v in valid_stats
+                        if v.get('total_goals') is not None]
     avg_goals = sum(total_goals_list) / len(total_goals_list) if total_goals_list else 0
     over25 = sum(1 for g in total_goals_list if g >= 3)
     under25 = sum(1 for g in total_goals_list if g <= 2)
@@ -2623,11 +2737,13 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     c.execute('''INSERT OR REPLACE INTO verify_stats
         (verify_date, total, has_pred, had_hits, hhad_hits, score_hits,
          had_rate, hhad_rate, score_rate, avg_goals, over25, under25,
-         lessons, created_at, avg_roi, brier_score)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+         lessons, created_at, avg_roi, brier_score,
+         run_id, engine_version, verified_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
         (date_str, total, has_pred, had_hits, hhad_hits, score_hits,
          had_rate, hhad_rate, score_rate, avg_goals, over25, under25,
-         lessons_text, now, avg_roi, brier_score))
+         lessons_text, now, avg_roi, brier_score,
+         run_id, engine_version, now))
     # Pro 3.2: 半全场统计 (单独UPDATE, 兼容旧库)
     hf_hits_val = sum(1 for v in verified_matches if v.get('hf_hit'))
     hf_rate_val = hf_hits_val / has_pred * 100 if has_pred else 0
@@ -2765,7 +2881,8 @@ def get_historical_stats():
         'avg_rps': rps_row[0] if rps_row and rps_row[0] else None,
         'avg_log_loss': rps_row[1] if rps_row and rps_row[1] else None,
         'pb_total': pb_row[0] if pb_row else 0,
-        'pb_hits': pb_row[1] if pb_row else 0,
+        # 报表聚合加固: SUM(pb_hit) 在全组 pb_hit 均为 NULL 时返回 NULL, 统一转 0
+        'pb_hits': (pb_row[1] or 0) if pb_row else 0,
     }
 
 
@@ -2997,18 +3114,33 @@ def generate_regression_report(current_stats, hist_stats, date_str):
         # HAD方向统计
         if hist_stats['had_dirs']:
             html_parts.append('<h3>HAD方向历史统计</h3><table class="detail-table"><tr><th>方向</th><th>场次</th><th>命中</th><th>命中率</th></tr>')
+            _skip_unopened = 0
             for dir_name, count, hits in hist_stats['had_dirs']:
-                rate = hits / count * 100 if count else 0
-                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits}</td><td>{rate:.0f}%</td></tr>')
+                # '未开盘'不是预测方向, 且该组 had_hit 全为 NULL → 单列会显示"0%命中"误导读者;
+                # 因此跳过该组, 仅在表格下方注明场次数。hits 为 NULL 时按 0 处理(防聚合并发 NULL)。
+                if dir_name not in ('胜', '平', '负'):
+                    _skip_unopened += count
+                    continue
+                rate = (hits or 0) / count * 100 if count else 0
+                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits or 0}</td><td>{rate:.0f}%</td></tr>')
             html_parts.append('</table>')
+            if _skip_unopened:
+                html_parts.append(f'<p><em>另有 {_skip_unopened} 场 HAD 未开盘，不计入方向统计。</em></p>')
 
         # HHAD方向统计
         if hist_stats['hhad_dirs']:
             html_parts.append('<h3>HHAD方向历史统计</h3><table class="detail-table"><tr><th>方向</th><th>场次</th><th>命中</th><th>命中率</th></tr>')
+            _skip_hhad = 0
             for dir_name, count, hits in hist_stats['hhad_dirs']:
-                rate = hits / count * 100 if count else 0
-                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits}</td><td>{rate:.0f}%</td></tr>')
+                # 同上: 只展示真实让球方向(让/受让两种标注), 其余(未开盘等)不计入方向统计
+                if dir_name not in ('让胜', '让平', '让负', '受让胜', '受让平', '受让负'):
+                    _skip_hhad += count
+                    continue
+                rate = (hits or 0) / count * 100 if count else 0
+                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits or 0}</td><td>{rate:.0f}%</td></tr>')
             html_parts.append('</table>')
+            if _skip_hhad:
+                html_parts.append(f'<p><em>另有 {_skip_hhad} 场 HHAD 未开盘/无效方向，不计入方向统计。</em></p>')
 
         # 最近验证记录
         if hist_stats['recent']:
@@ -3018,6 +3150,112 @@ def generate_regression_report(current_stats, hist_stats, date_str):
             html_parts.append('</table>')
 
     return ''.join(html_parts)
+
+
+def _verify_single_match(key, result_raw, predictions, verified_matches):
+    """Phase4 单场验证: 解析赛果 + 验证预测/投注指南, 结果追加到 verified_matches。
+
+    单场异常由调用方(main)的 try/except 隔离: 抛出即视为跳过, 不计入验证成功。
+    """
+    result = parse_result(result_raw)
+
+    # ★★★ Ultra 7.7: 检查数据是否可用, 无比分数据时跳过验证 ★★★
+    if not result.get('data_available', True):
+        print(f"  {key} {result['home']} vs {result['away']} | ⚠️ 赛果数据未获取(API未返回比分), 跳过验证")
+        print(f"    → 请稍后重试; 若比赛已结束, 可填写 MANUAL_SCORES 并用 --manual-scores 重跑验证(仅限可靠来源)")
+        verified_matches.append({
+            'key': key,
+            'home': result['home'],
+            'away': result['away'],
+            'league': result['league'],
+            'actual_score': '数据未获取',
+            'half_score': 'N/A',
+            'actual_had': '数据未获取',
+            'actual_hhad': '数据未获取',
+            'actual_hf': '',
+            'goal_line': result['goal_line'],
+            'total_goals': -1,
+            'pred_had_dir': predictions.get(key, {}).get('prediction', {}).get('HAD', {}).get('dir', 'N/A') if key in predictions else '无预测',
+            'pred_had_odds': '', 'pred_had_conf': '', 'pred_had_p': '',
+            'pred_hhad_dir': '', 'pred_hhad_odds': '', 'pred_hhad_conf': '', 'pred_hhad_p': '',
+            'pred_top3': '', 'pred_score_main': '', 'pred_market_gl': '',
+            'pred_file': '有' if key in predictions else '无',
+            'had_hit': None, 'hhad_hit': None, 'score_hit': None, 'hf_hit': None, 'tg_hit': None,
+            'pred_hf_combo': '', 'actual_hf': '', 'pred_tg_main': '',
+            'source': result.get('source', 'sporttery'),
+            'data_available': False,
+        })
+        return
+
+    if key in predictions:
+        v = verify_prediction(predictions[key], result)
+        v['key'] = key
+        v['source'] = result.get('source', 'sporttery')
+        # ★ 投注指南验证: 四档(主推) + 首推(补充=PDF主推)
+        g = verify_bet_guide(predictions[key], result)
+        v['guide_level'] = g['level']            # 四档
+        v['guide_market'] = g['primary_market']  # 首推市场 (存库用)
+        v['guide_bet'] = g['bet']                # 四档方向
+        v['guide_hit'] = g['hit']                # 四档命中
+        v['primary_market'] = g['primary_market']
+        v['primary_bet'] = g['primary_bet']
+        v['primary_hit'] = g['primary_hit']
+        verified_matches.append(v)
+        had_str = '✓' if v['had_hit'] else ('✗' if v['had_hit'] is False else '-')
+        hhad_str = '✓' if v['hhad_hit'] else ('✗' if v['hhad_hit'] is False else '-')
+        if g['hit'] is None:
+            guide_str = '🚫不买/无数据'
+        else:
+            guide_str = ('✓' if g['hit'] else '✗') + f" {g['bet']}"
+        if g['primary_hit'] is None:
+            prim_str = '无'
+        else:
+            prim_str = ('✓' if g['primary_hit'] else '✗') + f" {g['primary_bet']}"
+        print(f"  {key} {v['home']} {v['actual_score']} {v['away']} | "
+              f"HAD:{v['pred_had_dir']}→{v['actual_had']} {had_str} | "
+              f"HHAD:{v['pred_hhad_dir']}→{v['actual_hhad']} {hhad_str} | "
+              f"四档[{g['level']}]{guide_str} | 首推[{g['primary_market']}]{prim_str}")
+    else:
+        print(f"  {key} {result['home']} {result['home_score']}-{result['away_score']} {result['away']} | ⚠️ 无预测数据")
+        half_score = (f"{result['half_home']}-{result['half_away']}"
+                      if result.get('half_home') is not None and result.get('half_away') is not None
+                      else '')
+        verified_matches.append({
+            'key': key,
+            'home': result['home'],
+            'away': result['away'],
+            'league': result['league'],
+            'actual_score': f"{result['home_score']}-{result['away_score']}",
+            'half_score': half_score,
+            'actual_had': result['had_result'],
+            'actual_hhad': result['hhad_result'],
+            'actual_hf': '',
+            'goal_line': result['goal_line'],
+            'total_goals': result['total_goals'],
+            'pred_had_dir': '无预测',
+            'pred_had_odds': '',
+            'pred_had_conf': '',
+            'pred_had_p': '',
+            'pred_hhad_dir': '无预测',
+            'pred_hhad_odds': '',
+            'pred_hhad_conf': '',
+            'pred_hhad_p': '',
+            'pred_top3': '',
+            'pred_score_main': '',
+            'pred_market_gl': '',
+            'pred_file': '无',
+            'had_hit': None,
+            'hhad_hit': None,
+            'score_hit': None,
+            'hf_hit': None,
+            'tg_hit': None,
+            'pred_hf_combo': '',
+            'actual_hf': '',
+            'pred_tg_main': '',
+            'actual_tg': '',
+            'had_odds': result['had_odds'],
+            'source': result.get('source', 'sporttery'),
+        })
 
 
 def main():
@@ -3084,7 +3322,9 @@ def main():
             # zqbfzb无比分, 500.com有 — 合并500.com比分 + sporttery赔率
             merged = sport.copy()
             merged['sectionsNo999'] = f"{r500['home_score']}:{r500['away_score']}"
-            merged['sectionsNo1'] = f"{r500['half_home']}:{r500['half_away']}"
+            # 500 半场缺失时不得拼成 "None:None"; 保留 sporttery 原半场字段(通常为空→NULL)
+            if r500.get('half_home') is not None and r500.get('half_away') is not None:
+                merged['sectionsNo1'] = f"{r500['half_home']}:{r500['half_away']}"
             merged['winFlag'] = 'H' if r500['home_score'] > r500['away_score'] else ('D' if r500['home_score'] == r500['away_score'] else 'A')
             merged['source'] = '500.com+sporttery'
             target_results[key] = merged
@@ -3140,103 +3380,23 @@ def main():
     # Phase 4: 验证预测
     print("\n[Phase4] 验证预测...")
     verified_matches = []
+    # 单场异常隔离: 单场失败不中断整批, 记录跳过原因并在批次汇总中可见;
+    # 被跳过的场次不计入验证成功(不写入 verified_matches)。
+    skipped_errors = []
     for key, result_raw in target_results.items():
-        result = parse_result(result_raw)
-
-        # ★★★ Ultra 7.7: 检查数据是否可用, 无比分数据时跳过验证 ★★★
-        if not result.get('data_available', True):
-            print(f"  {key} {result['home']} vs {result['away']} | ⚠️ 赛果数据未获取(API未返回比分), 跳过验证")
-            print(f"    → 请稍后重试; 若比赛已结束, 可填写 MANUAL_SCORES 并用 --manual-scores 重跑验证(仅限可靠来源)")
-            verified_matches.append({
-                'key': key,
-                'home': result['home'],
-                'away': result['away'],
-                'league': result['league'],
-                'actual_score': '数据未获取',
-                'half_score': 'N/A',
-                'actual_had': '数据未获取',
-                'actual_hhad': '数据未获取',
-                'actual_hf': '',
-                'goal_line': result['goal_line'],
-                'total_goals': -1,
-                'pred_had_dir': predictions.get(key, {}).get('prediction', {}).get('HAD', {}).get('dir', 'N/A') if key in predictions else '无预测',
-                'pred_had_odds': '', 'pred_had_conf': '', 'pred_had_p': '',
-                'pred_hhad_dir': '', 'pred_hhad_odds': '', 'pred_hhad_conf': '', 'pred_hhad_p': '',
-                'pred_top3': '', 'pred_score_main': '', 'pred_market_gl': '',
-                'pred_file': '有' if key in predictions else '无',
-                'had_hit': None, 'hhad_hit': None, 'score_hit': None, 'hf_hit': None, 'tg_hit': None,
-                'pred_hf_combo': '', 'actual_hf': '', 'pred_tg_main': '',
-                'source': result.get('source', 'sporttery'),
-                'data_available': False,
-            })
-            continue
-
-        if key in predictions:
-            v = verify_prediction(predictions[key], result)
-            v['key'] = key
-            v['source'] = result.get('source', 'sporttery')
-            # ★ 投注指南验证: 四档(主推) + 首推(补充=PDF主推)
-            g = verify_bet_guide(predictions[key], result)
-            v['guide_level'] = g['level']            # 四档
-            v['guide_market'] = g['primary_market']  # 首推市场 (存库用)
-            v['guide_bet'] = g['bet']                # 四档方向
-            v['guide_hit'] = g['hit']                # 四档命中
-            v['primary_market'] = g['primary_market']
-            v['primary_bet'] = g['primary_bet']
-            v['primary_hit'] = g['primary_hit']
-            verified_matches.append(v)
-            had_str = '✓' if v['had_hit'] else '✗'
-            hhad_str = '✓' if v['hhad_hit'] else '✗'
-            if g['hit'] is None:
-                guide_str = '🚫不买'
-            else:
-                guide_str = ('✓' if g['hit'] else '✗') + f" {g['bet']}"
-            if g['primary_hit'] is None:
-                prim_str = '无'
-            else:
-                prim_str = ('✓' if g['primary_hit'] else '✗') + f" {g['primary_bet']}"
-            print(f"  {key} {v['home']} {v['actual_score']} {v['away']} | "
-                  f"HAD:{v['pred_had_dir']}→{v['actual_had']} {had_str} | "
-                  f"HHAD:{v['pred_hhad_dir']}→{v['actual_hhad']} {hhad_str} | "
-                  f"四档[{g['level']}]{guide_str} | 首推[{g['primary_market']}]{prim_str}")
-        else:
-            print(f"  {key} {result['home']} {result['home_score']}-{result['away_score']} {result['away']} | ⚠️ 无预测数据")
-            verified_matches.append({
-                'key': key,
-                'home': result['home'],
-                'away': result['away'],
-                'league': result['league'],
-                'actual_score': f"{result['home_score']}-{result['away_score']}",
-                'half_score': f"{result['half_home']}-{result['half_away']}",
-                'actual_had': result['had_result'],
-                'actual_hhad': result['hhad_result'],
-                'actual_hf': '',
-                'goal_line': result['goal_line'],
-                'total_goals': result['total_goals'],
-                'pred_had_dir': '无预测',
-                'pred_had_odds': '',
-                'pred_had_conf': '',
-                'pred_had_p': '',
-                'pred_hhad_dir': '无预测',
-                'pred_hhad_odds': '',
-                'pred_hhad_conf': '',
-                'pred_hhad_p': '',
-                'pred_top3': '',
-                'pred_score_main': '',
-                'pred_market_gl': '',
-                'pred_file': '无',
-                'had_hit': None,
-                'hhad_hit': None,
-                'score_hit': None,
-                'hf_hit': None,
-                'tg_hit': None,
-                'pred_hf_combo': '',
-                'actual_hf': '',
-                'pred_tg_main': '',
-                'actual_tg': '',
-                'had_odds': result['had_odds'],
-                'source': result.get('source', 'sporttery'),
-            })
+        try:
+            _verify_single_match(key, result_raw, predictions, verified_matches)
+        except Exception as e:
+            import traceback as _tb
+            summary = str(e)[:120]
+            print(f"  [错误] 验证场次 {key} 失败(已跳过): {type(e).__name__}: {summary}")
+            print(f"          {_tb.format_exc().splitlines()[-2:]}")
+            skipped_errors.append({'key': key, 'error_type': type(e).__name__,
+                                   'summary': summary})
+    if skipped_errors:
+        _skip_detail = '; '.join(
+            f"{s['key']}({s['error_type']}: {s['summary']})" for s in skipped_errors)
+        print(f"  ⚠️ 本批次因异常跳过 {len(skipped_errors)} 场(未计入验证成功): {_skip_detail}")
 
     # M13: 赛果未获取的占位记录不参与统计/入库 —
     # 排除后不污染命中率(total=分母), 不将 total_goals=-1 计入均值, 不伪造0-0入库
@@ -3296,6 +3456,9 @@ def main():
         'primary_bets': len(primary_bets),
         'primary_hits': primary_hits,
         'primary_by_market': primary_by_market,
+        # 异常隔离汇总 (仅本次运行, 不写入统计口径)
+        'skipped_errors': skipped_errors,
+        'skipped_count': len(skipped_errors),
     }
 
     print(f"\n  统计: 有预测{len(has_pred)}/{total}, HAD命中{had_hits}/{len(had_denom)} ({had_hits/len(had_denom)*100:.0f}%), "
@@ -3366,6 +3529,10 @@ def main():
     # 回归分析文本
     lessons_html = generate_lessons(verified_matches, stats)
     lessons_text = re.sub(r'<[^>]+>', '', lessons_html)
+    # 异常跳过必须在报告/日志可见: 同步写入 lessons(verify_stats) 与终端汇总
+    if skipped_errors:
+        lessons_text += (f"\n⚠️ 本批次因异常跳过 {len(skipped_errors)} 场(未计入验证成功): "
+                         f"{_skip_detail}")
 
     # 先入库, 再获取历史数据(含本次)
     init_db()
