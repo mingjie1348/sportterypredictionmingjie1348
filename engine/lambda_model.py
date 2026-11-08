@@ -65,12 +65,16 @@ def load_team_context(sp, home_form='', away_form='',
 
                 if not home_stats:
                     # Ultra 7.6: 队名别名变体IN查询 (修复队名割裂)
+                    # 取"上一场结束之后"的滚动窗口: *_post 含该场赛果, 正好等于本场赛前状态;
+                    # 取 *_pre 会漏掉上一场结果。严格 match_date < 本场, 同日多场按场次ID定序。
                     _hv = _variants(team_variants_fn, home_name)
                     _ph = ','.join(['?'] * len(_hv))
-                    _c.execute(f'''SELECT avg_gf_overall, avg_ga_overall, games_total, form_wr, form_string
+                    _c.execute(f'''SELECT avg_gf_overall_post, avg_ga_overall_post, games_total_post,
+                                      form_wr_post, form_string_post
                                   FROM team_rolling_stats
-                                  WHERE team_name IN ({_ph}) AND match_date < ? AND avg_gf_overall IS NOT NULL
-                                  ORDER BY match_date DESC LIMIT 1''', (*_hv, _md))
+                                  WHERE team_name IN ({_ph}) AND match_date < ?
+                                    AND avg_gf_overall_post IS NOT NULL
+                                  ORDER BY match_date DESC, sporttery_match_id DESC LIMIT 1''', (*_hv, _md))
                     _row = _c.fetchone()
                     if _row and _row[0] is not None:
                         home_stats = {'avg_gf': _row[0], 'avg_ga': _row[1], 'games': _row[2],
@@ -80,10 +84,12 @@ def load_team_context(sp, home_form='', away_form='',
                 if not away_stats:
                     _av = _variants(team_variants_fn, away_name)
                     _ph = ','.join(['?'] * len(_av))
-                    _c.execute(f'''SELECT avg_gf_overall, avg_ga_overall, games_total, form_wr, form_string
+                    _c.execute(f'''SELECT avg_gf_overall_post, avg_ga_overall_post, games_total_post,
+                                      form_wr_post, form_string_post
                                   FROM team_rolling_stats
-                                  WHERE team_name IN ({_ph}) AND match_date < ? AND avg_gf_overall IS NOT NULL
-                                  ORDER BY match_date DESC LIMIT 1''', (*_av, _md))
+                                  WHERE team_name IN ({_ph}) AND match_date < ?
+                                    AND avg_gf_overall_post IS NOT NULL
+                                  ORDER BY match_date DESC, sporttery_match_id DESC LIMIT 1''', (*_av, _md))
                     _row = _c.fetchone()
                     if _row and _row[0] is not None:
                         away_stats = {'avg_gf': _row[0], 'avg_ga': _row[1], 'games': _row[2],
@@ -104,15 +110,18 @@ def load_team_context(sp, home_form='', away_form='',
             _av = _variants(team_variants_fn, away_name)
             _phh = ','.join(['?'] * len(_hv))
             _pha = ','.join(['?'] * len(_av))
-            _c.execute(f'''SELECT elo_rating FROM team_elo_history
-                          WHERE team_name IN ({_phh}) AND match_date < ? AND elo_rating IS NOT NULL
-                          ORDER BY match_date DESC LIMIT 1''', (*_hv, _md))
+            # 取"上一场比赛结束后"的 Elo: elo_post 是上一场赛后的状态, 正好等于本场赛前值;
+            # 不能用 elo_rating(=该场赛前值), 否则会漏掉上一场赛果。严格 match_date < 本场,
+            # 同一天多场不会被取到(整日排除), 跨赛季断档则沿用最近一场的赛后值。
+            _c.execute(f'''SELECT elo_post FROM team_elo_history
+                          WHERE team_name IN ({_phh}) AND match_date < ? AND elo_post IS NOT NULL
+                          ORDER BY match_date DESC, sporttery_match_id DESC LIMIT 1''', (*_hv, _md))
             _row = _c.fetchone()
             if _row:
                 _hist_elo_h = _row[0]
-            _c.execute(f'''SELECT elo_rating FROM team_elo_history
-                          WHERE team_name IN ({_pha}) AND match_date < ? AND elo_rating IS NOT NULL
-                          ORDER BY match_date DESC LIMIT 1''', (*_av, _md))
+            _c.execute(f'''SELECT elo_post FROM team_elo_history
+                          WHERE team_name IN ({_pha}) AND match_date < ? AND elo_post IS NOT NULL
+                          ORDER BY match_date DESC, sporttery_match_id DESC LIMIT 1''', (*_av, _md))
             _row = _c.fetchone()
             if _row:
                 _hist_elo_a = _row[0]
@@ -169,7 +178,7 @@ def load_team_context(sp, home_form='', away_form='',
 
 def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
                     home_form_cache=None, away_form_cache=None,
-                    p1_w=0.0, p1_l=0.0, had_min_idx=1, market_goal_line=2.5,
+                    p1_w=0.0, p1_l=0.0, had_min_idx=1, market_goal_line=None,
                     league_avg_gf_map=None, league_home_adv=None,
                     league_avg_goals_map=None):
     """λ 计算 (Step 6)
@@ -271,8 +280,15 @@ def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
         lam_h *= home_adv
         lam_a /= home_adv
     else:
-        # 降级: 从赔率隐含概率推算，总进球基数由市场盘口决定
-        total_goals_base = _LAG.get(sp.get('league', ''), market_goal_line)
+        # 降级: 从赔率隐含概率推算; 总进球基数优先用联赛场均标定, 其次才用真实市场盘口。
+        # 两者都缺失时不再用 2.5 占位 → 显式抛错, 由上层单场隔离记为"跳过"。
+        total_goals_base = _LAG.get(sp.get('league', ''))
+        if total_goals_base is None:
+            total_goals_base = market_goal_line
+        if total_goals_base is None:
+            raise ValueError(
+                f"λ总基数缺失(缺球队统计+缺盘口+联赛无场均标定): league={sp.get('league', '')}"
+            )
         if had_min_idx == 0:
             lam_h = total_goals_base * p1_w / (p1_w + p1_l) * 1.1
             lam_a = total_goals_base * p1_l / (p1_w + p1_l) * 0.9
