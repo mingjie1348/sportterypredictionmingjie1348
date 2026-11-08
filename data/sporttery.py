@@ -11,7 +11,11 @@ import time
 import requests
 
 from domain.enums import DataSourceName
+from . import fetch_diag
 from .base import DataSource
+from .softblock import classify as classify_response
+
+SOURCE = 'sporttery'
 
 # ============================================================
 # 常量（与 v215_verify.py 原常量一致）
@@ -59,24 +63,74 @@ def fetch_match_results(date_range):
             'pcOrWap': '1',
         }
         r = None
+        t0 = time.perf_counter()
+        fetch_diag.mark_request()
         for attempt in range(3):
             try:
                 r = requests.get(SPORTTERY_RESULT_URL, params=params, headers=SPORTTERY_HEADERS, timeout=15)
                 if r.status_code == 200:
                     break
-            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
                 if attempt < 2:
                     time.sleep(2 * (attempt + 1))
                     continue
+                reason, detail = fetch_diag.classify_exception(e)
+                fetch_diag.record(SOURCE, 'sporttery_result_api', reason, stage='http',
+                                  url=SPORTTERY_RESULT_URL,
+                                  elapsed_ms=(time.perf_counter() - t0) * 1000,
+                                  detail=f'page={page}; {detail}')
                 raise
 
         if not r or r.status_code != 200:
+            if r is not None:
+                chk = classify_response(r.status_code, r.headers, getattr(r, 'text', ''),
+                                        url_type='sporttery_result_api', expect_json=True)
+                fetch_diag.record(
+                    SOURCE, 'sporttery_result_api',
+                    fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                    stage='response', url=SPORTTERY_RESULT_URL, http_status=r.status_code,
+                    elapsed_ms=(time.perf_counter() - t0) * 1000,
+                    marker=chk['marker'], verdict=chk['verdict'],
+                    detail=f'page={page}; {chk["detail"]}',
+                    content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            else:
+                fetch_diag.record(SOURCE, 'sporttery_result_api',
+                                  fetch_diag.SOURCE_UNAVAILABLE, stage='http',
+                                  url=SPORTTERY_RESULT_URL,
+                                  elapsed_ms=(time.perf_counter() - t0) * 1000,
+                                  detail=f'page={page}; no_response')
             break
 
-        data = r.json()
+        chk = classify_response(200, r.headers, r.text, url_type='sporttery_result_api',
+                                expect_json=True)
+        if chk['verdict'] != 'ok':
+            fetch_diag.record(
+                SOURCE, 'sporttery_result_api',
+                fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                stage='response', url=SPORTTERY_RESULT_URL, http_status=200,
+                elapsed_ms=(time.perf_counter() - t0) * 1000,
+                marker=chk['marker'], verdict=chk['verdict'],
+                detail=f'page={page}; {chk["detail"]}',
+                content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            break
+
+        try:
+            data = r.json()
+        except ValueError as e:
+            fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.INVALID_JSON,
+                              stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'page={page}; {e}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            raise
         val = data.get('value', {})
         results = val.get('matchResult', [])
         if not results:
+            fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.RECORD_ABSENT,
+                              stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'page={page}; matchResult_empty',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
             break
 
         for m in results:
@@ -98,17 +152,34 @@ def _fetch_live_score(match_id):
     """用 getMatchLiveV1 获取单场完整比分(含半场)。"""
     if not match_id:
         return None
+    t0 = time.perf_counter()
+    fetch_diag.mark_request()
     try:
         r = requests.get(ZQBFZB_LIVE_API_URL,
                         params={'matchIds': str(match_id), 'eventTc': 'goals,penalty_shootout',
                                 'method': 'live'},
                         headers=ZQBFZB_HEADERS, timeout=15)
         if r.status_code != 200:
+            fetch_diag.record(SOURCE, 'sporttery_live_api', fetch_diag.HTTP_STATUS,
+                              stage='response', url=ZQBFZB_LIVE_API_URL,
+                              fixture_id=match_id, http_status=r.status_code,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'HTTP {r.status_code}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
             return None
         data = r.json()
-    except Exception:
+    except Exception as e:
+        reason, detail = fetch_diag.classify_exception(e)
+        fetch_diag.record(SOURCE, 'sporttery_live_api', reason, stage='http',
+                          url=ZQBFZB_LIVE_API_URL, fixture_id=match_id,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000, detail=detail)
         return None
     if data.get('errorCode') != '0':
+        fetch_diag.record(SOURCE, 'sporttery_live_api', fetch_diag.FIELD_MISSING,
+                          stage='parse', url=ZQBFZB_LIVE_API_URL, fixture_id=match_id,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          detail=f'errorCode={data.get("errorCode")}',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         return None
     for item in data.get('value', []):
         if item.get('matchId') == match_id:
@@ -125,20 +196,45 @@ def fetch_zqbfzb_results(match_keys):
     """从sporttery比分直播页面API获取赛果 (主数据源)
     返回 {matchNumStr: {match data}}
     """
+    t0 = time.perf_counter()
+    fetch_diag.mark_request()
     try:
         r = requests.get(ZQBFZB_API_URL, params={'method': 'all'},
                         headers=ZQBFZB_HEADERS, timeout=15)
         if r.status_code != 200:
+            chk = classify_response(r.status_code, r.headers, getattr(r, 'text', ''),
+                                    url_type='sporttery_zqbfzb_api', expect_json=True)
+            fetch_diag.record(
+                SOURCE, 'sporttery_zqbfzb_api',
+                fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                stage='response', url=ZQBFZB_API_URL, http_status=r.status_code,
+                elapsed_ms=(time.perf_counter() - t0) * 1000,
+                marker=chk['marker'], verdict=chk['verdict'], detail=chk['detail'],
+                content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
             return {}
         data = r.json()
-    except Exception:
+    except Exception as e:
+        reason, detail = fetch_diag.classify_exception(e)
+        fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', reason, stage='http',
+                          url=ZQBFZB_API_URL,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000, detail=detail)
         return {}
 
     if data.get('errorCode') != '0':
+        fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.FIELD_MISSING,
+                          stage='parse', url=ZQBFZB_API_URL, http_status=200,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          detail=f'errorCode={data.get("errorCode")}',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         return {}
 
     match_info_list = data.get('value', {}).get('matchInfoList', [])
     if not match_info_list:
+        fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.RECORD_ABSENT,
+                          stage='parse', url=ZQBFZB_API_URL, http_status=200,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          detail='matchInfoList_empty',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         return {}
 
     all_matches = {}
@@ -194,29 +290,49 @@ def fetch_zqbfzb_results(match_keys):
     return results
 
 
+def _float_or_none(value):
+    """数值字段解析: 缺失/空/非法 → None (禁止 0 占位; 真实 '0' 仍返回 0.0)"""
+    if value is None:
+        return None
+    try:
+        s = str(value).strip()
+        if not s:
+            return None
+        return float(s)
+    except (TypeError, ValueError):
+        return None
+
+
 def parse_result(match_data):
     """解析单场比赛结果(支持sporttery API和500.com两种数据源)"""
     source = match_data.get('source', 'sporttery')
 
     if source == '500.com' and 'home_score' in match_data:
-        total_goals = match_data['home_score'] + match_data['away_score']
+        home_score = match_data.get('home_score')
+        away_score = match_data.get('away_score')
+        total_goals = (home_score + away_score
+                       if home_score is not None and away_score is not None else None)
         _finished = bool(match_data.get('finished', True))
         return {
             'home': match_data.get('homeTeam', ''),
             'away': match_data.get('awayTeam', ''),
             'league': match_data.get('league', ''),
-            'home_score': match_data['home_score'],
-            'away_score': match_data['away_score'],
-            'half_home': match_data.get('half_home', 0),
-            'half_away': match_data.get('half_away', 0),
+            'home_score': home_score,
+            'away_score': away_score,
+            # 半场/让球盘/赔率缺失一律 None, 由入库层写 NULL
+            'half_home': match_data.get('half_home'),
+            'half_away': match_data.get('half_away'),
             'had_result': match_data['had_result'],
             'hhad_result': match_data['hhad_result'],
             'goal_line': match_data['goal_line'],
-            'had_odds': {'h': 0, 'd': 0, 'a': 0},
+            'had_odds': {'h': None, 'd': None, 'a': None},
             'total_goals': total_goals,
             'match_status': '完' if _finished else '',
             'win_flag': '',
-            'data_available': _finished,
+            'half_available': (match_data.get('half_home') is not None
+                               and match_data.get('half_away') is not None),
+            'hhad_available': match_data.get('goal_line') is not None,
+            'data_available': _finished and home_score is not None and away_score is not None,
             'source': '500.com',
         }
 
@@ -235,11 +351,14 @@ def parse_result(match_data):
             away_score = int(parts[1])
 
     half_score = match_data.get('sectionsNo1', '')
-    half_home = half_away = 0
-    if ':' in half_score:
-        parts = half_score.split(':')
-        half_home = int(parts[0])
-        half_away = int(parts[1])
+    # 半场缺失 → None (与真实半场 0:0 区分)
+    half_home = half_away = None
+    if ':' in (half_score or ''):
+        parts = str(half_score).split(':')
+        try:
+            half_home, half_away = int(parts[0]), int(parts[1])
+        except (TypeError, ValueError):
+            half_home = half_away = None
 
     win_flag = match_data.get('winFlag', '')
     had_result = {'H': '胜', 'D': '平', 'A': '负'}.get(win_flag, '')
@@ -248,11 +367,8 @@ def parse_result(match_data):
         had_result = had_result or '数据未获取'
         hhad_result = '数据未获取'
         total_goals = -1
-        goal_line_str = match_data.get('goalLine', '0')
-        try:
-            goal_line = float(goal_line_str)
-        except Exception:
-            goal_line = 0.0
+        # 让球盘缺失/非法 → None (禁止按平手盘 0.0 处理)
+        goal_line = _float_or_none(match_data.get('goalLine'))
         return {
             'home': match_data.get('homeTeam', ''),
             'away': match_data.get('awayTeam', ''),
@@ -265,13 +381,15 @@ def parse_result(match_data):
             'hhad_result': hhad_result,
             'goal_line': goal_line,
             'had_odds': {
-                'h': float(match_data.get('h') or 0),
-                'd': float(match_data.get('d') or 0),
-                'a': float(match_data.get('a') or 0),
+                'h': _float_or_none(match_data.get('h')),
+                'd': _float_or_none(match_data.get('d')),
+                'a': _float_or_none(match_data.get('a')),
             },
             'total_goals': total_goals,
             'match_status': match_data.get('matchResultStatus', ''),
             'win_flag': win_flag,
+            'half_available': half_home is not None and half_away is not None,
+            'hhad_available': goal_line is not None,
             'source': 'sporttery',
             'data_available': False,
         }
@@ -286,19 +404,20 @@ def parse_result(match_data):
     if not had_result and home_score == 0 and away_score == 0:
         had_result = '平'
 
-    goal_line_str = match_data.get('goalLine', '0')
-    try:
-        goal_line = float(goal_line_str)
-    except Exception:
-        goal_line = 0.0
+    # 让球盘缺失/非法 → None (禁止按平手盘 0.0 处理)
+    goal_line = _float_or_none(match_data.get('goalLine'))
 
-    adjusted_home = home_score + goal_line
-    if adjusted_home > away_score:
-        hhad_result = '让胜'
-    elif adjusted_home == away_score:
-        hhad_result = '让平'
+    # 让球盘未知时无法判定让球结果 → None (不得按平手盘计算)
+    if goal_line is None:
+        hhad_result = None
     else:
-        hhad_result = '让负'
+        adjusted_home = home_score + goal_line
+        if adjusted_home > away_score:
+            hhad_result = '让胜'
+        elif adjusted_home == away_score:
+            hhad_result = '让平'
+        else:
+            hhad_result = '让负'
 
     total_goals = home_score + away_score
 
@@ -314,13 +433,15 @@ def parse_result(match_data):
         'hhad_result': hhad_result,
         'goal_line': goal_line,
         'had_odds': {
-            'h': float(match_data.get('h') or 0),
-            'd': float(match_data.get('d') or 0),
-            'a': float(match_data.get('a') or 0),
+            'h': _float_or_none(match_data.get('h')),
+            'd': _float_or_none(match_data.get('d')),
+            'a': _float_or_none(match_data.get('a')),
         },
         'total_goals': total_goals,
         'match_status': match_data.get('matchResultStatus', ''),
         'win_flag': win_flag,
+        'half_available': half_home is not None and half_away is not None,
+        'hhad_available': goal_line is not None,
         'source': 'sporttery',
         'data_available': True,
     }

@@ -30,6 +30,27 @@ import time
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
+# 取数诊断: 失败原因分层 (网络/HTTP/软拦截/结构/字段) + 软拦截识别
+from data import fetch_diag
+from data.softblock import classify as classify_response
+
+SOURCE = 'nowscore'
+
+
+def _ns_url_type(url):
+    u = url or ''
+    if '3in1Odds' in u:
+        return 'nowscore_3in1'
+    if 'analysisJs' in u:
+        return 'nowscore_analysis'
+    if 'bf1.js' in u:
+        return 'nowscore_schedule_bf'
+    if '/data/sc' in u:
+        return 'nowscore_schedule_js'
+    if 'schedule.aspx' in u:
+        return 'nowscore_schedule_page'
+    return 'nowscore'
+
 # ============================================================
 # 配置
 # ============================================================
@@ -408,43 +429,86 @@ def _fetch_with_retry(url, max_retries=2, timeout=10):
     检测并处理:
     - 404重定向 (www.nowscore.com失效端点会重定向到/Home/Path404)
     - ProxyError (live.nowscore.com/data/路径被代理阻止)
+    - 200 空壳/软拦截 (正文极短或验证页) → 视为失败并记录, 不进入解析
     
     超时策略: 10s/次 × 2次 = 最坏20s/URL (旧版20s×3=60s)
     """
     session = requests.Session()
     session.headers.update(NOWSCORE_HEADERS)
     direct_session = None  # 绕过系统代理的直连会话 (ProxyError时启用)
+    url_type = _ns_url_type(url)
+    t0 = time.perf_counter()
+    fetch_diag.mark_request()
+
+    resp = None  # 最近一次响应, 供 _record 读取 Content-Type (拿不到则 None)
+    def _record(reason, detail, status=None, text=''):
+        fetch_diag.record(SOURCE, url_type, reason, stage='http', url=url,
+                          http_status=status, elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          html_len=len(text or ''), detail=detail,
+                          content_type=(getattr(resp, 'headers', None) or {}).get('Content-Type'))
+
+    def _check_body(text, status):
+        """200 空壳/软拦截检查。命中返回 True 并记录。"""
+        chk = classify_response(status, None, text, url_type=url_type)
+        if chk['verdict'] != 'ok':
+            _record(fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                    chk['detail'], status=status, text=text)
+            return True
+        return False
+
     try:
         for attempt in range(max_retries):
             try:
                 r = session.get(url, timeout=timeout, allow_redirects=True)
+                resp = r
                 if r.status_code == 200:
                     # 检测404重定向页面 (www.nowscore.com失效端点)
                     if 'Path404' in r.url or '找不到页面' in r.text[:500]:
+                        _record(fetch_diag.NOT_FOUND, f'Path404 redirect: {r.url[:160]}',
+                                status=200, text=r.text)
+                        return None
+                    if _check_body(r.text, 200):
                         return None
                     return r.text
-            except requests.exceptions.ProxyError:
+                if attempt == max_retries - 1:
+                    _record(fetch_diag.HTTP_STATUS, f'HTTP {r.status_code}',
+                            status=r.status_code, text=getattr(r, 'text', '')[:500])
+            except requests.exceptions.ProxyError as e:
                 # 代理阻止 (常见于live.nowscore.com/data/路径)
+                e2 = None
                 try:
                     if direct_session is None:
                         direct_session = requests.Session()
                         direct_session.headers.update(NOWSCORE_HEADERS)
                         direct_session.trust_env = False
                     r = direct_session.get(url, timeout=timeout, allow_redirects=True)
+                    resp = r
                     if r.status_code == 200:
                         if 'Path404' in r.url or '找不到页面' in r.text[:500]:
+                            _record(fetch_diag.NOT_FOUND,
+                                    f'Path404 redirect (direct): {r.url[:160]}',
+                                    status=200, text=r.text)
+                            return None
+                        if _check_body(r.text, 200):
                             return None
                         return r.text
-                except Exception as e:
-                    print(f"  [WARN] {url} ProxyError后直连失败: {e}")
+                    if attempt == max_retries - 1:
+                        _record(fetch_diag.HTTP_STATUS,
+                                f'HTTP {r.status_code} (direct)', status=r.status_code,
+                                text=getattr(r, 'text', '')[:500])
+                except Exception as e2:
+                    print(f"  [WARN] {url} ProxyError后直连失败: {e2}")
                 if attempt < max_retries - 1:
                     time.sleep(1 * (attempt + 1))
                 else:
+                    _record(fetch_diag.PROXY_ERROR, f'ProxyError: {e}; direct: {e2}')
                     return None
             except Exception as e:
                 # M12: 打印一次错误摘要 (最后一次尝试时输出), 不再完全静默
                 if attempt == max_retries - 1:
                     print(f"  [WARN] {url} 请求失败: {e}")
+                    reason, detail = fetch_diag.classify_exception(e)
+                    _record(reason, detail)
                 if attempt < max_retries - 1:
                     time.sleep(1 * (attempt + 1))  # 指数退避
                 else:
@@ -811,7 +875,27 @@ def fetch_3in1_odds(match_id):
     url = f'{NOWSCORE_BASE}/odds/3in1Odds.aspx?companyid=3&id={match_id}'
     html = _fetch_with_retry(url)
     if html:
-        return _parse_3in1_html(html)
+        chk = classify_response(200, None, html, url_type='nowscore_3in1')
+        if chk['verdict'] != 'ok':
+            fetch_diag.record(SOURCE, 'nowscore_3in1',
+                              fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                              stage='response', fixture_id=match_id, url=url,
+                              http_status=200, html_len=len(html),
+                              marker=chk['marker'], verdict=chk['verdict'],
+                              detail=chk['detail'])
+            return None
+        parsed = _parse_3in1_html(html)
+        if parsed is None:
+            fetch_diag.record(SOURCE, 'nowscore_3in1', fetch_diag.STRUCTURE_CHANGED,
+                              stage='parse', fixture_id=match_id, url=url,
+                              http_status=200, html_len=len(html),
+                              detail='tables_lt_3')
+        elif not (parsed.get('asian') or parsed.get('overunder') or parsed.get('european')):
+            fetch_diag.record(SOURCE, 'nowscore_3in1', fetch_diag.EMPTY_BUT_HEALTHY,
+                              stage='parse', fixture_id=match_id, url=url,
+                              http_status=200, html_len=len(html),
+                              detail='three_tables_empty')
+        return parsed
     
     # 4. 过期缓存兜底 (HTTPS失败时, 使用过期的HTML缓存)
     if os.path.exists(html_cache):
@@ -1281,16 +1365,18 @@ def get_rendered_schedules(force_refresh=False):
     return _RENDERED_SCHEDULE_CACHE
 
 
-def fetch_nowscore_match_data(home_name, away_name):
+def fetch_nowscore_match_data(home_name, away_name, match_num=None):
     """获取单场比赛的nowscore数据 (主入口)
     
     参数:
         home_name: sporttery主队名
         away_name: sporttery客队名
+        match_num: 场次编号 (可选, 仅用于诊断记录)
     
     返回: 转换后的数据dict (与500.com格式兼容), 或None
     """
     match_id = None
+    schedule_seen = False
     
     # 0. 优先从matchID映射文件查找 (浏览器预取)
     id_map = load_match_id_map()
@@ -1307,12 +1393,14 @@ def fetch_nowscore_match_data(home_name, away_name):
         # Ultra-Opt 主通道: bf1.js 纯requests直连 (通用, 不依赖WebBridge)
         matches = get_bf_schedules()
         if matches:
+            schedule_seen = True
             match_id = find_match_by_teams(matches, home_name, away_name)
     
     if not match_id:
         # 降级1: WebBridge渲染赛程页 (bf1.js失效时的备用)
         matches = get_rendered_schedules()
         if matches:
+            schedule_seen = True
             match_id = find_match_by_teams(matches, home_name, away_name)
     
     if not match_id:
@@ -1321,10 +1409,21 @@ def fetch_nowscore_match_data(home_name, away_name):
         if not schedule_text:
             schedule_text = fetch_schedule_js()
         if not schedule_text:
+            fetch_diag.record(SOURCE, 'nowscore_schedule', fetch_diag.SOURCE_UNAVAILABLE,
+                              stage='lookup', match_num=match_num,
+                              detail=f'{home_name} vs {away_name}: schedule_unavailable')
             return None
         matches = parse_schedule(schedule_text)
+        if matches:
+            schedule_seen = True
         match_id = find_match_by_teams(matches, home_name, away_name)
         if not match_id:
+            fetch_diag.record(
+                SOURCE, 'nowscore_schedule',
+                fetch_diag.RECORD_ABSENT if schedule_seen else fetch_diag.SOURCE_UNAVAILABLE,
+                stage='lookup', match_num=match_num,
+                detail=f'{home_name} vs {away_name}: '
+                       f'{"team_pair_not_in_schedule" if schedule_seen else "schedule_empty"}')
             return None
     
     # 3+5. Ultra-Opt: 3in1Odds 与 analysisJs 并行请求 (两者仅依赖match_id, 无相互依赖)
@@ -1343,11 +1442,17 @@ def fetch_nowscore_match_data(home_name, away_name):
             ana = None
 
     if not odds:
+        fetch_diag.record(SOURCE, 'nowscore_3in1', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='odds', match_num=match_num, fixture_id=match_id,
+                          detail='no_3in1_data_for_match')
         return None
 
     # 4. 转换格式
     result = convert_nowscore_to_500_format(odds, match_id)
     if not result:
+        fetch_diag.record(SOURCE, 'nowscore_3in1', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='convert', match_num=match_num, fixture_id=match_id,
+                          detail='three_tables_all_empty')
         return None
 
     # 5. 合并analysisJs数据 (近况/交锋/积分, 填补nowscore通道form/stats缺口)

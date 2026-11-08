@@ -56,6 +56,10 @@ from engine.calibration import LEAGUE_DRAW_RATE, CUP_DRAW_BASE
 from engine.markets import compute_half_full
 # 架构重构: 历史验证库反馈(SQLite IO)迁入 data.feedback
 from data.feedback import query_draw_bias, query_historical_feedback
+# 取数解析层: 容错 DOM / 软拦截识别 / 失败原因分层记录
+from data import fetch_diag
+from data.html_dom import child_nodes, find_all, find_first, parse_html, text_of
+from data.softblock import classify as classify_response
 # 架构重构: predict_match 核心编排 迁入 engine.predict
 from engine.predict import predict_match as _engine_predict_match
 
@@ -493,6 +497,32 @@ def fetch_500_stats():
     with _500_STATS_LOCK:
         return dict(_500_STATS)
 
+def _diag_url_type(url):
+    """URL 类型标签 (仅用于诊断记录)"""
+    u = url or ''
+    if 'json/ouzhi' in u:
+        return '500_ouzhi_json'
+    if '/fenxi/shuju-' in u:
+        return '500_shuju'
+    if '/fenxi/daxiao-' in u:
+        return '500_daxiao'
+    if '/fenxi1/ouzhi' in u:
+        return '500_init_ouzhi'
+    if '/fenxi1/yazhi' in u:
+        return '500_init_yazhi'
+    if '/fenxi1/daxiao' in u:
+        return '500_init_daxiao'
+    if 'live.500.com' in u:
+        return '500_live'
+    if 'odds.500.com' in u:
+        return '500_odds'
+    if 'sporttery.cn' in u:
+        return 'sporttery_api'
+    if 'nowscore' in u:
+        return 'nowscore'
+    return 'other'
+
+
 def fetch_with_retry(url, headers, timeout=10, max_retries=2, encoding=None, params=None):
     """带指数退避重试的HTTP GET (Ultra-Opt: 降超时10s、重试2次)
 
@@ -501,11 +531,15 @@ def fetch_with_retry(url, headers, timeout=10, max_retries=2, encoding=None, par
     - Timeout: 线性退避 1s
     - ConnectionError: 线性退避 2s
     - params: 可选查询参数 (用于sporttery结果API)
+    - 诊断: 最终失败/软拦截逐条记录到 fetch_diag (不改变任何返回/抛出行为)
     Ultra-Opt: 500.com 请求受全局并发闸门+最小间隔约束, 尽量不触发 429
     """
     r = None
     is_500 = _is_500_url(url)
     retries = max(max_retries, 3) if is_500 else max_retries
+    t0 = time.perf_counter()
+    url_type = _diag_url_type(url)
+    fetch_diag.mark_request()
     for attempt in range(retries):
         try:
             if is_500:
@@ -520,6 +554,18 @@ def fetch_with_retry(url, headers, timeout=10, max_retries=2, encoding=None, par
             if encoding:
                 r.encoding = encoding
             if r.status_code == 200:
+                if 'json/' in url or 'webapi.sporttery.cn' in url:
+                    chk = classify_response(200, r.headers, r.text, url_type=url_type,
+                                            expect_json=True)
+                    if chk['verdict'] != 'ok':
+                        fetch_diag.record(
+                            'http', url_type,
+                            fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason'],
+                            stage='response', url=url, http_status=200,
+                            elapsed_ms=(time.perf_counter() - t0) * 1000,
+                            html_len=len(r.text or ''), marker=chk['marker'],
+                            verdict=chk['verdict'], detail=chk['detail'],
+                            content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
                 return r
             if attempt >= retries - 1:
                 break  # 最后一次尝试失败不再空等
@@ -538,17 +584,33 @@ def fetch_with_retry(url, headers, timeout=10, max_retries=2, encoding=None, par
                 # 旧版直接返回错误响应, 调用方 r.json() 崩溃且报错信息无意义
                 time.sleep(2 ** attempt * 2)
                 continue
-        except requests.exceptions.Timeout:
+        except requests.exceptions.Timeout as e:
             if attempt < retries - 1:
                 time.sleep(1 * (attempt + 1))
                 continue
+            fetch_diag.record('http', url_type, fetch_diag.TIMEOUT, stage='http',
+                              url=url, elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              attempt=attempt + 1, detail=str(e)[:200])
             raise
-        except requests.exceptions.ConnectionError:
+        except requests.exceptions.ConnectionError as e:
             if attempt < retries - 1:
                 time.sleep(2 * (attempt + 1))
                 continue
+            fetch_diag.record('http', url_type, fetch_diag.CONNECT_ERROR, stage='http',
+                              url=url, elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              attempt=attempt + 1, detail=str(e)[:200])
             raise
     if r is not None and r.status_code != 200:
+        chk = classify_response(r.status_code, r.headers, getattr(r, 'text', ''),
+                                url_type=url_type)
+        reason = fetch_diag.SOFT_BLOCK if chk['is_blocked'] else chk['reason']
+        fetch_diag.record('http', url_type, reason, stage='response', url=url,
+                          http_status=r.status_code,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          attempt=retries, html_len=len(getattr(r, 'text', '') or ''),
+                          marker=chk['marker'], verdict=chk['verdict'],
+                          detail=f'HTTP {r.status_code} after {retries} retries',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         raise RuntimeError(f"HTTP {r.status_code} after {retries} retries: {url[:100]}")
     return r
 
@@ -1012,78 +1074,212 @@ def fetch_500_fixture_ids():
 
 
 def fetch_500_fixture_ids_from_odds():
-    """从500.com赔率首页提取fixture_id映射"""
+    """从500.com赔率首页提取fixture_id映射 (行级 DOM)
+
+    每行 <tr data-fid="..."> 内同时含场次编号(周X编号)与 fid, 不再靠
+    「编号位置 → 下一个 fid 位置」的文本排序推断 (旧实现跨行时会错位)。
+    """
     r = fetch_with_retry('https://odds.500.com/', HEADERS_500, encoding='gb2312')
     html = r.text
-    
-    # 收集所有 周X编号 和 shuju-fid 的位置
+    root = parse_html(html)
+    fixture_map = {}
+    if root is not None:
+        for row in find_all(root, 'tr'):
+            fid = row.get('data-fid')
+            if not fid:
+                inp = find_first(row, 'input', attrs={'name': 'check_id[]'})
+                fid = inp.get('value') if inp is not None else None
+            if not fid:
+                continue
+            key_match = re.search(r'周[一二三四五六日]\d{3}', text_of(row))
+            if not key_match:
+                continue
+            fixture_map.setdefault(key_match.group(0), int(fid))
+        if not fixture_map:
+            fetch_diag.record('500', '500_odds_home', fetch_diag.STRUCTURE_CHANGED,
+                              stage='dom', url='https://odds.500.com/',
+                              http_status=r.status_code, html_len=len(html),
+                              detail='anchor_missing: tr[data-fid]+周X编号')
+    else:
+        fetch_diag.record('500', '500_odds_home', fetch_diag.STRUCTURE_CHANGED,
+                          stage='dom', url='https://odds.500.com/',
+                          http_status=r.status_code, html_len=len(html),
+                          detail='html_unparsable')
+
+    if fixture_map:
+        return fixture_map
+
+    # 行级定位整体失败 → 旧文本排序逻辑兜底 (记 legacy_fallback)
     events = []
     for m in re.finditer(r'周[一二三四五六日]\d{3}', html):
         events.append((m.start(), 'num', m.group()))
     for m in re.finditer(r'shuju-(\d+)\.shtml', html):
         events.append((m.start(), 'fid', m.group(1)))
-    
     events.sort()
-    
-    # 每个 fid 前最近的 num 即为对应场次
-    fixture_map = {}
     last_num = None
     for pos, typ, val in events:
         if typ == 'num':
-            last_num = val  # 如 '周四201'
+            last_num = val
         elif typ == 'fid' and last_num:
             fixture_map[last_num] = int(val)
-    
+    if fixture_map:
+        fetch_diag.record('500', '500_odds_home', fetch_diag.LEGACY_FALLBACK,
+                          stage='parse', url='https://odds.500.com/',
+                          http_status=r.status_code, detail='row_dom_failed')
     return fixture_map
 
 
 def fetch_500_fixture_ids_from_live():
-    """从500.com直播页面提取fixture_id映射(已完场比赛回退方案)"""
+    """从500.com直播页面提取fixture_id映射(已完场比赛回退方案)
+
+    直播页每场是一个 <tr ... fid="...">, 编号在该行第一个单元格。
+    旧正则 `(周X编号).*?fid="(\\d+)"` 依赖两段文本的相对顺序, 实测整列错位一位。
+    """
     try:
         r = fetch_with_retry('https://live.500.com/', HEADERS_500, encoding='gb2312')
         html = r.text
     except Exception as e:
         print(f"  直播页面请求失败: {e}")
+        reason, detail = fetch_diag.classify_exception(e)
+        fetch_diag.record('500', '500_live', reason, stage='http',
+                          url='https://live.500.com/', detail=detail)
         return {}
-    
+
+    root = parse_html(html)
     fixture_map = {}
-    # 直播页HTML中: 周X编号 后面有 fid="XXX" 属性
-    # 模式: ...周四201...fid="1362264"...
-    for m in re.finditer(r'(周[一二三四五六日]\d{3}).*?fid="(\d+)"', html, re.DOTALL):
-        key = m.group(1)
-        fid = int(m.group(2))
-        if key not in fixture_map:
-            fixture_map[key] = fid
-    
+    if root is not None:
+        for row in find_all(root, 'tr'):
+            fid = row.get('fid')
+            if not fid:
+                continue
+            key_match = re.search(r'周[一二三四五六日]\d{3}', text_of(row))
+            if not key_match:
+                continue
+            fixture_map.setdefault(key_match.group(0), int(fid))
+        if not fixture_map:
+            fetch_diag.record('500', '500_live', fetch_diag.STRUCTURE_CHANGED,
+                              stage='dom', url='https://live.500.com/',
+                              http_status=r.status_code, html_len=len(html),
+                              detail='anchor_missing: tr[fid]+周X编号')
+            # 结构异常 → 旧正则兜底 (记录来源)
+            for m in re.finditer(r'(周[一二三四五六日]\d{3}).*?fid="(\d+)"', html, re.DOTALL):
+                fixture_map.setdefault(m.group(1), int(m.group(2)))
+            if fixture_map:
+                fetch_diag.record('500', '500_live', fetch_diag.LEGACY_FALLBACK,
+                                  stage='parse', url='https://live.500.com/',
+                                  http_status=r.status_code, detail='row_dom_failed')
+    else:
+        fetch_diag.record('500', '500_live', fetch_diag.STRUCTURE_CHANGED,
+                          stage='dom', url='https://live.500.com/',
+                          http_status=r.status_code, html_len=len(html),
+                          detail='html_unparsable')
+
     return fixture_map
 
 # ============================================================
 # Phase 3: 500.com 并行数据获取 (ouzhi + shuju)
 # ============================================================
-def fetch_ouzhi_json(fid):
+def fetch_ouzhi_json(fid, match_num=None):
     """HTTP获取500.com百家欧指JSON
     注意: 临近开赛时API可能返回返还率(0.xx)而非赔率(>1.0)
     此时从shuju页面的"平均"欧指获取实际赔率
+
+    解析: 结构化 JSON 数组 ([[w,d,l,"时间"], ...]), 不再用字面量正则拆字段。
+    结构变更/软拦截分别记录, 解析为空但页面正常也会显式标记。
     """
     url = f"https://odds.500.com/fenxi/json/ouzhi.php?fid={fid}&cid=&type=0"
     r = fetch_with_retry(url, HEADERS_500)
-    arrays = re.findall(r'\[([0-9.]+),([0-9.]+),([0-9.]+),"([0-9:\-\s]+)"\]', r.text.strip())
-    if not arrays:
+    text = (r.text or '').strip()
+
+    check = classify_response(r.status_code, r.headers, text,
+                              url_type='500_ouzhi_json', expect_json=True)
+    if check['verdict'] != 'ok':
+        fetch_diag.record('500', '500_ouzhi_json',
+                          fetch_diag.SOFT_BLOCK if check['is_blocked'] else check['reason'],
+                          stage='response', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(text),
+                          marker=check['marker'], verdict=check['verdict'],
+                          detail=check['detail'])
         return None
-    latest = arrays[0]
-    initial = arrays[-1]
-    latest_w, latest_d, latest_l = float(latest[0]), float(latest[1]), float(latest[2])
-    init_w, init_d, init_l = float(initial[0]), float(initial[1]), float(initial[2])
-    
+
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError) as e:
+        # JSON 主体损坏 → 旧字面量正则兜底 (保持与改造前一致的可解析能力)
+        arrays = re.findall(r'\[([0-9.]+),([0-9.]+),([0-9.]+),"([0-9:\-\s]+)"\]', text)
+        if arrays:
+            fetch_diag.record('500', '500_ouzhi_json', fetch_diag.LEGACY_FALLBACK,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code, detail=str(e)[:200])
+            return _ouzhi_from_arrays([[float(a), float(b), float(c), arrays[0][3]]
+                                       for a, b, c, _ in arrays])
+        fetch_diag.record('500', '500_ouzhi_json', fetch_diag.INVALID_JSON,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(text),
+                          detail=str(e)[:200])
+        return None
+
+    entries = []
+    bad = 0
+    if isinstance(data, list):
+        for item in data:
+            if not isinstance(item, (list, tuple)) or len(item) < 4:
+                bad += 1
+                continue
+            try:
+                w, d, l = float(item[0]), float(item[1]), float(item[2])
+            except (TypeError, ValueError):
+                bad += 1
+                continue
+            if not re.fullmatch(r'[0-9:\-\s]+', str(item[3])):
+                bad += 1
+                continue
+            entries.append((w, d, l))
+    else:
+        bad += 1
+
+    if bad:
+        fetch_diag.record('500', '500_ouzhi_json', fetch_diag.FIELD_MISSING,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code,
+                          detail=f'entries_skipped={bad}')
+    if not entries:
+        fetch_diag.record('500', '500_ouzhi_json', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(text),
+                          detail='json_array_empty_or_no_valid_entry')
+        return None
+
+    latest = entries[0]
+    initial = entries[-1]
+    latest_w, latest_d, latest_l = latest
+    init_w, init_d, init_l = initial
+
     # 检测是否为返还率（值<1.0）而非赔率（值>1.0）
     is_return_rate = latest_w < 1.0 or latest_d < 1.0 or latest_l < 1.0
-    
+
+    return {
+        'latest_w': latest_w, 'latest_d': latest_d, 'latest_l': latest_l,
+        'init_w': init_w, 'init_d': init_d, 'init_l': init_l,
+        'count': len(entries),
+        'change_w': latest_w - init_w,
+        'is_return_rate': is_return_rate,  # 标记是否为返还率格式
+    }
+
+
+def _ouzhi_from_arrays(arrays):
+    """旧正则兜底路径的组装 (与改造前逻辑一致)"""
+    latest = arrays[0]
+    initial = arrays[-1]
+    latest_w, latest_d, latest_l = latest[0], latest[1], latest[2]
+    init_w, init_d, init_l = initial[0], initial[1], initial[2]
+    is_return_rate = latest_w < 1.0 or latest_d < 1.0 or latest_l < 1.0
     return {
         'latest_w': latest_w, 'latest_d': latest_d, 'latest_l': latest_l,
         'init_w': init_w, 'init_d': init_d, 'init_l': init_l,
         'count': len(arrays),
         'change_w': latest_w - init_w,
-        'is_return_rate': is_return_rate,  # 标记是否为返还率格式
+        'is_return_rate': is_return_rate,
     }
 
 def fetch_shuju_page(fid):
@@ -1147,12 +1343,118 @@ def fetch_shuju_page(fid):
     
     return info
 
-def fetch_daxiao_goal_line(fid):
+def _parse_goal_line_str(gl_str):
+    """解析盘口字符串: 2.5→2.5, 2/2.5→2.25, 2.5/3→2.75; 非法返回 None"""
+    s = str(gl_str or '').strip()
+    if not s:
+        return None
+    try:
+        if '/' in s:
+            parts = s.split('/')
+            if len(parts) != 2:
+                return None
+            return (float(parts[0]) + float(parts[1])) / 2
+        return float(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def _odds_num_from_text(t):
+    """从单元格文本提取赔率数字 (去掉 ↑↓ 等升降标记); 无数字返回 None"""
+    m = re.match(r'(\d+(?:\.\d+)?)', str(t or '').replace('\xa0', ' ').strip())
+    return float(m.group(1)) if m else None
+
+
+def _parse_ou_table(table_node):
+    """解析一张大小球盘口表的第一行 → (大赔率, 盘口, 小赔率) 或 None"""
+    if table_node is None:
+        return None
+    rows = find_all(table_node, 'tr')
+    if not rows:
+        return None
+    cells = child_nodes(rows[0], 'td')
+    if len(cells) < 3:
+        return None
+    over = _odds_num_from_text(text_of(cells[0]))
+    goal = _parse_goal_line_str(text_of(cells[1]))
+    if goal is None:
+        ref = cells[1].get('ref')
+        if ref:
+            try:
+                goal = abs(float(ref))
+            except (TypeError, ValueError):
+                goal = None
+    under = _odds_num_from_text(text_of(cells[2]))
+    if over is None or goal is None or under is None:
+        return None
+    return over, goal, under
+
+
+def _daxiao_missing():
+    return {
+        'goal_line': None,
+        'initial_goal_line': None,
+        'avg_goal_line': None,
+        'source': '缺失(无盘口数据)',
+        'all_goal_lines': [],
+        'num_bookmakers': 0,
+    }
+
+
+def _legacy_daxiao(html):
+    """旧「去标签 + 空白分隔正则」实现, 仅在 DOM 行级定位失败时兜底"""
+    html_clean = re.sub(r'<[^>]+>', ' ', html)
+    html_clean = re.sub(r'\s+', ' ', html_clean)
+
+    all_goal_lines = []
+    all_over_odds = []
+    all_under_odds = []
+    all_initial_lines = []
+
+    instant_pattern = re.compile(
+        r'([0-9]\.?[0-9]*)[↑↓]?\s+'
+        r'([0-9](?:\.5)?(?:/[0-9](?:\.5)?)?)\s+'
+        r'([0-9]\.?[0-9]*)[↑↓]?\s+'
+        r'\d{2}-\d{2}\s+\d{2}:\d{2}'
+    )
+    for m in instant_pattern.finditer(html_clean):
+        over_odds = float(m.group(1))
+        goal_line = _parse_goal_line_str(m.group(2))
+        if goal_line is None:
+            continue
+        if 0.5 <= goal_line <= 6.0:
+            all_goal_lines.append(goal_line)
+            all_over_odds.append(over_odds)
+            all_under_odds.append(float(m.group(3)))
+
+    init_section = html_clean.split('初始大小')
+    if len(init_section) > 1:
+        init_pattern = re.compile(
+            r'([0-9]\.?[0-9]*)\s+'
+            r'([0-9](?:\.5)?(?:/[0-9](?:\.5)?)?)\s+'
+            r'([0-9]\.?[0-9]*)\s+'
+            r'\d{2}-\d{2}\s+\d{2}:\d{2}'
+        )
+        for m in init_pattern.finditer(init_section[1][:5000]):
+            goal_line = _parse_goal_line_str(m.group(2))
+            if goal_line is not None and 0.5 <= goal_line <= 6.0:
+                all_initial_lines.append(goal_line)
+
+    avg_match = re.search(
+        r'平均值\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)',
+        html_clean
+    )
+    avg_goal_line = float(avg_match.group(2)) if avg_match else None
+    return all_goal_lines, all_over_odds, all_under_odds, all_initial_lines, avg_goal_line
+
+
+def fetch_daxiao_goal_line(fid, match_num=None):
     """从500.com大小球页面提取即时盘口（goal line）
-    
-    解析大小球HTML页面，提取各博彩公司的即时盘口和初始盘口，
-    使用众数（最常见值）作为市场盘口。
-    
+
+    结构化解析: 按「公司行」(<tr xls="row">, 内含 span.quancheng) 定位,
+    行内两张 table.pl_table_data 依次为即时盘/初始盘; 逐单元格读赔率与盘口。
+    不再用「去标签 + 空白分隔正则」(旧实现把公司序号/初盘行混进即时列)。
+
     返回:
         {
             'goal_line': float,        # 即时盘口（众数）
@@ -1168,67 +1470,92 @@ def fetch_daxiao_goal_line(fid):
     url = f'https://odds.500.com/fenxi/daxiao-{fid}.shtml'
     r = fetch_with_retry(url, HEADERS_500, encoding='gb2312')
     html = r.text
-    
-    html_clean = re.sub(r'<[^>]+>', ' ', html)
-    html_clean = re.sub(r'\s+', ' ', html_clean)
-    
-    # ===== 提取各博彩公司即时盘口 =====
-    # 格式: [大赔率][↑↓] [盘口] [小赔率][↑↓] [日期] [时间]
-    # 盘口值: 2, 2.5, 2/2.5, 2.5/3, 3, 3/3.5 等
+
+    check = classify_response(r.status_code, r.headers, html, url_type='500_daxiao')
+    if check['verdict'] != 'ok':
+        fetch_diag.record('500', '500_daxiao',
+                          fetch_diag.SOFT_BLOCK if check['is_blocked'] else check['reason'],
+                          stage='response', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          marker=check['marker'], verdict=check['verdict'],
+                          detail=check['detail'])
+        return _daxiao_missing()
+
     all_goal_lines = []
     all_over_odds = []
     all_under_odds = []
     all_initial_lines = []
-    
-    def parse_goal_line_str(gl_str):
-        """解析盘口字符串: 2.5→2.5, 2/2.5→2.25, 2.5/3→2.75"""
-        if '/' in gl_str:
-            parts = gl_str.split('/')
-            return (float(parts[0]) + float(parts[1])) / 2
-        return float(gl_str)
-    
-    # 即时盘口: 带箭头的赔率 + 盘口 + 带箭头的赔率 + 日期时间
-    instant_pattern = re.compile(
-        r'([0-9]\.?[0-9]*)[↑↓]?\s+'
-        r'([0-9](?:\.5)?(?:/[0-9](?:\.5)?)?)\s+'
-        r'([0-9]\.?[0-9]*)[↑↓]?\s+'
-        r'\d{2}-\d{2}\s+\d{2}:\d{2}'
-    )
-    
-    for m in instant_pattern.finditer(html_clean):
-        over_odds = float(m.group(1))
-        goal_line_str = m.group(2)
-        under_odds = float(m.group(3))
-        goal_line = parse_goal_line_str(goal_line_str)
-        
-        if 0.5 <= goal_line <= 6.0:
-            all_goal_lines.append(goal_line)
-            all_over_odds.append(over_odds)
-            all_under_odds.append(under_odds)
-    
-    # 初始盘口: 无箭头赔率 + 盘口 + 无箭头赔率 + 日期时间
-    init_section = html_clean.split('初始大小')
-    if len(init_section) > 1:
-        init_text = init_section[1][:5000]
-        initial_pattern = re.compile(
-            r'([0-9]\.?[0-9]*)\s+'
-            r'([0-9](?:\.5)?(?:/[0-9](?:\.5)?)?)\s+'
-            r'([0-9]\.?[0-9]*)\s+'
-            r'\d{2}-\d{2}\s+\d{2}:\d{2}'
-        )
-        for m in initial_pattern.finditer(init_text):
-            goal_line_str = m.group(2)
-            goal_line = parse_goal_line_str(goal_line_str)
-            if 0.5 <= goal_line <= 6.0:
-                all_initial_lines.append(goal_line)
-    
-    # ===== 从"平均值"提取 =====
-    avg_match = re.search(
-        r'平均值\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)',
-        html_clean
-    )
-    avg_goal_line = float(avg_match.group(2)) if avg_match else None
-    
+    avg_goal_line = None
+
+    root = parse_html(html)
+    rows = []
+    if root is not None:
+        rows = find_all(root, 'tr', attrs={'xls': 'row'})
+        if not rows:
+            # 兼容 xls 属性被移除但仍保留公司 span 的页面
+            rows = [tr for tr in find_all(root, 'tr')
+                    if find_first(tr, 'span', cls='quancheng') is not None]
+        if not rows:
+            fetch_diag.record('500', '500_daxiao', fetch_diag.STRUCTURE_CHANGED,
+                              stage='dom', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code, html_len=len(html),
+                              detail='anchor_missing: tr[xls=row]/span.quancheng')
+    else:
+        fetch_diag.record('500', '500_daxiao', fetch_diag.STRUCTURE_CHANGED,
+                          stage='dom', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          detail='html_unparsable')
+
+    if rows:
+        bad_rows = 0
+        for row in rows:
+            tables = find_all(row, 'table', cls='pl_table_data')
+            if len(tables) < 2:
+                bad_rows += 1
+                continue
+            instant = _parse_ou_table(tables[0])
+            initial = _parse_ou_table(tables[1])
+            if instant is None and initial is None:
+                bad_rows += 1
+                continue
+            if instant:
+                over, goal, under = instant
+                if 0.5 <= goal <= 6.0:
+                    all_goal_lines.append(goal)
+                    all_over_odds.append(over)
+                    all_under_odds.append(under)
+            if initial:
+                goal = initial[1]
+                if 0.5 <= goal <= 6.0:
+                    all_initial_lines.append(goal)
+        if bad_rows:
+            fetch_diag.record('500', '500_daxiao', fetch_diag.NODE_MISSING,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code,
+                              detail=f'rows_without_two_pl_table_data={bad_rows}')
+
+        # ===== 平均值行: <tr xls="footer"> 内 td 文本含「平均值」=====
+        for row in find_all(root, 'tr'):
+            cells = child_nodes(row, 'td')
+            if not any(text_of(c) == '平均值' for c in cells):
+                continue
+            tables = find_all(row, 'table', cls='pl_table_data')
+            if tables:
+                parsed = _parse_ou_table(tables[0])
+                if parsed:
+                    avg_goal_line = parsed[1]
+            break
+
+    if not rows:
+        # 行级结构不可用 → 旧正则兜底 (保持已成功场次不退化)
+        (all_goal_lines, all_over_odds, all_under_odds,
+         all_initial_lines, avg_goal_line) = _legacy_daxiao(html)
+        if all_goal_lines or avg_goal_line:
+            fetch_diag.record('500', '500_daxiao', fetch_diag.LEGACY_FALLBACK,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code,
+                              detail='row_dom_failed')
+
     # ===== 选择最终盘口 =====
     if all_goal_lines:
         counter = Counter(all_goal_lines)
@@ -1274,57 +1601,143 @@ def fetch_daxiao_goal_line(fid):
             'num_bookmakers': 0,
         }
     else:
-        return {
-            'goal_line': 2.5,
-            'initial_goal_line': 2.5,
-            'avg_goal_line': 2.5,
-            'source': '默认值',
-            'all_goal_lines': [],
-            'num_bookmakers': 0,
-        }
+        # 盘口缺失: 返回 None + 显式来源标记 (禁止写入 2.5 伪造盘口)
+        fetch_diag.record('500', '500_daxiao', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code,
+                          detail='no_goal_line_in_healthy_page')
+        return _daxiao_missing()
 
 # ============================================================
 # Phase 3b: 500.com 初赔数据提取 (AJAX HTML端点)
 # 通过 /fenxi1/ 端点获取各博彩公司的即时+初盘数据
 # ============================================================
-def _parse_handicap_table(t_html):
-    """解析亚指/大小球数据表格, 返回 {handicap, over, under, text} 或 None"""
-    trs = re.findall(r'<tr[^>]*>(.*?)</tr>', t_html, re.DOTALL)
+def _parse_handicap_table(t_node):
+    """解析亚指/大小球数据表格, 返回 {handicap, over, under, handicap_text} 或 None
+
+    t_node 可以是 html_dom.Node (行内 table), 也可以是表格内层 HTML 字符串 (兜底路径)。
+    盘口值取 <td ref="..."> 的属性 (结构化), 不再从 td 标签文本里正则抠 ref。
+    """
+    if isinstance(t_node, str):
+        root = parse_html('<table>' + t_node + '</table>')
+        table = find_first(root, 'table') if root is not None else None
+    else:
+        table = t_node
+    if table is None:
+        return None
+    trs = find_all(table, 'tr')
     if not trs:
         return None
-    row = trs[0]
-    td_matches = re.findall(r'<td([^>]*)>(.*?)</td>', row, re.DOTALL)
-    if len(td_matches) < 3:
+    cells = child_nodes(trs[0], 'td')
+    if len(cells) < 3:
         return None
     # 上水/大球 (水位可能是2-3位小数)
-    over_text = re.sub(r'<[^>]+>', '', td_matches[0][1]).strip()
+    over_text = text_of(cells[0])
     over_val = re.match(r'(\d+\.\d{2,3})', over_text)
     if not over_val:
         return None  # 表头行
-    # 盘口: ref属性在td标签上
-    ref_match = re.search(r'ref="([+-]?\d+\.?\d*)"', td_matches[1][0])
-    if not ref_match:
+    # 盘口: ref 属性在 td 节点上
+    ref = cells[1].get('ref')
+    if ref is None:
+        return None
+    try:
+        handicap = float(ref)
+    except (TypeError, ValueError):
         return None
     # 下水/小球
-    under_text = re.sub(r'<[^>]+>', '', td_matches[2][1]).strip()
+    under_text = text_of(cells[2])
     under_val = re.match(r'(\d+\.\d{2,3})', under_text)
     if not under_val:
         return None
-    handicap_text = re.sub(r'<[^>]+>', '', td_matches[1][1]).strip()
     return {
-        'handicap': float(ref_match.group(1)),
-        'handicap_text': handicap_text,
+        'handicap': handicap,
+        'handicap_text': text_of(cells[1]),
         'over': float(over_val.group(1)),
         'under': float(under_val.group(1)),
     }
 
-def fetch_initial_ouzhi(fid):
+
+def _company_rows(html, url_type, match_num=None, fid=None, url=None, status=None, source='500'):
+    """按公司行定位 (<tr xls="row"> / 含 span.quancheng)。失败返回 None 并记录原因。"""
+    root = parse_html(html)
+    if root is None:
+        fetch_diag.record(source, url_type, fetch_diag.STRUCTURE_CHANGED,
+                          stage='dom', match_num=match_num, fixture_id=fid, url=url,
+                          http_status=status, html_len=len(html),
+                          detail='html_unparsable')
+        return None
+    rows = find_all(root, 'tr', attrs={'xls': 'row'})
+    if not rows:
+        rows = [tr for tr in find_all(root, 'tr')
+                if find_first(tr, 'span', cls='quancheng') is not None]
+    if not rows:
+        fetch_diag.record(source, url_type, fetch_diag.STRUCTURE_CHANGED,
+                          stage='dom', match_num=match_num, fixture_id=fid, url=url,
+                          http_status=status, html_len=len(html),
+                          detail='anchor_missing: tr[xls=row]/span.quancheng')
+        return None
+    return rows
+
+
+def _pl_tables(row):
+    return find_all(row, 'table', cls='pl_table_data')
+
+
+def _two_decimal_cells(tr):
+    """一行中「纯两位小数」单元格 → float 列表 (与旧实现的取值范围一致)"""
+    vals = []
+    for cell in child_nodes(tr, 'td'):
+        t = text_of(cell)
+        if re.fullmatch(r'\d+\.\d{2}', t):
+            vals.append(float(t))
+    return vals
+
+
+def _legacy_initial_companies(html, kind):
+    """旧「公司位置区间 + 表格位置」实现 (仅作兜底)"""
+    company_positions = [(m.start(), m.group(1)) for m in
+                         re.finditer(r'<span class="quancheng"[^>]*>([^<]+)</span>', html)]
+    table_positions = [(m.start(), m.group(1)) for m in
+                       re.finditer(r'<table[^>]*class="pl_table_data"[^>]*>(.*?)</table>',
+                                   html, re.DOTALL)]
+    companies = []
+    for i, (comp_pos, comp_name) in enumerate(company_positions):
+        next_pos = company_positions[i + 1][0] if i + 1 < len(company_positions) else len(html)
+        if kind == 'ouzhi':
+            for t_pos, t_html in table_positions:
+                if t_pos > comp_pos and t_pos < next_pos:
+                    trs = re.findall(r'<tr[^>]*>(.*?)</tr>', t_html, re.DOTALL)
+                    if len(trs) >= 2:
+                        inst = re.findall(r'<td[^>]*>(\s*\d+\.\d{2}\s*)</td>', trs[0])
+                        init = re.findall(r'<td[^>]*>(\s*\d+\.\d{2}\s*)</td>', trs[1])
+                        if len(inst) == 3 and len(init) == 3:
+                            inst_t = tuple(float(v) for v in inst)
+                            init_t = tuple(float(v) for v in init)
+                            if all(v > 1.0 for v in inst_t + init_t):
+                                companies.append({'company': comp_name,
+                                                  'instant': inst_t, 'initial': init_t})
+                            break
+        else:
+            parsed_tables = []
+            for t_pos, t_html in table_positions:
+                if t_pos > comp_pos and t_pos < next_pos:
+                    parsed = _parse_handicap_table(t_html)
+                    if parsed:
+                        parsed_tables.append(parsed)
+            if len(parsed_tables) >= 2:
+                companies.append({'company': comp_name,
+                                  'instant': parsed_tables[0],
+                                  'initial': parsed_tables[1]})
+    return companies
+
+def fetch_initial_ouzhi(fid, match_num=None):
     """从500.com AJAX端点提取百家欧指即时+初盘 (胜/平/负)
 
     使用 /fenxi1/ouzhi.php?chupan=1 端点，HTML表格中:
     第一行=即时欧指, 第二行=初盘欧指
     过滤交易所(赔率<1.0), 只保留传统博彩公司
 
+    解析: 按公司行 (<tr xls="row">, 含 span.quancheng) 定位, 行内表格结构化取数。
     返回: {
         'avg_instant': (w,d,l), 'avg_initial': (w,d,l),
         'change_w', 'change_d', 'change_l',  # 即时-初盘的变化
@@ -1335,30 +1748,47 @@ def fetch_initial_ouzhi(fid):
     r = fetch_with_retry(url, HEADERS_500, encoding='gb2312')
     html = r.text
 
-    company_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<span class="quancheng"[^>]*>([^<]+)</span>', html)]
-    table_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<table[^>]*class="pl_table_data"[^>]*>(.*?)</table>', html, re.DOTALL)]
+    check = classify_response(r.status_code, r.headers, html, url_type='500_init_ouzhi')
+    if check['verdict'] != 'ok':
+        fetch_diag.record('500', '500_init_ouzhi',
+                          fetch_diag.SOFT_BLOCK if check['is_blocked'] else check['reason'],
+                          stage='response', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          marker=check['marker'], verdict=check['verdict'],
+                          detail=check['detail'])
+        return None
 
+    rows = _company_rows(html, '500_init_ouzhi', match_num, fid, url, r.status_code)
     companies = []
-    for i, (comp_pos, comp_name) in enumerate(company_positions):
-        next_pos = company_positions[i+1][0] if i+1 < len(company_positions) else len(html)
-        for t_pos, t_html in table_positions:
-            if t_pos > comp_pos and t_pos < next_pos:
-                trs = re.findall(r'<tr[^>]*>(.*?)</tr>', t_html, re.DOTALL)
-                if len(trs) >= 2:
-                    instant_vals = re.findall(r'<td[^>]*>(\s*\d+\.\d{2}\s*)</td>', trs[0])
-                    initial_vals = re.findall(r'<td[^>]*>(\s*\d+\.\d{2}\s*)</td>', trs[1])
-                    if len(instant_vals) == 3 and len(initial_vals) == 3:
-                        inst = tuple(float(v) for v in instant_vals)
-                        init = tuple(float(v) for v in initial_vals)
-                        if all(v > 1.0 for v in inst + init):
-                            companies.append({
-                                'company': comp_name,
-                                'instant': inst, 'initial': init
-                            })
-                        break
+    if rows is not None:
+        for row in rows:
+            name = text_of(find_first(row, 'span', cls='quancheng'))
+            for t in _pl_tables(row):
+                trs = find_all(t, 'tr')
+                if len(trs) < 2:
+                    continue
+                inst = _two_decimal_cells(trs[0])
+                init = _two_decimal_cells(trs[1])
+                if len(inst) == 3 and len(init) == 3:
+                    if all(v > 1.0 for v in inst + init):
+                        companies.append({
+                            'company': name,
+                            'instant': tuple(inst), 'initial': tuple(init)
+                        })
+                    break
+    else:
+        companies = _legacy_initial_companies(html, 'ouzhi')
+        if companies:
+            fetch_diag.record('500', '500_init_ouzhi', fetch_diag.LEGACY_FALLBACK,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code, detail='row_dom_failed')
 
     n = len(companies)
     if n == 0:
+        fetch_diag.record('500', '500_init_ouzhi', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          detail='no_valid_company_row')
         return None
 
     avg_inst = tuple(sum(c['instant'][i] for c in companies)/n for i in range(3))
@@ -1373,9 +1803,10 @@ def fetch_initial_ouzhi(fid):
         'num_valid': n,
     }
 
-def fetch_initial_yazhi(fid):
+def fetch_initial_yazhi(fid, match_num=None):
     """从500.com AJAX端点提取亚指(让球)即时+初盘
 
+    解析: 按公司行定位, 行内 table.pl_table_data 依次为即时/初盘, 盘口取 td[ref]。
     返回: {
         'instant': {handicap_mode, over_avg, under_avg},
         'initial': {handicap_mode, over_avg, under_avg},
@@ -1386,26 +1817,40 @@ def fetch_initial_yazhi(fid):
     r = fetch_with_retry(url, HEADERS_500, encoding='gb2312')
     html = r.text
 
-    company_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<span class="quancheng"[^>]*>([^<]+)</span>', html)]
-    table_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<table[^>]*class="pl_table_data"[^>]*>(.*?)</table>', html, re.DOTALL)]
+    check = classify_response(r.status_code, r.headers, html, url_type='500_init_yazhi')
+    if check['verdict'] != 'ok':
+        fetch_diag.record('500', '500_init_yazhi',
+                          fetch_diag.SOFT_BLOCK if check['is_blocked'] else check['reason'],
+                          stage='response', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          marker=check['marker'], verdict=check['verdict'],
+                          detail=check['detail'])
+        return None
 
     companies = []
-    for i, (comp_pos, comp_name) in enumerate(company_positions):
-        next_pos = company_positions[i+1][0] if i+1 < len(company_positions) else len(html)
-        data_tables = []
-        for t_pos, t_html in table_positions:
-            if t_pos > comp_pos and t_pos < next_pos:
-                parsed = _parse_handicap_table(t_html)
-                if parsed:
-                    data_tables.append(parsed)
-        if len(data_tables) >= 2:
-            companies.append({
-                'company': comp_name,
-                'instant': data_tables[0], 'initial': data_tables[1]
-            })
+    rows = _company_rows(html, '500_init_yazhi', match_num, fid, url, r.status_code)
+    if rows is not None:
+        for row in rows:
+            name = text_of(find_first(row, 'span', cls='quancheng'))
+            parsed = [p for p in (_parse_handicap_table(t) for t in _pl_tables(row)) if p]
+            if len(parsed) >= 2:
+                companies.append({
+                    'company': name,
+                    'instant': parsed[0], 'initial': parsed[1]
+                })
+    else:
+        companies = _legacy_initial_companies(html, 'handicap')
+        if companies:
+            fetch_diag.record('500', '500_init_yazhi', fetch_diag.LEGACY_FALLBACK,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code, detail='row_dom_failed')
 
     n = len(companies)
     if n == 0:
+        fetch_diag.record('500', '500_init_yazhi', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          detail='no_valid_company_row')
         return None
 
     inst_h = [c['instant']['handicap'] for c in companies]
@@ -1425,9 +1870,10 @@ def fetch_initial_yazhi(fid):
         'num_valid': n,
     }
 
-def fetch_initial_daxiao(fid):
+def fetch_initial_daxiao(fid, match_num=None):
     """从500.com AJAX端点提取大小球即时+初盘
 
+    解析: 按公司行定位, 行内 table.pl_table_data 依次为即时/初盘, 盘口取 td[ref]。
     返回: {
         'instant': {goal_line_mode, over_avg, under_avg},
         'initial': {goal_line_mode, over_avg, under_avg},
@@ -1438,26 +1884,40 @@ def fetch_initial_daxiao(fid):
     r = fetch_with_retry(url, HEADERS_500, encoding='gb2312')
     html = r.text
 
-    company_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<span class="quancheng"[^>]*>([^<]+)</span>', html)]
-    table_positions = [(m.start(), m.group(1)) for m in re.finditer(r'<table[^>]*class="pl_table_data"[^>]*>(.*?)</table>', html, re.DOTALL)]
+    check = classify_response(r.status_code, r.headers, html, url_type='500_init_daxiao')
+    if check['verdict'] != 'ok':
+        fetch_diag.record('500', '500_init_daxiao',
+                          fetch_diag.SOFT_BLOCK if check['is_blocked'] else check['reason'],
+                          stage='response', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          marker=check['marker'], verdict=check['verdict'],
+                          detail=check['detail'])
+        return None
 
     companies = []
-    for i, (comp_pos, comp_name) in enumerate(company_positions):
-        next_pos = company_positions[i+1][0] if i+1 < len(company_positions) else len(html)
-        data_tables = []
-        for t_pos, t_html in table_positions:
-            if t_pos > comp_pos and t_pos < next_pos:
-                parsed = _parse_handicap_table(t_html)
-                if parsed:
-                    data_tables.append(parsed)
-        if len(data_tables) >= 2:
-            companies.append({
-                'company': comp_name,
-                'instant': data_tables[0], 'initial': data_tables[1]
-            })
+    rows = _company_rows(html, '500_init_daxiao', match_num, fid, url, r.status_code)
+    if rows is not None:
+        for row in rows:
+            name = text_of(find_first(row, 'span', cls='quancheng'))
+            parsed = [p for p in (_parse_handicap_table(t) for t in _pl_tables(row)) if p]
+            if len(parsed) >= 2:
+                companies.append({
+                    'company': name,
+                    'instant': parsed[0], 'initial': parsed[1]
+                })
+    else:
+        companies = _legacy_initial_companies(html, 'handicap')
+        if companies:
+            fetch_diag.record('500', '500_init_daxiao', fetch_diag.LEGACY_FALLBACK,
+                              stage='parse', match_num=match_num, fixture_id=fid,
+                              url=url, http_status=r.status_code, detail='row_dom_failed')
 
     n = len(companies)
     if n == 0:
+        fetch_diag.record('500', '500_init_daxiao', fetch_diag.EMPTY_BUT_HEALTHY,
+                          stage='parse', match_num=match_num, fixture_id=fid,
+                          url=url, http_status=r.status_code, html_len=len(html),
+                          detail='no_valid_company_row')
         return None
 
     inst_l = [c['instant']['handicap'] for c in companies]
@@ -1501,7 +1961,7 @@ def fetch_one_match(match_num, match_info, fixture_id):
         import time as _time
         for attempt in (1, 2):
             try:
-                r = fn(fixture_id)
+                r = fn(fixture_id, match_num=match_num)
                 if r is not None:
                     return r
                 if attempt == 1:
@@ -1521,9 +1981,9 @@ def fetch_one_match(match_num, match_info, fixture_id):
     
     # 6个请求全部并行 (仅依赖fixture_id, 无相互依赖); 初赔三盘走P1-5重试+日志包装
     with ThreadPoolExecutor(max_workers=6) as pool:
-        fut_ouzhi = pool.submit(fetch_ouzhi_json, fixture_id)
+        fut_ouzhi = pool.submit(fetch_ouzhi_json, fixture_id, match_num)
         fut_shuju = pool.submit(fetch_shuju_page, fixture_id)
-        fut_daxiao = pool.submit(fetch_daxiao_goal_line, fixture_id)
+        fut_daxiao = pool.submit(fetch_daxiao_goal_line, fixture_id, match_num)
         fut_init_ouzhi = pool.submit(_safe_init, '欧指', fetch_initial_ouzhi)
         fut_init_yazhi = pool.submit(_safe_init, '亚指', fetch_initial_yazhi)
         fut_init_daxiao = pool.submit(_safe_init, '大小', fetch_initial_daxiao)
@@ -1541,7 +2001,8 @@ def fetch_one_match(match_num, match_info, fixture_id):
         try:
             result['daxiao'] = fut_daxiao.result()
         except Exception as e:
-            result['daxiao'] = {'goal_line': 2.5, 'source': '默认值(异常)', 'all_goal_lines': [], 'num_bookmakers': 0}
+            result['daxiao'] = {'goal_line': None, 'initial_goal_line': None, 'source': '缺失(抓取异常)',
+                                'all_goal_lines': [], 'num_bookmakers': 0}
             result['daxiao_error'] = str(e)
         result['init_ouzhi'] = fut_init_ouzhi.result()
         result['init_yazhi'] = fut_init_yazhi.result()
@@ -2355,6 +2816,13 @@ _ODDS_CHANGE_ANALYSIS_CALIB = _load_odds_change_analysis_calibration()
 # --- 历史数据库连接 (单例, 懒加载, 进程级缓存) ---
 # Ultra 10.0: 统一连接管理, 所有DB查询均通过此函数获取连接
 _ADV_DB_CONN = None
+# Ultra-Opt: 「DB 文件不存在」负结果缓存。
+# 每场预测会调用本函数 8 次, 原实现每次都要 os.path.exists 一次
+# (本机单次 stat 约 0.7-1.1ms, 约占每场纯计算耗时 24%)。缓存后同一进程内不再重复探测。
+# 为兼顾「运行期才生成的 DB」, 负结果只保留 _ADV_DB_MISSING_TTL 秒: 到期后重新探测一次,
+# 命中缓存期间行为与「文件不存在」完全一致(仍返回 None), 有库时行为不受影响。
+_ADV_DB_MISSING_SINCE = None
+_ADV_DB_MISSING_TTL = 30.0
 
 def _get_adv_db():
     """获取历史数据库单例连接 (Ultra 10.0: 统一单例)
@@ -2362,10 +2830,12 @@ def _get_adv_db():
     所有历史数据库查询统一通过此函数获取连接, 避免重复 connect/close。
     使用 WAL 模式 + 默认 Row 工厂, 性能与一致性兼顾。
     
-    注意: DB 文件暂时不存在时返回 None, 但不缓存 None, 下次调用会重试;
+    注意: DB 文件暂时不存在时返回 None, 且该负结果会被缓存(默认 30 秒),
+    期间直接返回 None 不再逐次探测文件; 缓存到期后自动重新探测,
+    因此运行期新建的 DB 最多 30 秒后即可用。
     若连接建立后文件被删除/损坏, 关闭连接并清空缓存以便重建。
     """
-    global _ADV_DB_CONN
+    global _ADV_DB_CONN, _ADV_DB_MISSING_SINCE
     if _ADV_DB_CONN is not None:
         try:
             _ADV_DB_CONN.execute("SELECT 1")
@@ -2377,12 +2847,19 @@ def _get_adv_db():
             except Exception:
                 pass
             _ADV_DB_CONN = None
+    if _ADV_DB_MISSING_SINCE is not None:
+        # 负结果缓存命中: 直接返回 None, 免去重复 os.path.exists
+        if time.monotonic() - _ADV_DB_MISSING_SINCE < _ADV_DB_MISSING_TTL:
+            return None
+        _ADV_DB_MISSING_SINCE = None  # 到期, 重新探测
     if not os.path.exists(_CALIBRATION_DB):
+        _ADV_DB_MISSING_SINCE = time.monotonic()
         return None
     try:
         _ADV_DB_CONN = sqlite3.connect(_CALIBRATION_DB)
         _ADV_DB_CONN.execute("PRAGMA journal_mode=WAL")
         _ADV_DB_CONN.row_factory = sqlite3.Row
+        _ADV_DB_MISSING_SINCE = None
         return _ADV_DB_CONN
     except Exception:
         return None
@@ -2782,7 +3259,7 @@ def _fetch_one_nowscore(key, mi):
     if _NOWSCORE_BREAKER['open']:
         return key, None, 'circuit_open'
     try:
-        ns = fetch_nowscore_match_data(mi['home'], mi['away'])
+        ns = fetch_nowscore_match_data(mi['home'], mi['away'], match_num=key)
         if ns:
             _NOWSCORE_BREAKER['consec_net_fails'] = 0  # 成功重置连续失败计数
             for k, v in mi.items():
@@ -3217,6 +3694,9 @@ def main():
                   'league': m.get('league', ''), 'fid': m.get('fixture_id', 0),
                   'data_source': m.get('data_source', '500.com'),
                   'fallback_reason': m.get('fallback_reason', ''),
+                  # 记录层: 主源(nowscore)是否可用 — 便于事后区分正常取数与降级取数
+                  'primary_source': 'nowscore',
+                  'primary_source_available': m.get('data_source', '500.com') == 'nowscore',
                   'betting_single': m.get('betting_single', False),
                   'home_rank': m.get('home_rank', ''), 'away_rank': m.get('away_rank', ''),
                   'had_trend': m.get('had_trend', '')}
@@ -3244,7 +3724,7 @@ def main():
             had_info = r['HAD']
             hhad_info = r['HHAD']
             sc = r['score']
-            gl_str = sc.get('market_gl_str', '2.5')
+            gl_str = sc.get('market_gl_str')
             high_dir = sc.get('high_dir', '')
             ds = m.get('data_source', '500.com')
             fr = m.get('fallback_reason', '')
@@ -3262,8 +3742,14 @@ def main():
                 summary_lines.append(f"    HAD:  未开盘 (仅参考HHAD)")
             _hhr = hhad_info.get('conf_hit_rate')
             _hhr_s = f" 校准命中≈{_hhr:.0f}%" if _hhr is not None else ""
-            summary_lines.append(f"    HHAD: {hhad_info['dir']}@{hhad_info['odds']} {hhad_info['conf']}{_hhr_s} P={hhad_info['p']}")
-            summary_lines.append(f"    盘口({r.get('market_gl_source','')}): {gl_str} (市场盘口)")
+            # 记录层: HHAD 赔率缺失(None)时显示"以盘口为准", 避免 @None
+            _hho = hhad_info.get('odds')
+            _hho_s = f"@{_hho}" if _hho else "(赔率以盘口为准)"
+            summary_lines.append(f"    HHAD: {hhad_info['dir']}{_hho_s} {hhad_info['conf']}{_hhr_s} P={hhad_info['p']}")
+            if gl_str:
+                summary_lines.append(f"    盘口({r.get('market_gl_source','')}): {gl_str} (市场盘口)")
+            else:
+                summary_lines.append(f"    盘口({r.get('market_gl_source','')}): 未知(大小球维度不参与)")
             # 初赔对比
             init = r.get('initial')
             if init:
@@ -3277,8 +3763,9 @@ def main():
                 if init_parts:
                     summary_lines.append(f"    初赔: {' | '.join(init_parts)}")
             summary_lines.append(f"    比分: {sc['top3']}")
-            # Ultra 3.0: 精简盘口概率行, 仅显示主盘口
-            summary_lines.append(f"    盘口({gl_str}): 大{sc.get('over_main','')}% 小{100-sc.get('over_main',0):.1f}%")
+            # Ultra 3.0: 精简盘口概率行, 仅显示主盘口; 盘口未知时不显示大小方向
+            if sc.get('over_main') is not None:
+                summary_lines.append(f"    盘口({gl_str}): 大{sc['over_main']}% 小{100-sc['over_main']:.1f}%")
             # 半全场 (Pro 3.2)
             hf = r.get('half_full', {})
             if hf:
