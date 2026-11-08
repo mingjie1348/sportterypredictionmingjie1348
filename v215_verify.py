@@ -32,7 +32,7 @@ import json, re, time, os, sys, sqlite3, math, html, uuid
 from datetime import datetime, timedelta
 import requests
 from v215_e2e import stars_to_score, ENGINE_VERSION
-from gen_bet_guide_html import classify, _parse_probs
+from engine.four_tier import classify, _parse_probs
 
 # Phase 2 (架构重构): 取数逻辑迁入 data/ 包，此处委托导入
 from data.sporttery import (

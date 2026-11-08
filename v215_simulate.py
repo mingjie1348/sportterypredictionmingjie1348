@@ -3,15 +3,18 @@
 
 触发关键词: "模拟"
 功能:
-    1. 读取最新预测结果, 按置信度选场
-    2. 自动构建串关 (2串1~5串1, 依据置信度决定串数)
-    3. 每注20元 (2元×10倍), 存入SQLite
-    4. 验证赛果时自动计算盈亏
+    1. 读取最新预测结果, 按「星级择优」选场 (口径见 engine/bet_decision)
+    2. 自动构建注单: 官方单关 → 主串关(M串1) → 容错串关(M串N, 已剔除与主串重合的全中注)
+    3. 每注固定 20 元 (2元×10倍), 存入 SQLite
+    4. 验证赛果时自动计算盈亏 (settle_sim_bets 未改动)
 
 体彩串关规则:
     - M串1: M场比赛全部猜对才中奖
     - 奖金 = 2元 × 各场赔率连乘 × 倍数
     - 20元 = 2元 × 10倍
+
+选场/方向/串数/容错规则全部来自 engine/bet_decision (与投注指南共用同一口径)。
+60/30/10 三票方案已停用, 常量仍保留在 domain/rules.py 未动。
 
 用法:
     python3 v215_simulate.py                    # 自动选最新预测文件
@@ -27,73 +30,15 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from engine.bet_decision import (
+    BET_UNIT, MULTIPLIER, STAKE, build_all_bets, build_candidates,
+)
+
 # ===== 配置 =====
 # Ultra-Opt: 通用路径 (旧版硬编码 '/workspace')
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 PRED_DIR = os.path.join(_WORKSPACE, 'predictions')
 DB_PATH = os.path.join(PRED_DIR, 'regression.db')
-STAKE = 20          # 每注20元
-BET_UNIT = 2         # 体彩每注2元
-MULTIPLIER = STAKE // BET_UNIT  # 倍数 = 10
-
-# 星级→数值 (用于排序和串关决策)
-STAR_SCORE = {
-    '★★★★★': 5.0, '★★★★½': 4.5, '★★★★': 4.0, '★★★½': 3.5,
-    '★★★': 3.0, '★★½': 2.5, '★★': 2.0, '★½': 1.5, '★': 1.0,
-}
-
-# M串N 容错串关表 (借鉴 SportteryAPI parlay.ts):
-# 每种玩法 = 若干"关数"的组合, 注数 = Σ C(M, size)
-PARLAY_FOLDS = {
-    2: {'2串1': [2]},
-    3: {'3串1': [3], '3串3': [2], '3串4': [2, 3]},
-    4: {'4串1': [4], '4串4': [3], '4串5': [3, 4], '4串6': [2], '4串11': [2, 3, 4]},
-    5: {'5串1': [5], '5串5': [4], '5串6': [4, 5], '5串10': [2],
-        '5串16': [3, 4, 5], '5串20': [2, 3], '5串26': [2, 3, 4, 5]},
-}
-
-# 容错串关触发规则: (场数, 最低星级) → 玩法
-COVERAGE_RULES = [
-    (5, 4.5, '5串6'),   # 5场全★★★★½+: 5个4串1 + 1个5串1, 容1错
-    (4, 4.0, '4串5'),   # 4场全★★★★+:  4个3串1 + 1个4串1, 容1错
-    (3, 3.5, '3串4'),   # 3场全★★★½+:  3个2串1 + 1个3串1, 容1错
-]
-
-
-def parlay_bets_count(bet_type, m):
-    """M串N 的注数 = Σ C(M, size)"""
-    from math import comb
-    folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
-    if not folds:
-        return 0
-    return sum(comb(m, s) for s in folds)
-
-# 串关决策: 根据最低星级决定最大串数
-def decide_max_legs(matches):
-    """根据选中场次的最低置信度决定最大串数
-
-    规则:
-        全部 ★★★★★ → 最多5串1
-        全部 ★★★★+ → 最多4串1
-        全部 ★★★+  → 最多3串1
-        其他        → 2串1
-    """
-    if not matches:
-        return 2
-    min_score = min(m['star_score'] for m in matches)
-    if min_score >= 5.0:
-        return min(5, len(matches))
-    elif min_score >= 4.0:
-        return min(4, len(matches))
-    elif min_score >= 3.0:
-        return min(3, len(matches))
-    else:
-        return 2
-
-
-def stars_to_score(stars_str):
-    """星级字符串转数值"""
-    return STAR_SCORE.get(stars_str, 0)
 
 
 def find_pred_files(date_arg=None, weekday=None):
@@ -134,204 +79,11 @@ def find_pred_files(date_arg=None, weekday=None):
     return files[:1]
 
 
-def load_predictions(pred_file):
-    """加载预测文件, 提取可投注的场次"""
+def load_candidates(pred_file):
+    """加载预测文件 → 星级候选场次 (选场/方向口径来自 engine.bet_decision)"""
     with open(pred_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
-
-    meta = data.get('meta', {})
-    results = data.get('results', {})
-
-    candidates = []
-    for key, r in results.items():
-        m = meta.get(key, {})
-        had = r.get('HAD', {})
-        hhad = r.get('HHAD', {})
-        cm = r.get('cross_market', {})
-
-        # 选场策略: 模拟投注优先追求命中率, 选择置信度最高的方向
-        # 1. 收集 primary_bet 和 HHAD/HAD 方向, 比较置信度
-        # 2. primary_bet 概率需>=30% 且置信度不低于HHAD方向才采用
-        # 3. 否则回退到 HHAD 方向 (通常置信度最高)
-        pb = cm.get('primary_bet') if cm else None
-        pb_prob = float(pb.get('prob') or 0) if pb else 0
-        pb_odds = float(pb.get('odds') or 0) if pb else 0
-
-        # HHAD 方向 (通常最高置信度)
-        hhad_dir = hhad.get('dir', '')
-        hhad_odds = hhad.get('odds', 0)
-        hhad_conf = hhad.get('conf', '')
-        hhad_score = stars_to_score(hhad_conf)
-
-        # primary_bet 对应方向的置信度
-        if pb and pb_odds > 0:
-            pb_option = pb.get('option', '')
-            if '让' in pb_option:
-                pb_conf = hhad_conf
-            else:
-                pb_conf = had.get('conf', '')
-            pb_score = stars_to_score(pb_conf)
-        else:
-            pb_score = 0
-
-        # 决策: 用 primary_bet 还是 HHAD 方向
-        use_primary = (pb and pb_odds > 0 and pb_prob >= 30
-                       and pb_score >= hhad_score - 0.5)  # 允许半星差距
-
-        if use_primary:
-            option = pb.get('option', '')
-            odds = pb_odds
-            # 修复: 必须先检查HHAD, 否则'HAD' in 'HHAD让胜' = True 导致误判
-            if option.startswith('HHAD'):
-                market = 'HHAD'
-            else:
-                market = 'HAD'
-            conf = pb_conf
-            # 修复: 按前缀精确剥离玩法标记, 避免 'HHAD让胜'.replace('HAD','') 误删中间子串 → 'H让胜'
-            if option.startswith('HHAD'):
-                bet_dir = option[4:].replace('双选', '')
-            elif option.startswith('HAD'):
-                bet_dir = option[3:].replace('双选', '')
-            else:
-                bet_dir = option.replace('双选', '')
-        else:
-            # 回退: 取HHAD方向 (通常置信度更高)
-            option = f"HHAD{hhad_dir}"
-            odds = hhad_odds
-            conf = hhad_conf
-            market = 'HHAD'
-            bet_dir = hhad_dir
-            if not bet_dir or not odds:
-                # 再回退到HAD
-                option = f"HAD{had.get('dir', '')}"
-                odds = had.get('odds', 0)
-                conf = had.get('conf', '')
-                market = 'HAD'
-                bet_dir = had.get('dir', '')
-
-        if not bet_dir or not odds or odds <= 1.0:
-            continue
-
-        star_score = stars_to_score(conf)
-        if star_score < 2.0:  # 最低 ★★ 才考虑
-            continue
-
-        candidates.append({
-            'key': key,
-            'home': m.get('home', ''),
-            'away': m.get('away', ''),
-            'league': m.get('league', ''),
-            'match_date': m.get('match_date', ''),
-            'match_time': m.get('match_time', ''),
-            'betting_single': bool(m.get('betting_single', False)),  # 官方单关标识
-            'market': market,
-            'option': option,
-            'bet_dir': bet_dir,  # 胜/平/负 或 让胜/让平/让负
-            'odds': odds,
-            'conf': conf,
-            'star_score': star_score,
-        })
-
-    # 按置信度降序
-    candidates.sort(key=lambda x: x['star_score'], reverse=True)
-    return candidates, data.get('meta', {})
-
-
-def _mk_legs(selected):
-    return [{
-        'key': s['key'], 'home': s['home'], 'away': s['away'], 'league': s['league'],
-        'market': s['market'], 'option': s['option'], 'bet_dir': s['bet_dir'],
-        'odds': s['odds'], 'conf': s['conf'],
-    } for s in selected]
-
-
-def build_coverage_parlay(selected, bet_type):
-    """构建 M串N 容错串关 (容1错: 错1场仍有奖金)
-
-    注数 = Σ C(M, size); 每注 2元×10倍=20元; 总投入 = 20×注数
-    潜在奖金按全中计算 (各关奖金之和)
-    """
-    m = len(selected)
-    n_bets = parlay_bets_count(bet_type, m)
-    if n_bets <= 0:
-        return None
-    from itertools import combinations
-    folds = PARLAY_FOLDS[m][bet_type]
-    total_odds = 1.0
-    for s in selected:
-        total_odds *= s['odds']
-    # 全中时奖金 = Σ 各组合 (2×Πodds×倍数)
-    max_payout = 0.0
-    for size in folds:
-        for combo in combinations(selected, size):
-            co = 1.0
-            for s in combo:
-                co *= s['odds']
-            max_payout += BET_UNIT * co * MULTIPLIER
-    return {
-        'legs': m,
-        'bet_type': bet_type,
-        'n_bets': n_bets,
-        'stake': STAKE * n_bets,
-        'multiplier': MULTIPLIER,
-        'total_odds': round(total_odds, 4),
-        'potential_payout': round(max_payout, 2),
-        'matches': _mk_legs(selected),
-    }
-
-
-def build_single_bet(candidate):
-    """官方单关场次的单场投注 (betting_single=True)"""
-    return {
-        'legs': 1,
-        'bet_type': '单关',
-        'n_bets': 1,
-        'stake': STAKE,
-        'multiplier': MULTIPLIER,
-        'total_odds': candidate['odds'],
-        'potential_payout': round(BET_UNIT * candidate['odds'] * MULTIPLIER, 2),
-        'matches': _mk_legs([candidate]),
-    }
-
-
-def select_and_build_parlay(candidates):
-    """选场并构建串关
-
-    策略:
-        1. 过滤 ★★ 以下
-        2. 取置信度最高的N场
-        3. 根据最低置信度决定串数
-        4. 至少2场 (2串1), 最多5场 (5串1)
-    """
-    if len(candidates) < 2:
-        print(f"  ⚠️ 可投注场次仅{len(candidates)}场, 不足2场, 无法构建串关")
-        return None
-
-    # 取前5场 (最多5串1)
-    pool = candidates[:5]
-    max_legs = decide_max_legs(pool)
-
-    # 选择: 取置信度最高的 max_legs 场
-    selected = pool[:max_legs]
-    legs = len(selected)
-
-    # 构建串关
-    total_odds = 1.0
-    bet_legs = _mk_legs(selected)
-    for s in selected:
-        total_odds *= s['odds']
-
-    potential_payout = round(BET_UNIT * total_odds * MULTIPLIER, 2)
-
-    return {
-        'legs': legs,
-        'bet_type': f'{legs}串1',
-        'stake': STAKE,
-        'multiplier': MULTIPLIER,
-        'total_odds': round(total_odds, 4),
-        'potential_payout': potential_payout,
-        'matches': bet_legs,
-    }
+    return build_candidates(data.get('results'), data.get('meta'))
 
 
 def init_sim_db():
@@ -404,7 +156,7 @@ def print_bet_card(bet_id, parlay, pred_file):
     print('-' * 60)
     bt = parlay['bet_type']
     if bt == '单关':
-        print(f'  中奖条件: 该场猜对 (官方单关场次)')
+        print('  中奖条件: 该场猜对 (官方单关场次)')
     elif bt.endswith('串1'):
         print(f'  中奖条件: {parlay["legs"]}场全部猜对')
     else:
@@ -476,7 +228,7 @@ def show_history():
 
 
 def run_simulation(date_arg=None, weekday=None):
-    """执行模拟投注流程"""
+    """执行模拟投注流程: 星级选场 → 单关/主串/容错串 → 落库"""
     init_sim_db()
 
     # 1. 查找预测文件
@@ -492,14 +244,13 @@ def run_simulation(date_arg=None, weekday=None):
     pred_meta = {}
     for f in files:
         try:
-            cands, meta = load_predictions(str(f))
+            cands = load_candidates(str(f))
         except Exception as e:
             print(f"  ⚠️ 加载失败(跳过): {os.path.basename(f)} - {e}")
             continue
         if cands:
             pred_file = str(f)
             candidates = cands
-            pred_meta = meta
             break
         print(f"  ⚠️ {os.path.basename(f)} 无候选场次, 回退检查更早的预测文件...")
 
@@ -509,52 +260,34 @@ def run_simulation(date_arg=None, weekday=None):
 
     print(f"  📂 加载预测: {os.path.basename(pred_file)}")
     print(f"  📊 可投注场次: {len(candidates)}场")
-
     for c in candidates:
         sg = ' [单关]' if c.get('betting_single') else ''
         print(f"    {c['key']} {c['home']} vs {c['away']} → {c['option']}@{c['odds']} {c['conf']}{sg}")
 
-    # 3a. 官方单关场次: ★★★★+ 可单场投注
-    singles = [c for c in candidates if c.get('betting_single') and c['star_score'] >= 4.0]
-    for c in singles[:2]:  # 最多2场单关, 控制投入
-        bet = build_single_bet(c)
-        bet_id = save_bet(bet, pred_file, pred_meta)
-        print(f"\n  🎯 官方单关: {c['key']} {c['option']}@{c['odds']}")
-        print_bet_card(bet_id, bet, pred_file)
-
-    # 3b. 主串关 (M串1)
-    parlay = select_and_build_parlay(candidates)
-    if not parlay:
+    # 3. 注单编排 (单关 → 主串 → 容错串), 与投注指南同一来源
+    bets = build_all_bets(candidates)
+    if not bets:
+        print("  ⚠️ 本批次无法构建注单")
         return
 
-    print(f"\n  🎯 串关决策: {parlay['bet_type']} (最高{parlay['legs']}场)")
+    total = 0.0
+    for bet in bets:
+        kind = bet.get('kind')
+        if kind == 'single':
+            print(f"\n  🎯 官方单关: {bet['matches'][0]['key']} "
+                  f"{bet['matches'][0]['option']}@{bet['matches'][0]['odds']}")
+        elif kind == 'main':
+            print(f"\n  🎯 串关决策: {bet['bet_type']} (最高{bet['legs']}场)")
+        elif kind == 'coverage':
+            orig = bet.get('orig_bet_type', '')
+            print(f"\n  🛡️ 容错串关: {bet['bet_type']} ({bet['n_bets']}注, 容1错"
+                  f"{f', 已由 {orig} 剔除与主串重合的全中注' if orig else ''})")
+        bet_id = save_bet(bet, pred_file, pred_meta)
+        print(f"  💾 已保存: {bet_id}")
+        print_bet_card(bet_id, bet, pred_file)
+        total += bet['stake']
 
-    # 4. 保存
-    bet_id = save_bet(parlay, pred_file, pred_meta)
-    print(f"  💾 已保存: {bet_id}")
-
-    # 5. 打印投注卡
-    print_bet_card(bet_id, parlay, pred_file)
-
-    # 6. 容错串关 (M串N, 容1错): 按覆盖规则触发
-    # M14修复: 每条规则必须用 candidates[:need_legs] 计算 min_star —
-    # 原代码用 candidates[:legs] 取样本, 与 build_coverage_parlay 实际使用的
-    # candidates[:need_legs] 不一致, 导致触发条件(最低星级)失真
-    legs = parlay['legs']
-    for need_legs, need_star, cov_type in COVERAGE_RULES:
-        if legs < need_legs:
-            continue
-        sample = candidates[:need_legs]
-        if not sample:
-            continue
-        min_star = min(m.get('star_score', 0) for m in sample)
-        if min_star >= need_star:
-            cov = build_coverage_parlay(sample, cov_type)
-            if cov:
-                cov_id = save_bet(cov, pred_file, pred_meta)
-                print(f"\n  🛡️ 容错串关: {cov_type} ({cov['n_bets']}注, 容1错)")
-                print_bet_card(cov_id, cov, pred_file)
-            break
+    print(f"\n  💰 本批次合计投注: {total:.2f}元 (每注 {STAKE} 元 = {BET_UNIT}元 × {MULTIPLIER}倍)")
 
 
 if __name__ == '__main__':

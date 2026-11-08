@@ -1,0 +1,332 @@
+# -*- coding: utf-8 -*-
+"""engine.bet_decision — 模拟投注口径的唯一来源 (方案 B)
+
+口径与原 v215_simulate.py 完全一致, 本模块只是把它抽出来供 simulate 与 guide 共用:
+  - 选场: 星级择优。横向比较 primary_bet 与 HHAD 方向的置信度, 取高者;
+          最低 ★★ 才考虑, 赔率缺失/≤1.0 的场次直接不入注
+  - 方向: primary_bet(概率≥30% 且置信度不低于 HHAD 半星) > HHAD 方向 > HAD 方向
+  - 串数: 由选中场次的最低星级决定 (全5★→5串1, ≥4★→4串1, ≥3★→3串1, 否则2串1,
+          上限 5 场)
+  - 金额: 每注固定 20 元 (体彩每注 2 元 × 10 倍)
+  - 官方单关: betting_single=True 且 ★★★★+ 的场次可单场投注, 每场 20 元 (最多 2 场)
+  - 容错串关: 3场≥★★★½→3串4 / 4场≥★★★★→4串5 / 5场≥★★★★½→5串6,
+             命中第一条即止 (容1错)
+  - 缺失处理: 赔率/概率/星级取不到时一律 None, 该场不入注, 不用固定值兜底
+
+60/30/10 三票方案已停用: 常量与校验仍保留在 domain/rules.py 不动, 但本模块不再产出
+三票(稳胆/平衡/高命中), 注单结构回到「单关 + 主串 + 容错串」。
+
+票内去重 (通用规则): 容错串会剔除其中的「全串注」(size == 场数), 即 4串5 → 4串4
+(4注3串1)、3串4 → 3串3、5串6 → 5串5, 避免与主串 M串1 重复投同一组合;
+bet_type 按剔除后的实际结构命名, 结算仍可直接按 M串N 表解析。
+"""
+
+from math import comb
+from itertools import combinations
+
+# 体彩每注金额与倍数 (原 v215_simulate 同值)
+BET_UNIT = 2
+STAKE = 20
+MULTIPLIER = STAKE // BET_UNIT
+
+# 星级→数值 (用于排序和串关决策)
+STAR_SCORE = {
+    '★★★★★': 5.0, '★★★★½': 4.5, '★★★★': 4.0, '★★★½': 3.5,
+    '★★★': 3.0, '★★½': 2.5, '★★': 2.0, '★½': 1.5, '★': 1.0,
+}
+
+# M串N 容错串关表: 每种玩法 = 若干"关数"的组合, 注数 = Σ C(M, size)
+PARLAY_FOLDS = {
+    2: {'2串1': [2]},
+    3: {'3串1': [3], '3串3': [2], '3串4': [2, 3]},
+    4: {'4串1': [4], '4串4': [3], '4串5': [3, 4], '4串6': [2], '4串11': [2, 3, 4]},
+    5: {'5串1': [5], '5串5': [4], '5串6': [4, 5], '5串10': [2],
+        '5串16': [3, 4, 5], '5串20': [2, 3], '5串26': [2, 3, 4, 5]},
+}
+
+# 容错串关触发规则: (场数, 最低星级) → 玩法
+COVERAGE_RULES = [
+    (5, 4.5, '5串6'),   # 5场全★★★★½+: 5个4串1 + 1个5串1, 容1错
+    (4, 4.0, '4串5'),   # 4场全★★★★+:  4个3串1 + 1个4串1, 容1错
+    (3, 3.5, '3串4'),   # 3场全★★★½+:  3个2串1 + 1个3串1, 容1错
+]
+
+MAX_LEGS = 5        # 主串最多取前 5 场
+MIN_STAR = 2.0      # 最低 ★★ 才考虑
+SINGLE_MIN_STAR = 4.0   # 官方单关最低 ★★★★
+SINGLE_MAX = 2      # 单关最多 2 场
+
+
+def _f(v):
+    """转 float; 缺失/非法/非正数一律 None (不做固定值兜底)"""
+    try:
+        f = float(v)
+        return f if f > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def stars_to_score(stars_str):
+    """星级字符串转数值; 未知/缺失星级返回 None"""
+    return STAR_SCORE.get(stars_str)
+
+
+def _gate_score(score):
+    """星级门控比较用: 缺失星级按 0 参与比较 (仅内部判定, 不写回任何输出字段)"""
+    return score if score is not None else 0.0
+
+
+def parlay_bets_count(bet_type, m):
+    """M串N 的注数 = Σ C(M, size)"""
+    folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
+    if not folds:
+        return 0
+    return sum(comb(m, s) for s in folds)
+
+
+def decide_max_legs(matches):
+    """根据选中场次的最低置信度决定最大串数
+
+    全部 ★★★★★ → 最多5串1
+    全部 ★★★★+ → 最多4串1
+    全部 ★★★+  → 最多3串1
+    其他        → 2串1
+    """
+    if not matches:
+        return 2
+    min_score = min(_gate_score(m.get('star_score')) for m in matches)
+    if min_score >= 5.0:
+        return min(5, len(matches))
+    if min_score >= 4.0:
+        return min(4, len(matches))
+    if min_score >= 3.0:
+        return min(3, len(matches))
+    return 2
+
+
+def _strip_market(option):
+    """'HHAD让胜' → '让胜'; 'HAD胜' → '胜'; 去掉'双选'标记"""
+    if option.startswith('HHAD'):
+        return option[4:].replace('双选', '')
+    if option.startswith('HAD'):
+        return option[3:].replace('双选', '')
+    return option.replace('双选', '')
+
+
+def build_candidates(results, meta):
+    """星级择优选场: 返回按置信度降序的候选注单场次
+
+    每场字段: key/home/away/league/match_date/match_time/betting_single/
+             market/option/bet_dir/odds/conf/star_score
+    赔率缺失(≤1.0)或星级低于 ★★ 的场次不入候选。
+    """
+    candidates = []
+    for key, r in (results or {}).items():
+        r = r or {}
+        m = (meta or {}).get(key, {}) or {}
+        had = r.get('HAD') or {}
+        hhad = r.get('HHAD') or {}
+        cm = r.get('cross_market') or {}
+
+        # 1. primary_bet vs HHAD 方向: 比较置信度取高者
+        pb = cm.get('primary_bet') or {}
+        pb_prob = _f(pb.get('prob'))
+        pb_odds = _f(pb.get('odds'))
+        pb_option = pb.get('option') or ''
+
+        hhad_dir = hhad.get('dir') or ''
+        hhad_odds = _f(hhad.get('odds'))
+        hhad_conf = hhad.get('conf') or ''
+        hhad_score = _gate_score(stars_to_score(hhad_conf))
+
+        if pb_option and pb_odds:
+            pb_conf = hhad_conf if '让' in pb_option else (had.get('conf') or '')
+            pb_score = _gate_score(stars_to_score(pb_conf))
+        else:
+            pb_score = 0.0
+
+        use_primary = bool(pb_option and pb_odds and pb_prob is not None
+                           and pb_prob >= 30 and pb_score >= hhad_score - 0.5)
+
+        if use_primary:
+            option = pb_option
+            odds = pb_odds
+            market = 'HHAD' if option.startswith('HHAD') else 'HAD'
+            conf = pb_conf
+            bet_dir = _strip_market(option)
+        else:
+            # 回退: 取 HHAD 方向 (通常置信度更高), 缺失再回退 HAD 方向
+            option = f'HHAD{hhad_dir}'
+            odds = hhad_odds
+            conf = hhad_conf
+            market = 'HHAD'
+            bet_dir = hhad_dir
+            if not bet_dir or not odds:
+                option = f"HAD{had.get('dir') or ''}"
+                odds = _f(had.get('odds'))
+                conf = had.get('conf') or ''
+                market = 'HAD'
+                bet_dir = had.get('dir') or ''
+
+        if not bet_dir or odds is None or odds <= 1.0:
+            continue
+
+        star_score = stars_to_score(conf)
+        if star_score is None or star_score < MIN_STAR:
+            continue
+
+        candidates.append({
+            'key': key,
+            'home': m.get('home', ''),
+            'away': m.get('away', ''),
+            'league': m.get('league', ''),
+            'match_date': m.get('match_date', ''),
+            'match_time': m.get('match_time', ''),
+            'betting_single': bool(m.get('betting_single', False)),
+            'market': market,
+            'option': option,
+            'bet_dir': bet_dir,
+            'odds': odds,
+            'conf': conf,
+            'star_score': star_score,
+        })
+
+    candidates.sort(key=lambda x: x['star_score'], reverse=True)
+    return candidates
+
+
+def _mk_legs(selected):
+    return [{
+        'key': s['key'], 'home': s['home'], 'away': s['away'], 'league': s['league'],
+        'market': s['market'], 'option': s['option'], 'bet_dir': s['bet_dir'],
+        'odds': s['odds'], 'conf': s['conf'],
+    } for s in selected]
+
+
+def build_single_bet(candidate):
+    """官方单关场次的单场投注 (betting_single=True 且 ★★★★+)"""
+    return {
+        'legs': 1,
+        'bet_type': '单关',
+        'n_bets': 1,
+        'stake': STAKE,
+        'multiplier': MULTIPLIER,
+        'total_odds': candidate['odds'],
+        'potential_payout': round(BET_UNIT * candidate['odds'] * MULTIPLIER, 2),
+        'matches': _mk_legs([candidate]),
+    }
+
+
+def build_main_parlay(candidates):
+    """主串关 (M串1): 取置信度最高 5 场, 由最低星级决定串数
+
+    场次不足 2 场时返回 None (无法构建串关)。
+    """
+    if len(candidates) < 2:
+        return None
+
+    pool = candidates[:MAX_LEGS]
+    max_legs = decide_max_legs(pool)
+    selected = pool[:max_legs]
+
+    total_odds = 1.0
+    for s in selected:
+        total_odds *= s['odds']
+
+    return {
+        'legs': len(selected),
+        'bet_type': f'{len(selected)}串1',
+        'n_bets': 1,
+        'stake': STAKE,
+        'multiplier': MULTIPLIER,
+        'total_odds': round(total_odds, 4),
+        'potential_payout': round(BET_UNIT * total_odds * MULTIPLIER, 2),
+        'matches': _mk_legs(selected),
+    }
+
+
+def build_coverage_parlay(selected, bet_type):
+    """构建 M串N 容错串关 (容1错: 错1场仍有奖金)
+
+    票内去重 (通用): 剔除「全串注」(size == 场数)。该注与主串 M串1 完全重合,
+    若保留等于同一组合被投两次。剔除后按剩余关数重新命名 (4串5→4串4,
+    3串4→3串3, 5串6→5串5), 结算仍可按 M串N 表解析。
+    注数 = Σ C(M, size); 每注 2元×10倍=20元; 总投入 = 20×注数
+    潜在奖金按全中计算 (各关奖金之和)
+    """
+    m = len(selected)
+    all_folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
+    if not all_folds:
+        return None
+    # 通用去重: 去掉 size == m 的全串注 (与主串重合的那一注)
+    folds = [size for size in all_folds if size < m]
+    if not folds:
+        return None
+    n_bets = sum(comb(m, size) for size in folds)
+    if n_bets <= 0:
+        return None
+    # 标注改为剔除后的实际结构, 不沿用原 M串N 名称
+    kept_type = next((name for name, sizes in PARLAY_FOLDS[m].items() if sizes == folds),
+                     f'{m}串{n_bets}')
+    total_odds = 1.0
+    for s in selected:
+        total_odds *= s['odds']
+    max_payout = 0.0
+    for size in folds:
+        for combo in combinations(selected, size):
+            co = 1.0
+            for s in combo:
+                co *= s['odds']
+            max_payout += BET_UNIT * co * MULTIPLIER
+    return {
+        'legs': m,
+        'bet_type': kept_type,
+        'orig_bet_type': bet_type,
+        'n_bets': n_bets,
+        'stake': STAKE * n_bets,
+        'multiplier': MULTIPLIER,
+        'total_odds': round(total_odds, 4),
+        'potential_payout': round(max_payout, 2),
+        'matches': _mk_legs(selected),
+    }
+
+
+def build_all_bets(candidates):
+    """唯一注单编排: 官方单关 → 主串 → 容错串
+
+    返回 list[dict], 每项含 kind('single'|'main'|'coverage') 供展示层区分;
+    其余字段与 sim_bets 落库字段一致 (bet_type/legs/stake/multiplier/total_odds/
+    potential_payout/matches), 另加 n_bets(注数)。
+    容错串关按 COVERAGE_RULES 顺序命中第一条即止 (与原 v215_simulate 一致)。
+    """
+    bets = []
+
+    singles = [c for c in candidates
+               if c.get('betting_single') and c['star_score'] >= SINGLE_MIN_STAR]
+    for c in singles[:SINGLE_MAX]:
+        bet = build_single_bet(c)
+        bet['kind'] = 'single'
+        bets.append(bet)
+
+    main = build_main_parlay(candidates)
+    if main is None:
+        return bets
+    main['kind'] = 'main'
+    bets.append(main)
+
+    legs = main['legs']
+    for need_legs, need_star, cov_type in COVERAGE_RULES:
+        if legs < need_legs:
+            continue
+        sample = candidates[:need_legs]
+        if not sample:
+            continue
+        min_star = min(_gate_score(m.get('star_score')) for m in sample)
+        if min_star >= need_star:
+            cov = build_coverage_parlay(sample, cov_type)
+            if cov:
+                cov['kind'] = 'coverage'
+                bets.append(cov)
+            break
+
+    return bets

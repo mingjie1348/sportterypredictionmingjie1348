@@ -5,6 +5,7 @@
 # 验证分析 HTML
 from gen_verify_analysis_html import generate as generate_verify_html
 # 投注指南 HTML
-from gen_bet_guide_html import generate as generate_bet_guide, classify
+from gen_bet_guide_html import generate as generate_bet_guide
+from engine.four_tier import classify
 
 __all__ = ["generate_verify_html", "generate_bet_guide", "classify"]
