@@ -13,7 +13,7 @@ from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, compute_dc_matr
 from .stats import dynamic_dc_rho
 
 
-def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=2.5, top_n=5,
+def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
                    use_dc=True, league=None, mu=None, upgrades=None):
     """泊松比分矩阵 — 动态多盘口概率 + 按盘口方向过滤的比分推荐"""
     probs, margin_probs = compute_dc_matrix(
@@ -45,31 +45,26 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=2.5, top_n=5,
             return full + half * 0.5
         return sum(p for s, p in probs.items() if total_goals(s) >= int_part + 1)
 
-    gl_low = round(market_goal_line - 0.5, 2)
-    gl_ml = round(market_goal_line - 0.25, 2)
-    gl_main = round(market_goal_line, 2)
-    gl_mh = round(market_goal_line + 0.25, 2)
-    gl_high = round(market_goal_line + 0.5, 2)
+    if market_goal_line is not None:
+        market_goal_line = round(float(market_goal_line), 2)
+        gl_low = round(market_goal_line - 0.5, 2)
+        gl_ml = round(market_goal_line - 0.25, 2)
+        gl_main = round(market_goal_line, 2)
+        gl_mh = round(market_goal_line + 0.25, 2)
+        gl_high = round(market_goal_line + 0.5, 2)
 
-    over_main = over_prob(gl_main)
-    over_high = over_prob(gl_high)
-
-    main_threshold = int(math.ceil(gl_main))
-    if gl_main == int(gl_main):
-        main_threshold = int(gl_main) + 1
+        over_main = over_prob(gl_main)
+        over_high = over_prob(gl_high)
+        main_dir = '大' if over_main > 0.5 else '小'
+        high_dir = '大' if over_high > 0.5 else '小'
     else:
-        main_threshold = int(math.ceil(gl_main))
-
-    high_threshold = int(math.ceil(gl_high))
-    if gl_high == int(gl_high):
-        high_threshold = int(gl_high) + 1
-    else:
-        high_threshold = int(math.ceil(gl_high))
+        # 盘口未知: 大小球维度不参与计算, 派生字段一律 None (禁止用 2.5 占位)
+        gl_low = gl_ml = gl_main = gl_mh = gl_high = None
+        over_main = over_high = None
+        main_dir = high_dir = None
 
     top3_filtered = sorted_all[:top_n]
-    main_dir = '大' if over_main > 0.5 else '小'
     high_top3 = sorted_all[:top_n]
-    high_dir = '大' if over_high > 0.5 else '小'
 
     hw = sum(v for k, v in margin_probs.items() if k + goal_line > 0)
     hd = sum(v for k, v in margin_probs.items() if k + goal_line == 0)
@@ -98,6 +93,12 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=2.5, top_n=5,
         else:
             return f"{gl}"
 
+    def _pct(gl):
+        return round(over_prob(gl) * 100, 1) if gl is not None else None
+
+    def _gls(gl):
+        return fmt_gl(gl) if gl is not None else None
+
     return {
         'top5_raw': [[s, round(p * 100, 1)] for s, p in sorted_all[:top_n]],
         'top3_filtered': [[s, round(p * 100, 1)] for s, p in top3_filtered[:3]],
@@ -105,17 +106,17 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=2.5, top_n=5,
         'poisson_wdl': [round(w * 100, 1), round(d * 100, 1), round(l * 100, 1)],
         'all_probs': dict(probs),
         'market_gl': gl_main,
-        'market_gl_str': fmt_gl(gl_main),
-        'over_low': round(over_prob(gl_low) * 100, 1),
-        'over_ml': round(over_prob(gl_ml) * 100, 1),
-        'over_main': round(over_main * 100, 1),
-        'over_mh': round(over_prob(gl_mh) * 100, 1),
-        'over_high': round(over_high * 100, 1),
-        'gl_low_str': fmt_gl(gl_low),
-        'gl_ml_str': fmt_gl(gl_ml),
-        'gl_main_str': fmt_gl(gl_main),
-        'gl_mh_str': fmt_gl(gl_mh),
-        'gl_high_str': fmt_gl(gl_high),
+        'market_gl_str': _gls(gl_main),
+        'over_low': _pct(gl_low),
+        'over_ml': _pct(gl_ml),
+        'over_main': _pct(gl_main),
+        'over_mh': _pct(gl_mh),
+        'over_high': _pct(gl_high),
+        'gl_low_str': _gls(gl_low),
+        'gl_ml_str': _gls(gl_ml),
+        'gl_main_str': _gls(gl_main),
+        'gl_mh_str': _gls(gl_mh),
+        'gl_high_str': _gls(gl_high),
         'main_dir': main_dir,
         'high_dir': high_dir,
         'hhad_wdl': [round(hw * 100, 1), round(hd * 100, 1), round(hl * 100, 1)],

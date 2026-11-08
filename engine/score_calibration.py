@@ -69,18 +69,19 @@ def apply_zero_zero_calibration(scores, sp, market_goal_line, *,
         _sorted = sorted(_scores_probs.items(), key=lambda x: x[1], reverse=True)
         scores['top3'] = ' '.join(f'{s}:{p*100:.1f}' for s, p in _sorted[:3])
         # M1修复: 同步更新全部派生字段
-        _gl_main = scores.get('market_gl', market_goal_line)
         scores['top5_raw'] = [[s, round(p * 100, 1)] for s, p in _sorted[:5]]
-        scores['over_main'] = round(_over_prob_for(_sorted, _gl_main) * 100, 1)
-        scores['over_low'] = round(_over_prob_for(_sorted, round(_gl_main - 0.5, 2)) * 100, 1)
-        scores['over_ml'] = round(_over_prob_for(_sorted, round(_gl_main - 0.25, 2)) * 100, 1)
-        scores['over_mh'] = round(_over_prob_for(_sorted, round(_gl_main + 0.25, 2)) * 100, 1)
-        scores['over_high'] = round(_over_prob_for(_sorted, round(_gl_main + 0.5, 2)) * 100, 1)
-        # Ultra 12.4: 比分预测 model-first, 盘口方向仅作大小球参考
-        scores['main_dir'] = '大' if _over_prob_for(_sorted, _gl_main) > 0.5 else '小'
-        scores['high_dir'] = '大' if _over_prob_for(_sorted, round(_gl_main + 0.5, 2)) > 0.5 else '小'
         scores['top3_filtered'] = [[s, round(p * 100, 1)] for s, p in _sorted[:3]]
         scores['high_top3'] = [[s, round(p * 100, 1)] for s, p in _sorted[:3]]
+        _gl_main = scores.get('market_gl', market_goal_line)
+        if _gl_main is not None:
+            scores['over_main'] = round(_over_prob_for(_sorted, _gl_main) * 100, 1)
+            scores['over_low'] = round(_over_prob_for(_sorted, round(_gl_main - 0.5, 2)) * 100, 1)
+            scores['over_ml'] = round(_over_prob_for(_sorted, round(_gl_main - 0.25, 2)) * 100, 1)
+            scores['over_mh'] = round(_over_prob_for(_sorted, round(_gl_main + 0.25, 2)) * 100, 1)
+            scores['over_high'] = round(_over_prob_for(_sorted, round(_gl_main + 0.5, 2)) * 100, 1)
+            # Ultra 12.4: 比分预测 model-first, 盘口方向仅作大小球参考
+            scores['main_dir'] = '大' if _over_prob_for(_sorted, _gl_main) > 0.5 else '小'
+            scores['high_dir'] = '大' if _over_prob_for(_sorted, round(_gl_main + 0.5, 2)) > 0.5 else '小'
 
     notes.append(f"0-0低估修正(模型{_model_00:.1%}→市场{_market_00:.1%}), 低进球区间+{_00_adj:.0%}")
     flags['zero_zero_fix'] = True

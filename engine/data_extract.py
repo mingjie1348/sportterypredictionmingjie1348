@@ -34,12 +34,15 @@ def extract_market_data(sp, *, get_adv_db_fn=None):
         market_gl_source = f"500.com初赔({init_daxiao.get('num_valid', 0)}家)"
         initial_goal_line = abs(init_daxiao['initial']['goal_line_mode']) if init_daxiao.get('initial') else market_goal_line
     else:
-        market_goal_line = daxiao.get('goal_line', 2.5)
-        market_gl_source = daxiao.get('source', '默认值')
-        initial_goal_line = daxiao.get('initial_goal_line', market_goal_line)
+        # 盘口缺失 → None (禁止用 2.5 等固定值伪造市场盘口)
+        market_goal_line = daxiao.get('goal_line')
+        market_gl_source = daxiao.get('source') or '缺失'
+        initial_goal_line = daxiao.get('initial_goal_line')
+        if initial_goal_line is None and market_goal_line is not None:
+            initial_goal_line = market_goal_line
 
-    # 无外部盘口数据时, 从历史库推断市场盘口
-    if market_gl_source == '默认值' and had and had.get('h'):
+    # 无外部盘口数据时, 从历史库推断市场盘口 (推断失败则保持 None, 该维度不参与计算)
+    if market_goal_line is None and had and had.get('h'):
         _conn = get_adv_db_fn() if get_adv_db_fn else None
         if _conn:
             _c = _conn.cursor()
@@ -58,11 +61,15 @@ def extract_market_data(sp, *, get_adv_db_fn=None):
                     market_goal_line = round(_row[0] * 2) / 2
                     market_goal_line = max(1.5, min(4.5, market_goal_line))
                     market_gl_source = f'历史库推断({league}场均{_row[0]:.1f})'
+                    if initial_goal_line is None:
+                        initial_goal_line = market_goal_line
                     print(f"  [盘口推断] {league} 最近10场场均{_row[0]:.1f}球 → 盘口{market_goal_line}")
                 else:
-                    print(f"  [盘口推断] {league} 历史库无足够数据, 保持默认2.5")
+                    print(f"  [盘口推断] {league} 历史库无足够数据, 盘口保持未知(大小球维度不参与计算)")
             except Exception as e:
-                print(f"  [盘口推断] 历史库查询失败: {e}")
+                print(f"  [盘口推断] 历史库查询失败, 盘口保持未知: {e}")
+        else:
+            print(f"  [盘口推断] 历史库不可用, {league} 盘口保持未知(大小球维度不参与计算)")
 
     return {
         'had': had, 'hhad': hhad, 'ouzhi': ouzhi, 'shuju': shuju,

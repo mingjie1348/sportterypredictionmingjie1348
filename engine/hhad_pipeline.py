@@ -84,7 +84,8 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
     else:
         hhad_dir = hhad_dirs[hhad_poisson_idx]
-        hhad_odds_val = 0
+        # 记录层: 赔率缺失写 None, 不写 0 (0 会被下游误当成有效赔率)
+        hhad_odds_val = None
         hhad_final_probs = hhad_probs_poisson
         hhad_final_idx = hhad_poisson_idx
 
@@ -127,6 +128,8 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
     else:
         hhad_dir = hhad_dirs[hhad_final_idx]
+        # 记录层: 未开盘/赔率缺失保持 None (不写 0)
+        hhad_odds_val = None
 
     # Ultra 11.10 铁律: 让/受让标注
     hhad_dir = hhad_display_fn(hhad_dir, handicap)

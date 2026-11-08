@@ -250,7 +250,8 @@ def fetch_current_odds_only(fid, match_info):
     result['fixture_id'] = fid
     result['shuju'] = {}  # 占位，后续从缓存填充
     result['ouzhi'] = None
-    result['daxiao'] = {'goal_line': 2.5, 'source': '默认值', 'all_goal_lines': [], 'num_bookmakers': 0}
+    result['daxiao'] = {'goal_line': None, 'initial_goal_line': None, 'source': '缺失(待抓取)',
+                        'all_goal_lines': [], 'num_bookmakers': 0}
     result['init_ouzhi'] = None
     result['init_yazhi'] = None
     result['init_daxiao'] = None
@@ -331,8 +332,8 @@ def compare_predictions(old_pred, new_pred, history=None):
     old_score = old_pred.get('score') or {}
     new_score = new_pred.get('score') or {}
     add_change('比分Top3', str(old_score.get('top3', ''))[:40], str(new_score.get('top3', ''))[:40], '比分变化')
-    add_change('大小方向', old_score.get('main_dir', ''), new_score.get('main_dir', ''), '方向变化')
-    add_change('主盘口', old_score.get('market_gl_str', ''), new_score.get('market_gl_str', ''), '盘口变化')
+    add_change('大小方向', old_score.get('main_dir') or '', new_score.get('main_dir') or '', '方向变化')
+    add_change('主盘口', old_score.get('market_gl_str') or '', new_score.get('market_gl_str') or '', '盘口变化')
 
     # 半全场对比 (Pro 3.2)
     old_hf = old_pred.get('half_full') or {}
@@ -469,7 +470,9 @@ def format_prediction_summary(key, meta, result):
         if parts:
             lines.append(f"    初赔: {' | '.join(parts)}")
 
-    lines.append(f"    比分({sc.get('main_dir','')}{sc.get('market_gl_str','')}): {sc.get('top3','')}")
+    _dir_gl = ''.join(x for x in (sc.get('main_dir'), sc.get('market_gl_str')) if x)
+    _score_prefix = f"({_dir_gl})" if _dir_gl else ''
+    lines.append(f"    比分{_score_prefix}: {sc.get('top3','')}")
     lines.append(f"    λ={result.get('lam','')} | {result.get('market_gl_source','')}")
 
     return '\n'.join(lines)
@@ -749,6 +752,9 @@ def main():
             if key not in meta:
                 meta[key] = {}
             meta[key]['data_source'] = all_data[key].get('data_source', meta[key].get('data_source', '500.com'))
+            # 记录层: 主源(nowscore)是否可用 — 与首次预测口径一致
+            meta[key]['primary_source'] = 'nowscore'
+            meta[key]['primary_source_available'] = meta[key]['data_source'] == 'nowscore'
             if all_data[key].get('fallback_reason'):
                 meta[key]['fallback_reason'] = all_data[key]['fallback_reason']
 
@@ -877,6 +883,8 @@ def main():
                 # P1-2/P1-4: 保留数据源和降级原因
                 'data_source': all_data[key].get('data_source', '500.com'),
                 'fallback_reason': all_data[key].get('fallback_reason', ''),
+                'primary_source': 'nowscore',
+                'primary_source_available': all_data[key].get('data_source', '500.com') == 'nowscore',
             }
 
     # 历史记录: 保存上次的预测快照

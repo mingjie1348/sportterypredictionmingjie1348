@@ -44,7 +44,11 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
 
     # ===== 进球预期分析 (goals字段) =====
     total_expected = round(lam_h + lam_a, 1)
-    over_under = '大' if (lam_h + lam_a) > market_goal_line else '小'
+    # 盘口未知时不做大小方向判断 (方向依赖市场盘口线, 禁止用 2.5 占位)
+    over_under = None
+    if market_goal_line is not None:
+        over_under = '大' if (lam_h + lam_a) > market_goal_line else '小'
+    _ou_note = f", 总{total_expected}球偏{over_under}" if over_under else f", 总{total_expected}球"
     if lam_h > lam_a * 1.3:
         if _xg_home:
             attack = f"主队进攻占优(xG {_xg_home['avg_xg_for']:.1f})"
@@ -52,7 +56,7 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
             attack = f"主队进攻占优(场均{home_stats.get('avg_gf',0):.1f}球)"
         else:
             attack = "主队预期占优"
-        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}, 总{total_expected}球偏{over_under}"
+        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     elif lam_a > lam_h * 1.3:
         if _xg_away:
             attack = f"客队进攻占优(xG {_xg_away['avg_xg_for']:.1f})"
@@ -60,9 +64,9 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
             attack = f"客队进攻占优(场均{away_stats.get('avg_gf',0):.1f}球)"
         else:
             attack = "客队预期占优"
-        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}, 总{total_expected}球偏{over_under}"
+        key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     else:
-        key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}), 总{total_expected}球偏{over_under}"
+        key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}){_ou_note}"
     goals = {
         'home_expected': round(lam_h, 1),
         'away_expected': round(lam_a, 1),

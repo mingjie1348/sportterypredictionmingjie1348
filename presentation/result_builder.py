@@ -225,8 +225,11 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         'kelly': {
             'HAD': kelly_fn(p_for_had_dir, odds,
                             pool_margin_fn([had['h'], had['d'], had['a']]) if had_open else 0.0) if (had_open and odds) else {'stake_pct': 0, 'ev': 0, 'value': False},
+            # 记录层: hhad_odds_val 可能为 None(未开盘); Kelly 缺失返回 0 仓位,
+            # 与 odds=0 时的原返回值完全一致, 不改变任何数值结果
             'HHAD': kelly_fn(p_for_hhad_dir, hhad_odds_val,
-                             pool_margin_fn([hhad['h'], hhad['d'], hhad['a']]) if hhad and 'h' in hhad else 0.0),
+                             pool_margin_fn([hhad['h'], hhad['d'], hhad['a']]) if hhad and 'h' in hhad else 0.0)
+                    if (hhad_odds_val and hhad_odds_val > 0) else {'stake_pct': 0, 'ev': 0, 'value': False},
         },
         'data_quality': dq,
         'difficulty': difficulty,
@@ -261,7 +264,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'top3': total_goals_pred['top3'],
         },
         'market_gl_source': market_gl_source,
-        'initial_gl': round(initial_goal_line, 2),
+        'initial_gl': None if initial_goal_line is None else round(initial_goal_line, 2),
         'ev': evidence[:4] + [consistency_note] + ([lam_calib_note] if lam_recalibrated else []) + _adv_notes + v611_notes + _oca_hhad_notes
               + ([f"[xG] 使用xG替代进球(质量{_xg_data['cv_quality_avg']:.2f}), 超额修正"
                   if _xg_data and _xg_data['cv_quality_avg'] > 0 else ""] if _xg_data else []),
