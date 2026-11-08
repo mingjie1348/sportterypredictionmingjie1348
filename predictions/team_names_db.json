@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-07 16:03:01"
+  "updated": "2026-11-08 17:08:06"
  },
  "teams": {
   "金泉尚武": {
@@ -2561,7 +2561,8 @@
      "Real Betis"
     ],
     "leisu": [
-     "埃尔沃斯贝格"
+     "埃尔沃斯贝格",
+     "皇家贝蒂斯"
     ]
    }
   },
@@ -2916,11 +2917,15 @@
   },
   "伊普斯": {
    "aliases": [
-    "Ipswich"
+    "Ipswich",
+    "伊普斯维奇"
    ],
    "sources": {
     "en": [
      "Ipswich"
+    ],
+    "leisu": [
+     "伊普斯维奇"
     ]
    }
   },
