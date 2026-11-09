@@ -200,6 +200,35 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     except Exception as _div_e:
         print(f"  [分歧] 检测异常(不影响预测): {_div_e}")
 
+    # ===== 主推方向与自身概率 argmax 的口径说明 (只读标注, 不改方向) =====
+    _prob_vec = [p1_w, p1_d, p1_l]
+    _prob_argmax_i = max(range(3), key=lambda i: _prob_vec[i])
+    _prob_argmax_dir = had_dirs[_prob_argmax_i]
+    _dir_matches = (_prob_argmax_i == had_min_idx)
+    _dir_reason = None
+    if had_open and not _dir_matches:
+        _policy_items = [x for x in ((_market_first or {}).get('policies') or [])
+                         if x and not str(x).startswith('市场锚')]
+        _dir_reason = ('；'.join(str(x) for x in _policy_items)
+                       or '主推方向与概率argmax不一致(禁平/跟热门规则)')
+    elif not had_open:
+        _dir_reason = None
+
+    # P1: 纯写入 — 比分玩法状态快照 (概率口径), 不参与任何计算
+    _prob_state = ctx.get('prob_state')
+    if _prob_state is not None:
+        _prob_state.set_score(scores)
+
+    # P5: 大小球唯一权威口径 = 比分矩阵概率口径 (P(总进球>盘口线)>50%)
+    # goals.over_under 统一为 score.main_dir; 原期望值口径降级为标注字段保留展示
+    if goals and scores.get('main_dir'):
+        if goals.get('over_under') is not None:
+            goals['over_under_by_expected'] = goals['over_under']
+        goals['over_under'] = scores['main_dir']
+        goals['over_under_basis'] = 'probability_gt_50'
+        if _prob_state is not None:
+            _prob_state.set_goals(goals)  # 覆盖为统一后的口径快照
+
     # ===== 最终返回 dict =====
     result = {
         'HAD': {
@@ -212,6 +241,11 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'had_open': had_open,
             'draw_override': _draw_override,
             'market_first': _market_first if had_open else None,
+            # 口径显式化: dir 可能因"禁平跟热门"与 p 的 argmax 不同, 这里写明原因
+            'prob_argmax_dir': _prob_argmax_dir if had_open else None,
+            'prob_argmax_prob': round(_prob_vec[_prob_argmax_i] * 100, 1) if had_open else None,
+            'dir_matches_prob_argmax': _dir_matches if had_open else None,
+            'dir_reason': _dir_reason,
         },
         'HHAD': {
             'dir': hhad_dir,
@@ -245,6 +279,14 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'over_main': scores['over_main'],
             'over_low': scores['over_low'],
             'over_high': scores['over_high'],
+            # 口径显式化: 比分大小方向 = 概率口径(P(总进球>盘口线)>50%), P5起为唯一权威口径
+            'judge_basis': 'probability_gt_50',
+            'judge_line': scores.get('market_gl'),
+            'judge_basis_note': (
+                f"概率口径: P(总进球>盘口线{scores.get('market_gl_str')})={scores['over_main']}%, >50%判{scores['main_dir']}"
+                f"; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
+                if scores.get('over_main') is not None
+                else '盘口缺失: 不做大小方向判断(main_dir=None)'),
         },
         'lam': f"{lam_h:.1f}/{lam_a:.1f}",
         'lam_calibration': {
@@ -277,5 +319,23 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         'bookmaker_intent': bookmaker_intent,
         'cup_leg_penalty': cup_leg_penalty_info,
         'xg_data': _xg_data,
+        # P1: 统一概率状态对象 (只写不读, 供后续阶段派生/自检; 不影响任何数值)
+        'prob_state': _prob_state.to_dict() if _prob_state is not None else None,
     }
+    # P4: 跨玩法偏差告警 (由 prob_state 自检冲突派生, 纯新增字段, 零数值影响)
+    # 严重度: 概率差≥15pp 或 HAD主推≠argmax → high; ≥10pp 或口径/方向冲突 → mid
+    _psd = result.get('prob_state')
+    if _psd:
+        _alerts = []
+        for _c in ((_psd.get('self_check') or {}).get('conflicts') or []):
+            _t = _c.get('type')
+            _pp = _c.get('max_diff_pp') or 0
+            if _t == 'HAD_dir_vs_prob_argmax':
+                _sev = 'high'
+            elif _t in ('HAD_vs_score_wdl_dir', 'HHAD_final_vs_matrix'):
+                _sev = 'high' if _pp >= 15 else 'mid'
+            else:
+                _sev = 'mid'
+            _alerts.append({'type': _t, 'severity': _sev, 'detail': _c.get('detail')})
+        result['consistency_alerts'] = _alerts
     return result

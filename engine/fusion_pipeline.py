@@ -20,7 +20,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                         adv_calib=None, odds_change_calib=None, calibration=None,
                         model_calib=None, get_adv_db_fn=None, get_cup_leg_fn=None,
                         get_league_param_fn=None, is_cup_league_fn=None,
-                        drift_mult_fn=None, query_draw_bias_fn=None):
+                        drift_mult_fn=None, query_draw_bias_fn=None,
+                        state=None):
     """四源融合 + 高级标定 + 市场优先四策 + λ冲突校准 + 杯赛惩罚
 
     ctx 必须包含:
@@ -95,17 +96,23 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     dq = assess_data_quality(sp)
     _xg_is_proxy = bool((_xg_home and _xg_home.get('is_proxy')) or
                         (_xg_away and _xg_away.get('is_proxy')))
+    # P2: xG完全缺失(任一侧无real也无proxy) → 真实性最低, 单独降权档
+    _xg_missing = not _xg_home or not _xg_away
     fuse_weights = compute_fuse_weights(
         dq['score'], market_probs=market_probs, power_probs=power_probs,
         hist_elo=(_hist_elo_h is not None and _hist_elo_a is not None),
         xg_proxy=_xg_is_proxy, ppda_stab=_ppda_stab_factor,
-        drift_mult=drift_mult_fn() if drift_mult_fn else None)
+        drift_mult=drift_mult_fn() if drift_mult_fn else None,
+        xg_missing=_xg_missing)
     if mu and upgrades and upgrades.get('learned_fusion') and upg_params and upg_params.get('fusion_weights'):
         _lw = upg_params['fusion_weights'].get('weights')
         if _lw and len(_lw) == 4 and abs(sum(_lw) - 1.0) < 0.05:
             fuse_weights = _lw
     if _xg_is_proxy:
         print(f"  [融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
+    if _xg_missing:
+        flags['xg_missing'] = True
+        print(f"  [融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.45 (P2真实性分级)")
     fused_probs, model_agreement = ensemble_fuse(
         [market_probs, power_probs, poisson_calibrated, elo_probs], weights=fuse_weights)
     js_agreement = compute_js_agreement([market_probs, power_probs, poisson_calibrated, elo_probs])
@@ -163,6 +170,10 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     fused_probs = [p1_w, p1_d, p1_l]
     had_dirs = ['胜', '平', '负']
 
+    # P1: 纯写入 — 市场锚之前的模型融合态快照 (不参与任何计算)
+    if state is not None:
+        state.set_had_probs('model_pre_anchor', fused_probs)
+
     # Ultra 13.16: 市场优先四策
     _draw_override = False
     _draw_override_reason = ""
@@ -180,8 +191,21 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _model_probs_pre = [p1_w, p1_d, p1_l]
         _market_first['model_probs_pre'] = [round(x, 4) for x in _model_probs_pre]
         _dq_s = dq.get('score', 55) if isinstance(dq, dict) else 55
-        _lam_m = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
+        _lam_base = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
+        # P3: 市场锚λ自适应 — 按模型/锚分歧度(最大单方向差)调节:
+        # 分歧<8pp 互相印证 → 模型+0.10; >20pp 强分歧=不确定信号 → 退向市场-0.15
+        # (与禁平/偏离门槛"回跟市场"哲学一致), 整体限幅[0.25,0.65]
+        _div_pp = max(abs(a - b) for a, b in zip(_model_probs_pre, _mkt_anchor)) * 100
+        if _div_pp < 8:
+            _lam_m = _lam_base + 0.10
+        elif _div_pp > 20:
+            _lam_m = _lam_base - 0.15
+        else:
+            _lam_m = _lam_base
+        _lam_m = round(max(0.25, min(0.65, _lam_m)), 2)
         _market_first['lambda_model'] = _lam_m
+        _market_first['lambda_base'] = _lam_base
+        _market_first['divergence_pp'] = round(_div_pp, 1)
         p1_w = _lam_m * p1_w + (1 - _lam_m) * _mkt_anchor[0]
         p1_d = _lam_m * p1_d + (1 - _lam_m) * _mkt_anchor[1]
         p1_l = _lam_m * p1_l + (1 - _lam_m) * _mkt_anchor[2]
@@ -191,8 +215,13 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         had_min_idx = fused_probs.index(max(fused_probs))
         _fav_i = _mkt_anchor.index(max(_mkt_anchor))
         _market_first['fav_dir'] = had_dirs[_fav_i]
-        _market_first['policies'].append(f"市场锚λ={_lam_m}")
+        _market_first['policies'].append(
+            f"市场锚λ={_lam_m}(dq基础{_lam_base},分歧{_div_pp:.1f}pp)")
         flags['market_first'] = True
+        # P1: 纯写入 — 市场锚态快照 (锚概率 + 模型权重λ + 锚热门方向)
+        if state is not None:
+            state.set_had_probs('market_anchor', _mkt_anchor)
+            state.set_had_anchor(lambda_model=_lam_m, fav_dir=had_dirs[_fav_i])
 
         # 改3: 主推禁平
         if had_min_idx == 1:
@@ -203,6 +232,10 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             notes.append(
                 f"主推禁平: 融合argmax=平({_draw_top:.0%}), 主推改跟热门{had_dirs[_fav_i]}"
                 f" (45场实测平局主推0/4, v13.9覆盖6中1 — 平局价值由指南🎯直击/覆盖小注承担)")
+            # P1: 纯写入 — 规则覆盖记录 (不改方向)
+            if state is not None:
+                state.record_rule('had_draw_demoted', 1, _fav_i,
+                                  f"平局不作主推(P平{_draw_top:.0%}→跟热门)")
 
         # 改2: 偏离门槛
         if had_min_idx != _fav_i:
@@ -215,12 +248,18 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 notes.append(
                     f"偏离门槛: 模型{had_dirs[_model_pick_i]}领先市场隐含仅{_edge * 100:.0f}pp(<15pp), "
                     f"主推回跟热门{had_dirs[_fav_i]} (分歧场实测模型命中仅20%, 同场热门40%)")
+                if state is not None:
+                    state.record_rule('had_deviation_gated', _model_pick_i, _fav_i,
+                                      f"偏离不足{_edge * 100:.0f}pp<15pp→回跟热门")
 
         # 改4: 低置信让位
         _p_pick = fused_probs[had_min_idx]
         _p_cal = _p_pick * (0.66 if _p_pick >= 0.60 else 1.00 if _p_pick >= 0.50
                             else 1.15 if _p_pick >= 0.40 else 1.30)
         if _p_cal < 0.28 and had_min_idx != _fav_i:
+            if state is not None:
+                state.record_rule('had_lowconf_fallback', had_min_idx, _fav_i,
+                                  f"低置信{_p_cal:.0%}→跟热门")
             had_min_idx = _fav_i
             _market_first['policies'].append(f"低置信{_p_cal:.0%}→跟热门")
             flags['lowconf_fallback'] = True
@@ -243,6 +282,14 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             had_min_idx = _alt_i
             _market_first['policies'].append(f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
             flags['draw_demoted'] = True
+            if state is not None:
+                state.record_rule('had_draw_demoted_no_anchor', 1, _alt_i,
+                                  f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
+
+    # P1: 纯写入 — HAD 最终概率态与主推方向快照 (规则只改方向, 不改概率)
+    if state is not None:
+        state.set_had_probs('final', fused_probs)
+        state.set_had_decided(had_min_idx, had_dirs)
 
     # Ultra 6.0: λ-赔率方向冲突校准
     lam_dir_home_strong = lam_h > lam_a

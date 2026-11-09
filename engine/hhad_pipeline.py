@@ -22,7 +22,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                       is_cup_league_fn=None, drift_mult_fn=None,
                       query_draw_bias_fn=None,
                       calibration=None, hhad_calib=None,
-                      odds_change_calib=None):
+                      odds_change_calib=None, state=None):
     """HAD方向确定 + HHAD让球融合 + 校准编排。
 
     ctx 必须包含:
@@ -62,6 +62,10 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     hhad_probs_poisson = [hhad_w, hhad_d, hhad_l]
     hhad_poisson_idx = hhad_probs_poisson.index(max(hhad_probs_poisson))
 
+    # P1: 纯写入 — 让球矩阵原始概率快照 (不参与任何计算)
+    if state is not None:
+        state.set_hhad_matrix(hhad_probs_poisson)
+
     hhad_odds_list = None
     if hhad and 'h' in hhad:
         hhad_odds_list = [hhad['h'], hhad['d'], hhad['a']]
@@ -76,7 +80,8 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
             dq['score'], market_probs=hhad_shin, power_probs=hhad_power,
             hist_elo=(_hist_elo_h is not None and _hist_elo_a is not None),
             xg_proxy=_xg_is_proxy, ppda_stab=_ppda_stab_factor,
-            drift_mult=drift_mult_fn() if drift_mult_fn else None)
+            drift_mult=drift_mult_fn() if drift_mult_fn else None,
+            xg_missing=ctx.get('_xg_missing', False))
         hhad_final_probs, _hhad_agreement = ensemble_fn(
             [hhad_shin, hhad_power, hhad_poisson_cal], weights=_hhad_weights[:3])
         hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
@@ -93,6 +98,9 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     hhad_final_probs = post_hhad_draw_fn(
         hhad_final_probs, had, hhad, handicap, _league_for_cal,
         calibration=calibration, hhad_calib=hhad_calib)
+    # P1: 纯写入 — 融合后让球平局校准态快照
+    if state is not None:
+        state.set_hhad_post_draw_calib(hhad_final_probs)
 
     # Ultra 10.6 → 11.0: HAD/HHAD矛盾信号 → HHAD可靠性调整
     _oca_hhad_notes = []
@@ -117,6 +125,12 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                 _s = sum(hhad_final_probs)
                 if _s > 0:
                     hhad_final_probs = [p / _s for p in hhad_final_probs]
+                if state is not None:
+                    state.record_rule(
+                        'hhad_reliability_pull', _max_i,
+                        hhad_final_probs.index(max(hhad_final_probs)),
+                        f"HHAD可靠性{_hhad_rel:.2f}<0.5→削弱主项", stage='hhad',
+                        dirs=['让胜', '让平', '让负'])
             if _oca_hhad_notes:
                 print(f'  {" ".join(_oca_hhad_notes)}')
         except Exception:
@@ -130,6 +144,10 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_dir = hhad_dirs[hhad_final_idx]
         # 记录层: 未开盘/赔率缺失保持 None (不写 0)
         hhad_odds_val = None
+
+    # P1: 纯写入 — HHAD 最终概率与主推方向快照
+    if state is not None:
+        state.set_hhad_final(hhad_final_probs, hhad_final_idx)
 
     # Ultra 11.10 铁律: 让/受让标注
     hhad_dir = hhad_display_fn(hhad_dir, handicap)

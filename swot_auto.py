@@ -238,6 +238,8 @@ def build_stats_swot(match_data):
         'home_strengths': hs, 'home_weaknesses': hw,
         'away_strengths': as_, 'away_weaknesses': aw,
         'trend': shuju.get('trend') or {},
+        # 语义正名: trend 实际是历史交锋(H2H), 新字段 h2h 为准, trend 保留兼容
+        'h2h': shuju.get('trend') or {},
         'swot_url': '',
         'source': 'stats',
     }

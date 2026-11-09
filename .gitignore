@@ -96,3 +96,9 @@ deep-factor-analysis/
 predictions/backups/
 review-260814/
 match-009-swot-analysis/
+
+# --- 缓存与重建产物 (2026-11-09): API 缓存 / 历史赔率重建中间产物 / 一致性报告不入库 ---
+predictions/.api_cache/
+predictions/build_report.json
+predictions/derived_report.json
+predictions/consistency_*.html

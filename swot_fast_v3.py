@@ -223,6 +223,8 @@ def parse_swot_from_html(html, url):
             'draw_pct': f"{draws*100//total}%" if total > 0 else "0%",
             'away_win_pct': f"{away_wins*100//total}%" if total > 0 else "0%",
         }
+        # 语义正名: trend 实际是历史交锋(H2H), 新字段 h2h 为准, trend 保留兼容
+        swot['h2h'] = swot['trend']
 
     # 存储队伍名
     if home_name:

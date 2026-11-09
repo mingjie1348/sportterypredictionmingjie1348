@@ -9,7 +9,7 @@ import math
 
 def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
                          hist_elo=False, xg_proxy=False, ppda_stab=0.0,
-                         drift_mult=None):
+                         drift_mult=None, xg_missing=False):
     """根据数据质量/方向一致性/数据精度计算四源融合权重
 
     参数:
@@ -18,6 +18,7 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
       power_probs:   Power方法概率
       hist_elo:      是否有历史Elo (完整时间序列, 高精度)
       xg_proxy:      xG是否为占位符proxy (非五大联赛真实Understat数据)
+      xg_missing:    xG是否完全缺失 (既无real也无proxy, 真实性最低)
       ppda_stab:     PPDA稳定性因子 0-1
       drift_mult:    CUSUM漂移乘数 dict {'market','power','poisson','elo'} 或 None
     返回:
@@ -31,8 +32,11 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
     poisson_w = 0.3 + f * 0.9         # 0.3~1.2 (渐变, 消除0.3↔1.2悬崖)
     elo_w     = 0.2 + f * 0.8         # 0.2~1.0
 
-    # P12: proxy xG → Poisson可信度降权 (占位符无法反映真实攻防)
-    if xg_proxy:
+    # P12+P2: xG真实性维度 — Poisson可信度按 缺失<代理<真实 分级
+    # (proxy=实际进球占位, 无法反映真实攻防; missing=连占位都没有, 权重应更低)
+    if xg_missing:
+        poisson_w = min(poisson_w, 0.45)
+    elif xg_proxy:
         poisson_w = min(poisson_w, 0.6)
     elif ppda_stab > 0.7:
         # 报告建议4: PPDA稳定时Poisson小幅加权 (仅在真实xG前提下)

@@ -22,6 +22,7 @@ from engine.score_predictions import build_score_predictions
 from engine.hhad_pipeline import run_hhad_pipeline
 from engine.confidence_calc import run_confidence_calc
 from presentation.result_builder import build_match_result
+from engine.prob_state import ProbState
 
 
 def predict_match(match_num, data, *, runtime):
@@ -39,6 +40,8 @@ def predict_match(match_num, data, *, runtime):
                  _LEAGUE_PATTERNS_CALIB, _HHAD_CALIB, RECOMMEND_MODE
     """
     sp = data
+    # P1: 统一概率状态对象 — 全流程只写不读, 不参与任何数值计算
+    state = ProbState(match_num)
     # 盘口数据提取 + 市场盘口推断 (engine.data_extract)
     _md = extract_market_data(sp, get_adv_db_fn=runtime['_get_adv_db'])
     had = _md['had']; hhad = _md['hhad']; ouzhi = _md['ouzhi']; shuju = _md['shuju']
@@ -120,7 +123,8 @@ def predict_match(match_num, data, *, runtime):
         calibration=runtime['_CALIBRATION'], model_calib=runtime['_MODEL_CALIB'],
         get_adv_db_fn=runtime['_get_adv_db'], get_cup_leg_fn=runtime['get_cup_leg_penalty'],
         get_league_param_fn=runtime['get_league_param'], is_cup_league_fn=runtime['_is_cup_league'],
-        drift_mult_fn=runtime['_get_drift_multipliers'], query_draw_bias_fn=runtime['query_draw_bias'])
+        drift_mult_fn=runtime['_get_drift_multipliers'], query_draw_bias_fn=runtime['query_draw_bias'],
+        state=state)
     p1_w = _fp['p1_w']; p1_d = _fp['p1_d']; p1_l = _fp['p1_l']
     fused_probs = _fp['fused_probs']; had_dirs = _fp['had_dirs']; had_min_idx = _fp['had_min_idx']
     market_probs = _fp['market_probs']; poisson_calibrated = _fp['poisson_calibrated']
@@ -145,7 +149,7 @@ def predict_match(match_num, data, *, runtime):
          'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line},
         mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
         pools_calib=runtime['_POOLS_CALIB'], over_under_calib=runtime['_OVER_UNDER_CALIB'],
-        league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'])
+        league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'], state=state)
     half_full = _sp['half_full']; total_goals_pred = _sp['total_goals_pred']; goals = _sp['goals']
 
     # ===== 三条预测: HAD方向 + HHAD让球融合 (engine.hhad_pipeline) =====
@@ -157,6 +161,7 @@ def predict_match(match_num, data, *, runtime):
         '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,
         'dq': dq, '_hist_elo_h': _hist_elo_h, '_hist_elo_a': _hist_elo_a,
         '_xg_is_proxy': _xg_is_proxy, '_ppda_stab_factor': _ppda_stab_factor,
+        '_xg_missing': not _xg_home or not _xg_away,  # P2: xG完全缺失真实性降权
         'sp': sp,
     }
     _hhad = run_hhad_pipeline(
@@ -171,7 +176,7 @@ def predict_match(match_num, data, *, runtime):
         is_cup_league_fn=runtime['_is_cup_league'], drift_mult_fn=runtime['_get_drift_multipliers'],
         query_draw_bias_fn=runtime['query_draw_bias'],
         calibration=runtime['_CALIBRATION'], hhad_calib=runtime['_HHAD_CALIB'],
-        odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'])
+        odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'], state=state)
     had_open = _hhad['had_open']; had_probs = _hhad['had_probs']
     had_dir = _hhad['had_dir']; odds = _hhad['odds']
     hhad_dirs = _hhad['hhad_dirs']; hhad_final_probs = _hhad['hhad_final_probs']
@@ -225,6 +230,7 @@ def predict_match(match_num, data, *, runtime):
         '_draw_override': _draw_override, '_market_first': _market_first,
         'bookmaker_intent': bookmaker_intent, 'cup_leg_penalty_info': cup_leg_penalty_info,
         'historical_feedback': historical_feedback,
+        'prob_state': state,
     }
     return build_match_result(
         _rb_ctx,

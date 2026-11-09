@@ -52,7 +52,8 @@ def determine_swot_lean_v3(swot_data):
     home_w = swot_data.get('home_weaknesses', [])
     away_s = swot_data.get('away_strengths', [])
     away_w = swot_data.get('away_weaknesses', [])
-    trend = swot_data.get('trend', {})
+    # 历史交锋 (原字段名 trend, 向后兼容: 优先读新字段 h2h, 再回退旧字段)
+    trend = swot_data.get('h2h') or swot_data.get('trend') or {}
     
     home_pct = _parse_pct(trend.get('home_win_pct', '0%')) if trend else 0
     away_pct = _parse_pct(trend.get('away_win_pct', '0%')) if trend else 0
@@ -320,6 +321,9 @@ def fuse_swot_into_predictions(pred_file):
                 'fusion_advice': '⏸ 无SWOT数据, 置信度不调整',
                 'source_url': '',
                 'fused_at': now_str,
+                'h2h': {},
+                'h2h_label': '历史交锋',
+                'trend': {},  # 兼容旧读取方(legacy alias)
             }
             no_swot_count += 1
             continue
@@ -446,10 +450,11 @@ def fuse_swot_into_predictions(pred_file):
                 fusion_advice += f' [杯赛惩罚封顶★★★★]'
         
         # 生成关键因素
-        trend = swot_data.get('trend', {})
+        # 历史交锋 (原字段名 trend, 向后兼容: 优先读新字段 h2h, 再回退旧字段)
+        trend = swot_data.get('h2h') or swot_data.get('trend') or {}
         trend_str = ''
         if trend:
-            trend_str = f"走势{trend.get('total',0)}次主胜{trend.get('home_win_pct','0%')}/客胜{trend.get('away_win_pct','0%')}"
+            trend_str = f"历史交锋{trend.get('total',0)}次主胜{trend.get('home_win_pct','0%')}/客胜{trend.get('away_win_pct','0%')}"
         
         home_key = _shorten(swot_data.get('home_weaknesses', [''])[0]) if swot_data.get('home_weaknesses') else ''
         away_key = _shorten(swot_data.get('away_weaknesses', [''])[0]) if swot_data.get('away_weaknesses') else ''
@@ -519,7 +524,9 @@ def fuse_swot_into_predictions(pred_file):
             'fusion_advice': fusion_advice,
             'source_url': swot_data.get('swot_url', ''),
             'fused_at': now_str,
-            'trend': trend,
+            'h2h': trend,
+            'h2h_label': '历史交锋',
+            'trend': trend,  # 兼容旧读取方(legacy alias)
             'sample_warning': sample_warning,  # 优化②: 小样本警示(None=样本充足)
         }
         fused_count += 1

@@ -11,7 +11,7 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
                             total_goals_fn=compute_total_goals,
                             mu=None, upgrades=None,
                             pools_calib=None, over_under_calib=None,
-                            league_patterns_calib=None):
+                            league_patterns_calib=None, state=None):
     """构建半全场、总进球、进球预期分析。
 
     ctx 必须包含:
@@ -67,6 +67,14 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     else:
         key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}){_ou_note}"
+    # xG 来源如实标注: 真实 xG 才允许 using_xg=True; proxy/缺失一律 False
+    # proxy 判定优先取 ctx 标志, 缺失时回退到 xG 数据自身的 is_proxy (本函数调用方未传该标志)
+    _xg_has_data = bool(_xg_home or _xg_away)
+    _xg_is_proxy = bool(ctx.get('_xg_is_proxy')) or bool(
+        (_xg_home and _xg_home.get('is_proxy')) or (_xg_away and _xg_away.get('is_proxy')))
+    _xg_source = (('proxy' if _xg_is_proxy else 'real') if _xg_has_data else None)
+    _using_xg = bool(_xg_home and _xg_away and _xg_source == 'real')
+
     goals = {
         'home_expected': round(lam_h, 1),
         'away_expected': round(lam_a, 1),
@@ -74,12 +82,23 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         'away_recent': f"{away_stats.get('avg_gf',0):.1f}/{away_stats.get('avg_ga',0):.1f}" if away_stats else "N/A",
         'total_expected': total_expected,
         'over_under': over_under,
+        # 口径显式化: 总进球方向 = 期望口径(λ合计 vs 盘口线), 与比分的概率口径不同
+        'over_under_basis': 'expected_vs_line',
+        'over_under_line': market_goal_line,
+        'over_under_expected': total_expected,
         'key_insight': key_insight,
         'home_xg': f"{_xg_home['avg_xg_for']:.1f}/{_xg_home['avg_xg_against']:.1f}" if _xg_home else None,
         'away_xg': f"{_xg_away['avg_xg_for']:.1f}/{_xg_away['avg_xg_against']:.1f}" if _xg_away else None,
         'xg_overperformance': f"主{_xg_home['overperformance']:+.2f}/客{_xg_away['overperformance']:+.2f}" if _xg_home and _xg_away else None,
         'xg_cv_quality': _xg_data['cv_quality_avg'] if _xg_data else None,
-        'using_xg': bool(_xg_home and _xg_away),
+        'xg_source': _xg_source,
+        'using_xg': _using_xg,
     }
+
+    # P1: 纯写入 — 总进球/半全场/进球预期三种玩法状态快照 (不参与任何计算)
+    if state is not None:
+        state.set_total_goals(total_goals_pred)
+        state.set_half_full(half_full)
+        state.set_goals(goals)
 
     return {'half_full': half_full, 'total_goals_pred': total_goals_pred, 'goals': goals}

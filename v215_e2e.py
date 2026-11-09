@@ -3096,6 +3096,12 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         if small_sample:
             cv_quality = cv_quality * (n / XG_MIN_SAMPLE_N)
 
+        # P2: 代理xG(实际进球占位)的cv_quality虚高 — 占位xG=实际进球 → MAE≈0 → 恒≈1.0,
+        # 比真实xG(典型0.4~0.7)还高, 会误导置信度加星(门槛0.45)与总进球boost。
+        # 真实性打折: proxy上限0.30 (低于0.45门槛, 与"中等"定位一致), 虚高值保留在cv_quality_raw
+        if is_proxy:
+            cv_quality = min(cv_quality, 0.30)
+
         if avg_ppda is not None:
             pressure_index = 1.0 / (1.0 + pow(2.71828, (avg_ppda - 11.0) / 3.0))
             pressure_index = round(pressure_index, 3)
