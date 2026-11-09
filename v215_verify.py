@@ -534,6 +534,45 @@ def load_predictions(match_keys, results_data):
     return predictions
 
 
+# ============================================================
+# 方向标签归一化 (模块级, 供命中判定统一使用)
+# ============================================================
+# 只做方向末字对齐: 受让胜/让胜→胜, 受让平/让平→平, 受让负/让负→负。
+# 仅接受白名单标签; None / 空串 / 非标准标签一律返回 None(不可判定),
+# 不做前缀推断、不做模糊匹配, 避免把未知标签猜成某个方向。
+_DIR_ALIASES = {
+    '胜': '胜', '平': '平', '负': '负',
+    '让胜': '胜', '让平': '平', '让负': '负',
+    '受让胜': '胜', '受让平': '平', '受让负': '负',
+}
+
+
+def _norm_dir(label):
+    """方向标签 → 胜/平/负; 无法归一返回 None(不可判定)。"""
+    if not isinstance(label, str):
+        return None
+    return _DIR_ALIASES.get(label.strip().replace(' ', ''))
+
+
+def _cmp_dir(pred_label, actual_label):
+    """方向命中判定(三态): True 命中 / False 未命中 / None 不可判定。"""
+    p = _norm_dir(pred_label)
+    a = _norm_dir(actual_label)
+    if p is None or a is None:
+        return None
+    return p == a
+
+
+def _pred_degraded_from_meta(meta):
+    """从预测 meta 提取降级来源标记; 无降级证据时返回 None(不猜测、不填默认值)。"""
+    if not isinstance(meta, dict):
+        return None
+    if meta.get('primary_source_available') is False:
+        ps = (meta.get('primary_source') or '').strip()
+        return f'primary_source_unavailable:{ps}' if ps else 'primary_source_unavailable'
+    return None
+
+
 def verify_prediction(pred_data, result_data):
     """验证单场预测
     返回验证结果字典
@@ -563,13 +602,13 @@ def verify_prediction(pred_data, result_data):
         had_hit = pred_had_dir == actual_had
     # Ultra 13.5: HHAD方向归一化 — 受让胜/让胜→胜, 受让平/让平→平, 受让负/让负→负
     # (受让盘(+1)与让盘(-1)的末字才是方向, 直接字符串比较会误判 007 受让胜=让胜)
-    _norm_hhad = lambda s: (s or '')[-1] if s else ''
-    _hhad_valid = _norm_hhad(pred_hhad_dir) in ('胜', '平', '负')
+    # 归一化统一走模块级 _norm_dir; 无法归一的标签返回 None → 判为不可判定(不写成未中)
+    _hhad_valid = _norm_dir(pred_hhad_dir) in ('胜', '平', '负')
     if not _hhad_valid or not actual_hhad:
         # 无有效让球方向, 或让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
         hhad_hit = None
     else:
-        hhad_hit = _norm_hhad(pred_hhad_dir) == _norm_hhad(actual_hhad)
+        hhad_hit = _cmp_dir(pred_hhad_dir, actual_hhad)
 
     # 比分预测验证 (top3)
     score_pred = pred.get('score', {})
@@ -759,7 +798,8 @@ def verify_bet_guide(pred_data, result_data):
         if hh_dir:
             level, bet = 'single', hh_dir
             # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
-            hit = (hh_dir == actual_hhad) if actual_hhad else None
+            # 方向归一化: 受让胜/让胜→胜 (裸字符串比较会把 受让胜 误判为未中)
+            hit = _cmp_dir(hh_dir, actual_hhad)
         else:
             level, bet, hit = 'avoid', '', None
     else:
@@ -768,10 +808,10 @@ def verify_bet_guide(pred_data, result_data):
         level, _reason, _ds, _dsr, _dv, _dvr = classify(dr, argmax_p, w, l, league)
         if level == 'draw':
             bet = '平'
-            hit = (actual_had == '平') if actual_had else None
+            hit = _cmp_dir('平', actual_had)
         elif level == 'single':
             bet = had.get('dir', '')
-            hit = (bet == actual_had) if bet and actual_had else None
+            hit = _cmp_dir(bet, actual_had) if bet else None
         elif level == 'cover':
             if handicap is not None:
                 try:
@@ -781,7 +821,8 @@ def verify_bet_guide(pred_data, result_data):
             else:
                 bet = hh.get('dir', '')
             # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
-            hit = (bet == actual_hhad) if bet and actual_hhad else None
+            # 方向归一化: 受让胜/让胜→胜 (裸字符串比较会把 受让胜 误判为未中)
+            hit = _cmp_dir(bet, actual_hhad) if bet else None
         else:  # avoid
             bet = ''
             hit = None
@@ -793,11 +834,12 @@ def verify_bet_guide(pred_data, result_data):
     primary_opt = pb.get('option', '')
     if primary_market == 'HAD':
         primary_bet = primary_opt.replace('HAD', '')
-        primary_hit = (primary_bet == actual_had) if actual_had else None
+        primary_hit = _cmp_dir(primary_bet, actual_had) if primary_bet else None
     elif primary_market == 'HHAD':
         primary_bet = primary_opt.replace('HHAD', '')
         # 让球盘/让球赛果缺失 → 不判定 (None), 不写成未命中
-        primary_hit = (primary_bet == actual_hhad) if actual_hhad else None
+        # 方向归一化: 受让胜/让胜→胜 (裸字符串比较会把 受让胜 误判为未中)
+        primary_hit = _cmp_dir(primary_bet, actual_hhad) if primary_bet else None
     else:
         primary_bet, primary_hit = '', None
 
@@ -2503,11 +2545,19 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'run_id', 'TEXT')
     safe_alter(conn, 'verify_stats', 'engine_version', 'TEXT')
     safe_alter(conn, 'verify_stats', 'verified_at', 'TEXT')
+    # ===== 归因字段拆分 (方案B) =====
+    # data_origin  = 赛果来源 (承接原 data_source 的内容, 原列保留以向后兼容)
+    # pred_degraded= 预测降级来源 (真正对应 degraded 语义; 旧行留 NULL, 不填默认值)
+    safe_alter(conn, 'verify_history', 'data_origin', 'TEXT')
+    safe_alter(conn, 'verify_history', 'pred_degraded', 'TEXT')
     # 归档表: 结构与主表完全一致(含上面新增列), 仅 INSERT
     conn.execute('''CREATE TABLE IF NOT EXISTS verify_history_archive AS
                     SELECT * FROM verify_history WHERE 0''')
     conn.execute('''CREATE TABLE IF NOT EXISTS verify_stats_archive AS
                     SELECT * FROM verify_stats WHERE 0''')
+    # 已存在的归档表需同步补列, 否则 INSERT ... SELECT * 会因列数不一致而失败
+    safe_alter(conn, 'verify_history_archive', 'data_origin', 'TEXT')
+    safe_alter(conn, 'verify_history_archive', 'pred_degraded', 'TEXT')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_run '
                  'ON verify_history_archive(run_id)')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_date '
@@ -2597,8 +2647,8 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
              pred_top3, pred_score_main,
              had_hit, hhad_hit, score_hit,
              pred_file, data_source, created_at, roi_return,
-             run_id, engine_version, verified_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+             run_id, engine_version, verified_at, data_origin, pred_degraded)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (date_str, v['key'], date_str,
              v.get('home', ''), v.get('away', ''), v.get('league', ''),
              _int_or_none(score_parts[0] if len(score_parts) > 0 else None),
@@ -2617,7 +2667,8 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
              None if v.get('hhad_hit') is None else (1 if v.get('hhad_hit') else 0),
              None if v.get('score_hit') is None else (1 if v.get('score_hit') else 0),
              v.get('pred_file', ''), v.get('source', '500.com'), now, roi_return,
-             run_id, engine_version, now))
+             run_id, engine_version, now,
+             v.get('source'), v.get('pred_degraded')))
         # Ultra 6.0: 扩展数据 (概率向量/难度/一致性/RPS/主推)
         pred = v.get('prediction', {})
         had_p = v.get('pred_had_p', '')
@@ -3184,6 +3235,8 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
             'pred_hf_combo': '', 'actual_hf': '', 'pred_tg_main': '',
             'source': result.get('source', 'sporttery'),
             'data_available': False,
+            # 预测降级归因: 无预测数据时无从判断 → None (旧行/无证据一律 NULL)
+            'pred_degraded': _pred_degraded_from_meta((predictions.get(key) or {}).get('meta') or {}),
         })
         return
 
@@ -3191,6 +3244,9 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
         v = verify_prediction(predictions[key], result)
         v['key'] = key
         v['source'] = result.get('source', 'sporttery')
+        # 预测降级归因 (degraded 语义): 仅在有明确降级证据时写入, 否则 NULL
+        v['pred_degraded'] = _pred_degraded_from_meta(
+            (predictions.get(key) or {}).get('meta') or {})
         # ★ 投注指南验证: 四档(主推) + 首推(补充=PDF主推)
         g = verify_bet_guide(predictions[key], result)
         v['guide_level'] = g['level']            # 四档
@@ -3696,7 +3752,12 @@ def settle_sim_bets(verified_matches):
             else:
                 actual = v.get('actual_had', '')
 
-            hits.append(bet_dir == actual)
+            _cmp = _cmp_dir(bet_dir, actual)
+            if _cmp is None:
+                # 方向标签无法归一 → 不可判定, 保持待结算 (不写成未中, 也不猜)
+                all_resolved = False
+                break
+            hits.append(_cmp)
 
         if not all_resolved:
             still_pending += 1

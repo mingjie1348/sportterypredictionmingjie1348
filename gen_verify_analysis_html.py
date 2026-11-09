@@ -45,9 +45,6 @@ PLAY_SHORT = {'had': '胜平负', 'hhad': '让球', 'score': '比分',
 HIT_COLS = {'had': 'had_hit', 'hhad': 'hhad_hit', 'score': 'score_hit',
             'ttg': 'tg_hit', 'hf': 'hf_hit'}
 
-# 数据源标记中出现这些词时, 判定为「数据降级」(仅用于展示分类)
-_BAD_SOURCE_MARKS = ('fallback', 'degrad', 'unknown', 'none', 'mock', '估算', '降级')
-
 
 def _e(v):
     """HTML 转义, 防止队名/方向中的特殊字符破坏结构。"""
@@ -100,7 +97,10 @@ def _odds_txt(o):
 def _row_state(r):
     """返回该场的展示状态: normal / unopened / no_odds / degraded。"""
     d = (r['pred_had_dir'] or '').strip()
-    src = (r['data_source'] or '').strip().lower()
+    # 降级归因读 pred_degraded (预测侧降级来源), 不再误用 data_source (赛果来源)。
+    # 旧行该列为 NULL → 视为"无降级证据", 判 normal (不反推、不填默认值)。
+    keys = r.keys()
+    deg = (r['pred_degraded'] or '').strip() if 'pred_degraded' in keys else ''
     try:
         odds = float(r['pred_had_odds'] or 0)
     except (TypeError, ValueError):
@@ -109,7 +109,7 @@ def _row_state(r):
         return 'unopened'
     if odds <= 0:
         return 'no_odds'
-    if not src or any(k in src for k in _BAD_SOURCE_MARKS):
+    if deg:
         return 'degraded'
     return 'normal'
 

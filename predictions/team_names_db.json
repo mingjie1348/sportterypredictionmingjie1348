@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-08 17:08:06"
+  "updated": "2026-11-09 19:00:52"
  },
  "teams": {
   "金泉尚武": {
@@ -4163,6 +4163,16 @@
    "sources": {
     "leisu": [
      "洛杉矶银河"
+    ]
+   }
+  },
+  "米尔顿": {
+   "aliases": [
+    "米尔顿凯恩斯"
+   ],
+   "sources": {
+    "leisu": [
+     "米尔顿凯恩斯"
     ]
    }
   }
