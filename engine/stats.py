@@ -123,6 +123,45 @@ def _poisson_had(lam_h, lam_a, max_goals=9):
     return [p_home / total, p_draw / total, p_away / total]
 
 
+def poisson_hhad(lam_h, lam_a, goal_line, max_goals=9):
+    """双 Poisson 比分分布 → 让球盘 [让胜, 让平, 让负] (P2: HHAD 第4源)
+
+    goal_line 口径与 engine.markets 一致: 净胜球 + goal_line > 0 为让胜。
+    """
+    if goal_line is None:
+        return None
+    p_w = p_d = p_l = 0.0
+    for i in range(max_goals):
+        pi = poisson(i, lam_h)
+        for j in range(max_goals):
+            p = pi * poisson(j, lam_a)
+            m = (i - j) + goal_line
+            if m > 0:
+                p_w += p
+            elif m == 0:
+                p_d += p
+            else:
+                p_l += p
+    total = p_w + p_d + p_l
+    if total <= 0:
+        return None
+    return [p_w / total, p_d / total, p_l / total]
+
+
+def elo_lambdas(hist_elo_h, hist_elo_a, league_avg_goals):
+    """Elo 差 → (λ_h, λ_a) 强度系数 (P-E2 口径, k=ELO_LAMBDA_K)
+
+    前提不足 (无 hist_elo / 无联赛场均主客进球) 时返回 None。
+    """
+    if (hist_elo_h is None or hist_elo_a is None
+            or not league_avg_goals or len(league_avg_goals) != 2
+            or league_avg_goals[0] <= 0.3 or league_avg_goals[1] <= 0.3):
+        return None
+    d = (hist_elo_h - hist_elo_a) / 400.0
+    return (league_avg_goals[0] * math.exp(ELO_LAMBDA_K * d),
+            league_avg_goals[1] * math.exp(-ELO_LAMBDA_K * d))
+
+
 def elo_probabilities(home_stats, away_stats, home_form_wr, away_form_wr, league_home_adv=65,
                       hist_elo_h=None, hist_elo_a=None, league_avg_goals=None):
     """Elo 评级概率 (Ultra 5.0 — 第4个概率源)
@@ -136,13 +175,9 @@ def elo_probabilities(home_stats, away_stats, home_form_wr, away_form_wr, league
     再由 Poisson 得分分布得出 HAD (平局概率由分布自然产生, 取代原启发式)。
     任一前提缺失时走原公式, 零变化。
     """
-    if (hist_elo_h is not None and hist_elo_a is not None
-            and league_avg_goals and len(league_avg_goals) == 2
-            and league_avg_goals[0] > 0.3 and league_avg_goals[1] > 0.3):
-        _d = (hist_elo_h - hist_elo_a) / 400.0
-        _lam_h = league_avg_goals[0] * math.exp(ELO_LAMBDA_K * _d)
-        _lam_a = league_avg_goals[1] * math.exp(-ELO_LAMBDA_K * _d)
-        _p = _poisson_had(_lam_h, _lam_a)
+    _lams = elo_lambdas(hist_elo_h, hist_elo_a, league_avg_goals)
+    if _lams:
+        _p = _poisson_had(_lams[0], _lams[1])
         if _p:
             return _p
 

@@ -5,7 +5,7 @@
 HAD/HHAD矛盾信号校准、让/受让标注。
 """
 from engine.math import shin_method, power_method
-from engine.stats import ensemble_fuse
+from engine.stats import ensemble_fuse, poisson_hhad
 from engine.calibration import calibrate_probabilities, post_fusion_hhad_draw_calibration
 from engine.fusion import compute_fuse_weights
 from engine.odds_change import apply_odds_change_analysis_calibration
@@ -82,19 +82,31 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
             xg_proxy=_xg_is_proxy, ppda_stab=_ppda_stab_factor,
             drift_mult=drift_mult_fn() if drift_mult_fn else None,
             xg_missing=ctx.get('_xg_missing', False))
-        hhad_final_probs, _hhad_agreement = ensemble_fn(
-            [hhad_shin, hhad_power, hhad_poisson_cal], weights=_hhad_weights[:3])
+        # P2: Elo 第4源 — 由 Elo λ 构建比分分布并按让球平移
+        # (与 HAD 四源对齐; Elo λ 缺失时保持原三源, 零变化)
+        _elo_lam_h = ctx.get('_elo_lam_h'); _elo_lam_a = ctx.get('_elo_lam_a')
+        hhad_elo = None
+        if _elo_lam_h and _elo_lam_a:
+            hhad_elo = poisson_hhad(_elo_lam_h, _elo_lam_a, handicap)
+        if hhad_elo:
+            _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, hhad_elo]
+            _wts = _hhad_weights[:4]
+        else:
+            _srcs = [hhad_shin, hhad_power, hhad_poisson_cal]
+            _wts = _hhad_weights[:3]
+        hhad_final_probs, _hhad_agreement = ensemble_fn(_srcs, weights=_wts)
         hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
         hhad_dir = hhad_dirs[hhad_final_idx]
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
 
-        # E 方案 (b): HHAD 三源快照 (纯写入, 零行为变化)
+        # E 方案 (b): HHAD 源快照 (纯写入)
         if state is not None:
             try:
-                state.set_hhad_matrix_sources({
-                    'shin': hhad_shin, 'power': hhad_power,
-                    'poisson': hhad_poisson_cal,
-                })
+                _snap = {'shin': hhad_shin, 'power': hhad_power,
+                         'poisson': hhad_poisson_cal}
+                if hhad_elo:
+                    _snap['elo'] = hhad_elo
+                state.set_hhad_matrix_sources(_snap)
             except Exception:
                 pass
     else:

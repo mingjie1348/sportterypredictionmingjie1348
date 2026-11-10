@@ -131,6 +131,7 @@ def predict_match(match_num, data, *, runtime):
     fused_probs = _fp['fused_probs']; had_dirs = _fp['had_dirs']; had_min_idx = _fp['had_min_idx']
     market_probs = _fp['market_probs']; poisson_calibrated = _fp['poisson_calibrated']
     power_probs = _fp['power_probs']; elo_probs = _fp['elo_probs']
+    _elo_lam_h = _fp['_elo_lam_h']; _elo_lam_a = _fp['_elo_lam_a']
     fuse_weights = _fp['fuse_weights']; model_agreement = _fp['model_agreement']
     js_agreement = _fp['js_agreement']; dq = _fp['dq']; _xg_is_proxy = _fp['_xg_is_proxy']
     scores = _fp['scores']; lam_h = _fp['lam_h']; lam_a = _fp['lam_a']
@@ -162,6 +163,7 @@ def predict_match(match_num, data, *, runtime):
         'scores': scores, 'lam_h': lam_h, 'lam_a': lam_a, 'lam_total': lam_total,
         '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,
         'dq': dq, '_hist_elo_h': _hist_elo_h, '_hist_elo_a': _hist_elo_a,
+        '_elo_lam_h': _elo_lam_h, '_elo_lam_a': _elo_lam_a,   # P2: HHAD 第4源(Elo λ)
         '_xg_is_proxy': _xg_is_proxy, '_ppda_stab_factor': _ppda_stab_factor,
         '_xg_missing': not _xg_home or not _xg_away,  # P2: xG完全缺失真实性降权
         'sp': sp,

@@ -6,7 +6,8 @@
 from functools import partial
 
 from engine.math import power_method, shin_method
-from engine.stats import elo_probabilities, ensemble_fuse, compute_js_agreement
+from engine.stats import (elo_probabilities, elo_lambdas, ensemble_fuse,
+                          compute_js_agreement)
 from engine.quality import assess_data_quality
 from engine.fusion import compute_fuse_weights
 from engine.calibration import calibrate_probabilities, post_fusion_draw_calibration
@@ -100,6 +101,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                                   league_home_adv=elo_hfa,
                                   hist_elo_h=_hist_elo_h, hist_elo_a=_hist_elo_a,
                                   league_avg_goals=_elo_avg_goals)
+    # P2: 供 HHAD 让球盘构建第4源 (Elo λ → 比分分布 → 按让球平移)
+    _elo_lams = elo_lambdas(_hist_elo_h, _hist_elo_a, _elo_avg_goals)
 
     # 5. 集成融合
     dq = assess_data_quality(sp)
@@ -375,6 +378,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         'fused_probs': fused_probs, 'had_dirs': had_dirs, 'had_min_idx': had_min_idx,
         'market_probs': market_probs, 'poisson_calibrated': poisson_calibrated,
         'power_probs': power_probs, 'elo_probs': elo_probs, 'fuse_weights': fuse_weights,
+        '_elo_lam_h': _elo_lams[0] if _elo_lams else None,
+        '_elo_lam_a': _elo_lams[1] if _elo_lams else None,
         'model_agreement': model_agreement, 'js_agreement': js_agreement,
         'dq': dq, '_xg_is_proxy': _xg_is_proxy, 'scores': scores,
         'lam_h': lam_h, 'lam_a': lam_a,
