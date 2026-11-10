@@ -49,7 +49,7 @@ from engine.stats import (
 # 架构重构: 星级格式化迁入 engine.formatting
 from engine.formatting import format_stars, stars_to_score
 # 架构重构: 比分矩阵迁入 engine.matrix (BP_RHO/LEAGUE_R_PARAM 为单一真源)
-from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N, LEAGUE_RHO_PARAM
+from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N, LEAGUE_RHO_PARAM, LEAGUE_BP_WEIGHT
 # 架构重构: 概率校准迁入 engine.calibration (LEAGUE_DRAW_RATE/CUP_DRAW_BASE 为单一真源)
 from engine.calibration import LEAGUE_DRAW_RATE, CUP_DRAW_BASE
 # 架构重构: 市场计算迁入 engine.markets (比分/半全场/总进球)
@@ -2643,6 +2643,100 @@ if os.path.exists(_DB_RHO):
         if _conn_rho is not None:
             try:
                 _conn_rho.close()
+            except Exception:
+                pass
+
+
+# P-C: BP混合权重 w 联赛化 — 在联赛ρ(P-B)已固定的DC矩阵与BP矩阵之间,
+# 对每联赛完整比分分布做 w 网格 MLE 拟合, 贝叶斯收缩(C=150)到全局w。
+# 空 dict 时 matrix.py 保持 0.5 固定混合 (零变化); 只读 DB, 启动一次性计算。
+if os.path.exists(_DB_RHO):
+    _conn_bp = None
+    try:
+        from model_upgrades import bp_matrix as _bp_matrix_fn
+
+        _BPW_MG = 8  # 拟合矩阵 0~8 球 (尾部忽略, 各自归一化)
+
+        def _dc_mat_fit(lh, la, rho_l):
+            """纯Poisson + DC-ρ低比分修正 + 归一化 (与P-B拟合同精度的近似)"""
+            def _pois(k, l):
+                return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
+            m = {(i, j): _pois(i, lh) * _pois(j, la)
+                 for i in range(_BPW_MG + 1) for j in range(_BPW_MG + 1)}
+            m[(0, 0)] *= (1 - lh * la * rho_l)
+            m[(1, 0)] *= (1 + la * rho_l)
+            m[(0, 1)] *= (1 + lh * rho_l)
+            m[(1, 1)] *= (1 - rho_l)
+            s = sum(m.values())
+            return {k: v / s for k, v in m.items()} if s > 0 else m
+
+        def _bpw_grid_fit(lh, la, rho_l, dist):
+            """dist: {(h,a): 频次} → w 网格 MLE; DC用联赛ρ, BP用全局BP_RHO"""
+            dc = _dc_mat_fit(lh, la, rho_l)
+            bp = _bp_matrix_fn(lh, la, rho=BP_RHO, max_goals=_BPW_MG)
+            obs = {(h, a): c for (h, a), c in dist.items() if h <= _BPW_MG and a <= _BPW_MG}
+            if not obs:
+                return 0.5
+            best_w, best_ll = 0.5, -1e30
+            _w = 0.0
+            while _w <= 0.5001:
+                ll = sum(c * _math_rho.log(max((1 - _w) * dc.get((h, a), 0.0)
+                                               + _w * bp.get((h, a), 0.0), 1e-12))
+                         for (h, a), c in obs.items())
+                if ll > best_ll:
+                    best_ll, best_w = ll, _w
+                _w += 0.05
+            return best_w
+
+        def _league_dist(rows):
+            return {(r[0], r[1]): r[2] for r in rows}
+
+        _conn_bp = sqlite3.connect(_DB_RHO)
+        # 全局: 场均 λ + 完整比分分布
+        _g2 = _conn_bp.execute('''
+            SELECT AVG(1.0*home_score), AVG(1.0*away_score)
+            FROM historical_matches
+            WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
+        _rows_all = _conn_bp.execute('''
+            SELECT home_score, away_score, COUNT(*)
+            FROM historical_matches
+            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+            GROUP BY home_score, away_score''').fetchall()
+        _w_global = 0.5
+        if _g2 and _g2[0]:
+            _w_global = _bpw_grid_fit(_g2[0], _g2[1], -0.05, _league_dist(_rows_all))
+        # 联赛级 (样本>=60, 与P-B同门槛)
+        for _lg in _conn_bp.execute('''
+            SELECT league FROM historical_matches
+            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+              AND league IS NOT NULL AND league != ''
+            GROUP BY league HAVING COUNT(*) >= 60'''):
+            _name = _lg[0]
+            _gg = _conn_bp.execute('''
+                SELECT AVG(1.0*home_score), AVG(1.0*away_score), COUNT(*)
+                FROM historical_matches
+                WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL''',
+                                   (_name,)).fetchone()
+            _rows_lg = _conn_bp.execute('''
+                SELECT home_score, away_score, COUNT(*)
+                FROM historical_matches
+                WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL
+                GROUP BY home_score, away_score''', (_name,)).fetchall()
+            if not _gg or not _gg[0]:
+                continue
+            _rho_l = LEAGUE_RHO_PARAM.get(_name, -0.05)
+            _w_mle = _bpw_grid_fit(_gg[0], _gg[1], _rho_l, _league_dist(_rows_lg))
+            # 贝叶斯收缩 (C=150): 小样本联赛向全局 w 收缩
+            LEAGUE_BP_WEIGHT[_name] = round((_gg[2] * _w_mle + 150 * _w_global) / (_gg[2] + 150), 3)
+        if LEAGUE_BP_WEIGHT:
+            print(f"  [P-C] BP混合权重标定: {len(LEAGUE_BP_WEIGHT)}个联赛 "
+                  f"(全局w={_w_global:.2f}, 范围[{min(LEAGUE_BP_WEIGHT.values()):.2f},{max(LEAGUE_BP_WEIGHT.values()):.2f}])")
+    except Exception as _e_bp:
+        print(f"  [P-C] BP混合权重拟合失败, 保持0.5固定: {_e_bp}")
+    finally:
+        if _conn_bp is not None:
+            try:
+                _conn_bp.close()
             except Exception:
                 pass
 

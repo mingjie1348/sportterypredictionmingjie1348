@@ -25,6 +25,10 @@ LEAGUE_R_N = {}
 # 空 dict 时 dynamic_dc_rho 走原有启发式, 零变化)
 LEAGUE_RHO_PARAM = {}
 
+# P-C: BP混合权重 w (DC矩阵与二元泊松矩阵的混合比, 运行时联赛级 MLE 拟合加载,
+# 空 dict 时保持 0.5 固定混合, 零变化; 拟合在联赛ρ已固定的残差上进行)
+LEAGUE_BP_WEIGHT = {}
+
 
 def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
                       mu=None, upgrades=None):
@@ -74,12 +78,15 @@ def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
         try:
             _bp = mu.bp_matrix(lam_h, lam_a, rho=BP_RHO, max_goals=_MAX_GOALS - 1)
             if _bp:
+                # P-C: 混合权重联赛化 (MLE拟合; 空表保持0.5, 零变化)
+                _bw = LEAGUE_BP_WEIGHT.get(league, 0.5)
+                _bw = max(0.0, min(0.5, _bw))
                 for _bi in range(_MAX_GOALS):
                     for _bj in range(_MAX_GOALS):
                         _bk = f"{_bi}-{_bj}"
                         _bpv = _bp.get((_bi, _bj), 0.0)
                         if _bk in probs:
-                            probs[_bk] = 0.5 * probs[_bk] + 0.5 * _bpv
+                            probs[_bk] = (1.0 - _bw) * probs[_bk] + _bw * _bpv
                 _tp = sum(probs.values())
                 if _tp > 0:
                     for _bk in probs:
