@@ -26,12 +26,14 @@ import math
 import os
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 HISTORY_DB = os.path.join(_WORKSPACE, 'predictions', 'sporttery_history.db')
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
 PARAMS_PATH = os.path.join(_WORKSPACE, 'predictions', 'model_upgrades_params.json')
+# P-A: DC 强度拟合全量赛果库 (8347场/61联赛, 只读)
+HISTORICAL_ODDS_DB = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
 
 # 学习类升级的最小样本量 (不足则回退原逻辑)
 MIN_SAMPLES = {'odds_cal': 150, 'fusion_weights': 50, 'draw_window': 40, 'conf_ece': 40, 'dc_fit': 120}
@@ -289,9 +291,76 @@ def h2h_beta_shrink(wins, draws, losses, prior_wdl=(0.42, 0.27, 0.31), prior_n=6
 
 # ======================================================================
 # 升级5: Dixon-Coles 攻防强度 (比值法 IPF + 时间衰减)
+# P-A: IPF 核抽出共享; dc_ratio_fit=旧库回退路径, dc_mle_fit=全量库+ξ选优
 # ======================================================================
+def _dc_ipf_fit(games, iters=30):
+    """DC 攻防强度 IPF 迭代核心 (Dixon-Coles 1997: IPF 收敛到带衰减权重的 Poisson MLE 解)。
+
+    games: [(home, away, hs, as_, w)] — w 为时间衰减权重。
+    按队索引预分组, 每轮迭代只扫各队自身场次 (8k+ 场全量库也可秒级收敛)。
+    返回 {'teams','home_adv_ratio','avg_h','avg_a','n','fitted_at'} 或 None。
+    """
+    if not games:
+        return None
+    wsum = sum(g[4] for g in games)
+    avg_h = sum(g[2] * g[4] for g in games) / wsum
+    avg_a = sum(g[3] * g[4] for g in games) / wsum
+    home_adv = avg_h / max(1e-9, avg_a)  # 主场进球/客场进球 比值作为主场系数参考
+
+    teams = sorted({g[0] for g in games} | {g[1] for g in games})
+    # 按队预分组: team -> [(is_home, opponent, goals_for, goals_against, w)]
+    team_games = {t: [] for t in teams}
+    played = {t: 0.0 for t in teams}
+    for home, away, hs, as_, w in games:
+        team_games[home].append((1, away, hs, as_, w))
+        team_games[away].append((0, home, hs, as_, w))
+        played[home] += w
+        played[away] += w
+
+    att = {t: 1.0 for t in teams}
+    dfn = {t: 1.0 for t in teams}
+    # P-A: 双归一化 + 界内裁剪 — 全量库含61联赛/杯赛/国家队, 图仅靠杯赛桥弱连接,
+    # 不约束时 IPF 沿桥发散 (def 溢出 1e+163)。att/def 同归一 + 裁剪到 [0.2,3.0]
+    # (DC强度比超出3倍无实际意义), 保证大图数值稳定; 连通小库上不影响收敛值。
+    _CLIP_LO, _CLIP_HI = 0.2, 3.0
+    for _ in range(iters):
+        for t in teams:
+            scored = conceded = base_s = base_c = 0.0
+            for is_home, opp, gf, ga, w in team_games[t]:
+                if is_home:
+                    scored += w * gf
+                    base_s += w * avg_h * dfn[opp]
+                    conceded += w * ga
+                    base_c += w * avg_a * att[opp]
+                else:
+                    scored += w * gf
+                    base_s += w * avg_a * dfn[opp]
+                    conceded += w * ga
+                    base_c += w * avg_h * att[opp]
+            if base_s > 0:
+                att[t] = scored / base_s
+            if base_c > 0:
+                dfn[t] = conceded / base_c
+        m = sum(att.values()) / len(att)
+        att = {t: max(_CLIP_LO, min(_CLIP_HI, v / m)) for t, v in att.items()}
+        md = sum(dfn.values()) / len(dfn)
+        dfn = {t: max(_CLIP_LO, min(_CLIP_HI, v / md)) for t, v in dfn.items()}
+
+    # 小样本收缩: 出场权重不足的球队向 1.0 (联赛均值) 收缩, 避免极端比值
+    K_SHRINK = 3.0  # 约3场加权样本才达到半强度
+    for t in teams:
+        f = played[t] / (played[t] + K_SHRINK)
+        att[t] = 1.0 + (att[t] - 1.0) * f
+        dfn[t] = 1.0 + (dfn[t] - 1.0) * f
+
+    return {'teams': {t: {'att': round(att[t], 4), 'def': round(dfn[t], 4)} for t in teams},
+            'home_adv_ratio': round(home_adv, 4), 'avg_h': round(avg_h, 4),
+            'avg_a': round(avg_a, 4), 'n': len(games),
+            'fitted_at': datetime.now().strftime('%Y-%m-%d')}
+
+
 def dc_ratio_fit(db_path=HISTORY_DB, min_samples=None, decay_xi=0.0045, iters=30):
-    """在历史赛果库上拟合各队 attack/defence 强度 (比值迭代法, 无需scipy)。
+    """(回退路径) 从 sporttery_history 库拟合各队 attack/defence 强度 (比值迭代法, 无需scipy)。
 
     attack_i: 相对联赛均值的进攻倍率; defence_i: 失球倍率 (越小防守越好)
     时间衰减: w = exp(-xi * 距今天数); 主客场分开
@@ -324,51 +393,111 @@ def dc_ratio_fit(db_path=HISTORY_DB, min_samples=None, decay_xi=0.0045, iters=30
             continue
     if len(games) < min_samples:
         return None
+    return _dc_ipf_fit(games, iters=iters)
 
-    wsum = sum(g[4] for g in games)
-    avg_h = sum(g[2] * g[4] for g in games) / wsum
-    avg_a = sum(g[3] * g[4] for g in games) / wsum
-    home_adv = avg_h / max(1e-9, avg_a)  # 主场进球/客场进球 比值作为主场系数参考
 
-    teams = sorted({g[0] for g in games} | {g[1] for g in games})
-    att = {t: 1.0 for t in teams}
-    dfn = {t: 1.0 for t in teams}
-    for _ in range(iters):
-        for t in teams:
-            scored = conceded = base_s = base_c = 0.0
-            for home, away, hs, as_, w in games:
-                if home == t:
-                    scored += w * hs
-                    base_s += w * avg_h * dfn[away]
-                    conceded += w * as_
-                    base_c += w * avg_a * att[away]
-                elif away == t:
-                    scored += w * as_
-                    base_s += w * avg_a * dfn[home]
-                    conceded += w * hs
-                    base_c += w * avg_h * att[home]
-            if base_s > 0:
-                att[t] = scored / base_s
-            if base_c > 0:
-                dfn[t] = conceded / base_c
-        m = sum(att.values()) / len(att)
-        att = {t: v / m for t, v in att.items()}
+def _load_historical_games(db_path=HISTORICAL_ODDS_DB):
+    """P-A: 从 historical_matches 全量库加载赛果 (只读)。
 
-    # 小样本收缩: 出场权重不足的球队向 1.0 (联赛均值) 收缩, 避免极端比值
-    played = {t: 0.0 for t in teams}
-    for home, away, hs, as_, w in games:
-        played[home] += w
-        played[away] += w
-    K_SHRINK = 3.0  # 约3场加权样本才达到半强度
-    for t in teams:
-        f = played[t] / (played[t] + K_SHRINK)
-        att[t] = 1.0 + (att[t] - 1.0) * f
-        dfn[t] = 1.0 + (dfn[t] - 1.0) * f
+    返回 [(home, away, hs, as_, date)] 按日期升序; 库缺失/异常返回 []。
+    """
+    if not os.path.exists(db_path):
+        return []
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            "SELECT home_team, away_team, home_score, away_score, match_date "
+            "FROM historical_matches "
+            "WHERE home_score IS NOT NULL AND away_score IS NOT NULL "
+            "  AND match_date IS NOT NULL AND match_date != ''").fetchall()
+    except Exception:
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    games = []
+    for home, away, hs, as_, dt in rows:
+        try:
+            d = datetime.strptime(str(dt)[:10], '%Y-%m-%d').date()
+            games.append((str(home), str(away), int(hs), int(as_), d))
+        except Exception:
+            continue
+    games.sort(key=lambda g: g[4])
+    return games
 
-    return {'teams': {t: {'att': round(att[t], 4), 'def': round(dfn[t], 4)} for t in teams},
-            'home_adv_ratio': round(home_adv, 4), 'avg_h': round(avg_h, 4),
-            'avg_a': round(avg_a, 4), 'n': len(games),
-            'fitted_at': datetime.now().strftime('%Y-%m-%d')}
+
+def _dc_holdout_ll(model, games):
+    """样本外对数似然: λ_h=att_h·def_a·avg_h, λ_a=att_a·def_h·avg_a (与 dc_lambda 运行时同口径)。
+    两队都在模型中才评估; 返回 (场均LL, 评估场数)。"""
+    def _pois_ll(k, lam):
+        lam = max(1e-6, lam)
+        return -lam + k * math.log(lam) - math.lgamma(k + 1)
+    teams = model['teams']
+    tot, n = 0.0, 0
+    for home, away, hs, as_, _d in games:
+        th, ta = teams.get(home), teams.get(away)
+        if not th or not ta:
+            continue
+        tot += _pois_ll(hs, th['att'] * ta['def'] * model['avg_h'])
+        tot += _pois_ll(as_, ta['att'] * th['def'] * model['avg_a'])
+        n += 1
+    return (tot / n if n else -9e9), n
+
+
+def dc_mle_fit(db_path=HISTORICAL_ODDS_DB, min_samples=None, iters=30,
+               xi_grid=(0.0045, 0.0065, 0.009, 0.012), holdout_frac=0.2):
+    """P-A: DC 攻防强度时间衰减 MLE — historical_matches 全量库 + ξ 样本外网格选优。
+
+    与 dc_ratio_fit (回退路径) 的差异:
+      1) 数据源: sporttery_history.matches (~1k场/90队) → historical_matches (8k+场/61联赛)
+      2) ξ 不再固定 0.0045: 按时间切尾部 holdout_frac 作验证集, 网格选样本外
+         对数似然最优 ξ (验证集权重以切点为基准, 模拟当时预测), 再全量重训
+      3) IPF 迭代 = 带衰减权重 Poisson MLE 的收敛算法 (Dixon-Coles 1997)
+    ξ 网格封顶 0.012 (半衰期≈58天): 实测 ξ→0.06 样本外LL仍单调改善, 但此时
+      有效窗口仅2-3场, 与λ链路已有的近况因子双重计入; 强度参数应表征中期水准。
+    输出 schema 与 dc_ratio_fit 完全一致 (dc_lambda 运行时零改动),
+    附 'xi'/'holdout_ll'/'src' 元信息; 库缺失/样本不足返回 None (上游回退)。
+    """
+    min_samples = min_samples or MIN_SAMPLES['dc_fit']
+    games = _load_historical_games(db_path)
+    if len(games) < min_samples:
+        return None
+
+    d_min, d_max = games[0][4], games[-1][4]
+    span = max(1, (d_max - d_min).days)
+    cutoff = d_max - timedelta(days=int(span * holdout_frac))
+    train = [g for g in games if g[4] < cutoff]
+    holdout = [g for g in games if g[4] >= cutoff]
+    if len(train) < min_samples:
+        train, holdout = games, []
+
+    best_xi, best_ll = 0.0065, -9e9  # 无验证集时取 DC 1997 经典值
+    ll_report = {}
+    for xi in xi_grid:
+        g_w = [(h, a, hs, as_, math.exp(-xi * max(0, (cutoff - d).days)))
+               for h, a, hs, as_, d in train]
+        m = _dc_ipf_fit(g_w, iters=iters)
+        if not m:
+            continue
+        ll, n_ev = _dc_holdout_ll(m, holdout)
+        ll_report[xi] = [round(ll, 4), n_ev]
+        if holdout and ll > best_ll:
+            best_ll, best_xi = ll, xi
+
+    today = datetime.now().date()
+    g_all = [(h, a, hs, as_, math.exp(-best_xi * max(0, (today - d).days)))
+             for h, a, hs, as_, d in games]
+    model = _dc_ipf_fit(g_all, iters=iters)
+    if not model:
+        return None
+    model['xi'] = best_xi
+    model['holdout_ll'] = ll_report
+    model['src'] = 'historical_matches'
+    return model
 
 
 def dc_lambda(dc, home, away, shrink=0.5):
@@ -587,11 +716,14 @@ def train_all(verbose=True):
         params['odds_calibrator'] = calib
         if verbose:
             _log(f"赔率校准器已训练 (n={calib['n']})")
-    dc = dc_ratio_fit()
+    dc = dc_mle_fit()          # P-A: 优先 historical_matches 全量库 + ξ样本外选优
+    if not dc:
+        dc = dc_ratio_fit()    # 回退: sporttery_history 旧库固定ξ
     if dc:
         params['dc_model'] = dc
         if verbose:
-            _log(f"DC攻防强度已拟合 (n={dc['n']}, 球队={len(dc['teams'])})")
+            _log(f"DC攻防强度已拟合 (n={dc['n']}, 球队={len(dc['teams'])}, "
+                 f"src={dc.get('src', 'sporttery_history')}, ξ={dc.get('xi', 0.0045)})")
     conf = fit_confidence_calibrator()
     if conf:
         params['conf_calibrator'] = conf
