@@ -36,8 +36,8 @@ def predict_match(match_num, data, *, runtime):
       constants: _MU, UPGRADES, _UPG_PARAMS, _CALIBRATION, _ODDS_MOVEMENT_CALIB,
                  LEAGUE_AVG_GF_MAP, LEAGUE_HOME_ADV, LEAGUE_AVG_GOALS_MAP,
                  DC_LAMBDA_BLEND, _ADV_CALIB, _ODDS_CHANGE_ANALYSIS_CALIB,
-                 _MODEL_CALIB, _POOLS_CALIB, _OVER_UNDER_CALIB,
-                 _LEAGUE_PATTERNS_CALIB, _HHAD_CALIB, RECOMMEND_MODE
+                 _MODEL_CALIB, _POOLS_CALIB,
+                 _LEAGUE_PATTERNS_CALIB, RECOMMEND_MODE
     """
     sp = data
     # P1: 统一概率状态对象 — 全流程只写不读, 不参与任何数值计算
@@ -149,7 +149,7 @@ def predict_match(match_num, data, *, runtime):
          'sp': sp, '_xg_data': _xg_data, '_xg_home': _xg_home, '_xg_away': _xg_away,
          'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line},
         mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
-        pools_calib=runtime['_POOLS_CALIB'], over_under_calib=runtime['_OVER_UNDER_CALIB'],
+        pools_calib=runtime['_POOLS_CALIB'],
         league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'], state=state)
     half_full = _sp['half_full']; total_goals_pred = _sp['total_goals_pred']; goals = _sp['goals']
 
@@ -176,7 +176,7 @@ def predict_match(match_num, data, *, runtime):
         hhad_display_fn=_hhad_display_label,
         is_cup_league_fn=runtime['_is_cup_league'], drift_mult_fn=runtime['_get_drift_multipliers'],
         query_draw_bias_fn=runtime['query_draw_bias'],
-        calibration=runtime['_CALIBRATION'], hhad_calib=runtime['_HHAD_CALIB'],
+        calibration=runtime['_CALIBRATION'],
         odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'], state=state)
     had_open = _hhad['had_open']; had_probs = _hhad['had_probs']
     had_dir = _hhad['had_dir']; odds = _hhad['odds']

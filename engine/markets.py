@@ -293,7 +293,7 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
 
 def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=None,
                         mu=None, upgrades=None, pools_calib=None,
-                        over_under_calib=None, league_patterns_calib=None):
+                        league_patterns_calib=None):
     """总进球数概率计算"""
     dc_probs, _ = compute_dc_matrix(
         lam_h, lam_a, use_negbin=True, use_dc=True, league=league, mu=mu, upgrades=upgrades)
@@ -391,27 +391,6 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                     for k in range(4, 8):
                         label = f"{k}球" if k < 7 else "7+球"
                         goals_probs[label] *= (1.0 + big_correction)
-                total = sum(goals_probs.values())
-                if total > 0:
-                    for k in goals_probs:
-                        goals_probs[k] /= total
-
-    # Step 4: 大小球方向偏差校准
-    if over_under_calib:
-        ou_overall = over_under_calib.get('overall', {})
-        over_bias = ou_overall.get('over_bias_pp', 0)
-        if abs(over_bias) > 0.3 and ou_overall.get('total_matches', 0) >= 1000:
-            correction = over_bias / 100.0 * 0.3
-            big_total = sum(goals_probs.get(f"{k}球", 0) for k in range(3, 8))
-            small_total = sum(goals_probs.get(f"{k}球", 0) for k in range(3))
-            if big_total > 0 and small_total > 0:
-                big_factor = 1.0 - correction
-                small_factor = 1.0 + correction * (big_total / small_total)
-                for k in range(3, 8):
-                    label = f"{k}球" if k < 7 else "7+球"
-                    goals_probs[label] *= big_factor
-                for k in range(3):
-                    goals_probs[f"{k}球"] *= small_factor
                 total = sum(goals_probs.values())
                 if total > 0:
                     for k in goals_probs:

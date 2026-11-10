@@ -310,7 +310,7 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
 
 
 def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
-                                      calibration=None, hhad_calib=None):
+                                      calibration=None):
     """融合后让球平局校准 — 针对-1/-2/+1/+2盘口的让平率修正
 
     参数:
@@ -320,7 +320,6 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
       handicap: 让球数 (负数表示主队让球, 如-1表示主队让1球)
       league: 联赛名
       calibration: 历史标定数据 (_CALIBRATION), None 时直接返回原概率
-      hhad_calib: HHAD 专项标定 (_HHAD_CALIB), None 时跳过 Step 10
 
     返回: [pw, pd, pl] 校准后概率
     """
@@ -448,81 +447,6 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
     s = pw_new + pd_new + pl_new
     if s > 0:
         pw_new, pd_new, pl_new = pw_new / s, pd_new / s, pl_new / s
-
-    # ===== Step 10: HHAD穿盘/输盘规律二次校准 (Ultra 10.4) =====
-    # 基于4412场历史数据: Skellam分布系统性高估走水概率(偏差-9.2pp)
-    # 同时按盘口和联赛做更精细校准, 与上层_CALIBRATION校准叠加
-    if hhad_calib:
-        hhad_analysis = hhad_calib.get('hhad_analysis', {})
-        implied_vs_actual = hhad_analysis.get('implied_vs_actual', {})
-
-        # 1. 整体隐含偏差: Skellam高估走水
-        push_bias_pp = implied_vs_actual.get('push', {}).get('bias_pp', 0)
-
-        # 2. 按盘口区间 (handicap为整数, 转为HHAD浮点key)
-        hhad_gl_key = f'{float(handicap):.1f}'
-        gl_data = hhad_analysis.get('by_goal_line', {}).get(hhad_gl_key, {})
-
-        # 3. 按联赛
-        lg_hhad = hhad_analysis.get('by_league', {}).get(league)
-        if not lg_hhad and league:
-            lg_short = re.sub(r'_\d{4}(-\d{2})?$', '', league)
-            if lg_short != league:
-                lg_hhad = hhad_analysis.get('by_league', {}).get(lg_short)
-
-        # 构建二次校准目标
-        hhad_targets = []
-        hhad_weights = []
-
-        # 整体偏差信号(权重30%): bias -9.2pp → 实际走水率更低
-        if push_bias_pp < -3:
-            adjusted_push = pd_new + push_bias_pp / 100.0 * 0.5  # 保守50%
-            hhad_targets.append(adjusted_push)
-            hhad_weights.append(0.30)
-
-        # 盘口区间信号(权重40%)
-        gl_push = gl_data.get('push', {}) if gl_data else {}
-        if gl_push and gl_push.get('n', 0) >= 50:
-            actual_push_rate = gl_push.get('pct', 0)
-            if actual_push_rate > 0:
-                hhad_targets.append(actual_push_rate)
-                hhad_weights.append(0.40)
-
-        # 联赛信号(权重30%)
-        if lg_hhad and lg_hhad.get('n', 0) >= 20:
-            lg_push_rate = lg_hhad.get('push_rate', 0)
-            if lg_push_rate > 0:
-                hhad_targets.append(lg_push_rate)
-                hhad_weights.append(0.30)
-
-        if hhad_targets:
-            total_hw = sum(hhad_weights)
-            hhad_target_draw = sum(t * w for t, w in zip(hhad_targets, hhad_weights)) / total_hw
-
-            # 二次校准偏差
-            gap2 = hhad_target_draw - pd_new
-            if abs(gap2) >= 0.01:
-                # 保守修正: 40% of gap, cap 5pp
-                correction2 = max(-0.05, min(0.05, gap2 * 0.40))
-                pd_new += correction2
-                # 从pw和pl按比例分配
-                total_non_draw = pw_new + pl_new
-                if total_non_draw > 0:
-                    pw_share = pw_new / total_non_draw
-                    pl_share = pl_new / total_non_draw
-                    pw_new -= correction2 * pw_share
-                    pl_new -= correction2 * pl_share
-                else:
-                    pw_new -= correction2 * 0.5
-                    pl_new -= correction2 * 0.5
-
-                # 重新边界保护 + 归一化
-                pw_new = max(0.05, min(0.85, pw_new))
-                pd_new = max(0.08, min(0.45, pd_new))
-                pl_new = max(0.05, min(0.85, pl_new))
-                s2 = pw_new + pd_new + pl_new
-                if s2 > 0:
-                    pw_new, pd_new, pl_new = pw_new / s2, pd_new / s2, pl_new / s2
 
     # ===== Step 11: 让平概率虚高下修 (Ultra 11.4, 专项回归 2026-08-06) =====
     # 回归发现(51场HHAD): 模型平均让平概率27.1% vs 实际让平率15.7%, 让平概率虚高超11pp

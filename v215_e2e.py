@@ -2863,59 +2863,6 @@ def _load_pools_calibration():
 
 _POOLS_CALIB = _load_pools_calibration()
 
-# Ultra 10.4: 大小球盘口准确性校准因子 (4412场TTG→大小球转换分析)
-# 数据源: predictions/over_under_analysis.json
-_OVER_UNDER_CALIB_PATH = os.path.join(
-    os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.abspath(__file__))),
-    'predictions', 'over_under_analysis.json'
-)
-
-def _load_over_under_calibration():
-    """加载大小球盘口准确性校准因子 (Ultra 10.4)
-    
-    关键发现: 整体命中率58.1%, 大球偏差-0.6pp (轻微低估)
-    """
-    if not os.path.exists(_OVER_UNDER_CALIB_PATH):
-        print('  [大小球校准] 校准文件不存在, 跳过')
-        return None
-    try:
-        with open(_OVER_UNDER_CALIB_PATH, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        print(f'  [大小球校准] 加载 (命中率{data["overall"]["accuracy"]:.1%}, {data["overall"]["total_matches"]}场)')
-        return data
-    except Exception as e:
-        print(f'  [大小球校准] 加载失败, 跳过: {e}')
-        return None
-
-_OVER_UNDER_CALIB = _load_over_under_calibration()
-
-# Ultra 10.4: HHAD穿盘/输盘规律校准因子 (4412场让球盘分析)
-# 数据源: predictions/hhad_yazhi_analysis.json
-_HHAD_CALIB_PATH = os.path.join(
-    os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.abspath(__file__))),
-    'predictions', 'hhad_yazhi_analysis.json'
-)
-
-def _load_hhad_calibration():
-    """加载HHAD穿盘/输盘规律校准因子 (Ultra 10.4)
-    
-    关键发现: 穿盘33.3%, 走水13.3%, 输盘53.4%
-    Skellam分布系统性高估走水概率(偏差-9.2pp)
-    """
-    if not os.path.exists(_HHAD_CALIB_PATH):
-        print('  [HHAD校准] 校准文件不存在, 跳过')
-        return None
-    try:
-        with open(_HHAD_CALIB_PATH, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        print(f'  [HHAD校准] 加载 (穿盘{data["hhad_analysis"]["overall_hhad"]["win"]["pct"]:.1%}, {data["metadata"]["total_sample"]}场)')
-        return data
-    except Exception as e:
-        print(f'  [HHAD校准] 加载失败, 跳过: {e}')
-        return None
-
-_HHAD_CALIB = _load_hhad_calibration()
-
 # Ultra 10.4: 联赛模式校准因子 (4449场, 42个联赛)
 # 数据源: predictions/league_patterns_analysis.json
 _LEAGUE_PATTERNS_CALIB_PATH = os.path.join(
@@ -3393,9 +3340,7 @@ def predict_match(match_num, data):
         '_ODDS_CHANGE_ANALYSIS_CALIB': _ODDS_CHANGE_ANALYSIS_CALIB,
         '_MODEL_CALIB': _MODEL_CALIB,
         '_POOLS_CALIB': _POOLS_CALIB,
-        '_OVER_UNDER_CALIB': _OVER_UNDER_CALIB,
         '_LEAGUE_PATTERNS_CALIB': _LEAGUE_PATTERNS_CALIB,
-        '_HHAD_CALIB': _HHAD_CALIB,
         'RECOMMEND_MODE': RECOMMEND_MODE,
     }
     return _engine_predict_match(match_num, data, runtime=runtime)

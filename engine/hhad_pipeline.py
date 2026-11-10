@@ -21,7 +21,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                       hhad_display_fn=_hhad_display_label,
                       is_cup_league_fn=None, drift_mult_fn=None,
                       query_draw_bias_fn=None,
-                      calibration=None, hhad_calib=None,
+                      calibration=None,
                       odds_change_calib=None, state=None):
     """HAD方向确定 + HHAD让球融合 + 校准编排。
 
@@ -107,7 +107,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     # Ultra 6.10: 融合后让球平局校准
     hhad_final_probs = post_hhad_draw_fn(
         hhad_final_probs, had, hhad, handicap, _league_for_cal,
-        calibration=calibration, hhad_calib=hhad_calib)
+        calibration=calibration)
     # P1: 纯写入 — 融合后让球平局校准态快照
     if state is not None:
         state.set_hhad_post_draw_calib(hhad_final_probs)

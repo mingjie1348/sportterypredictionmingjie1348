@@ -10,7 +10,7 @@ from engine.markets import compute_half_full, compute_total_goals
 def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
                             total_goals_fn=compute_total_goals,
                             mu=None, upgrades=None,
-                            pools_calib=None, over_under_calib=None,
+                            pools_calib=None,
                             league_patterns_calib=None, state=None):
     """构建半全场、总进球、进球预期分析。
 
@@ -39,7 +39,6 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
                                       xg_cv_quality=_xg_quality,
                                       mu=mu, upgrades=upgrades,
                                       pools_calib=pools_calib,
-                                      over_under_calib=over_under_calib,
                                       league_patterns_calib=league_patterns_calib)
 
     # ===== 进球预期分析 (goals字段) =====
