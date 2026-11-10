@@ -245,12 +245,13 @@ def build_main_parlay(candidates):
     }
 
 
-def build_coverage_parlay(selected, bet_type):
+def build_coverage_parlay(selected, bet_type, keep_full=False):
     """构建 M串N 容错串关 (容1错: 错1场仍有奖金)
 
     票内去重 (通用): 剔除「全串注」(size == 场数)。该注与主串 M串1 完全重合,
     若保留等于同一组合被投两次。剔除后按剩余关数重新命名 (4串5→4串4,
     3串4→3串3, 5串6→5串5), 结算仍可按 M串N 表解析。
+    keep_full=True: 保留全串注 (P-46 — 主串 4串1 被去除时使用, 票内无重复)。
     注数 = Σ C(M, size); 每注 2元×10倍=20元; 总投入 = 20×注数
     潜在奖金按全中计算 (各关奖金之和)
     """
@@ -258,16 +259,22 @@ def build_coverage_parlay(selected, bet_type):
     all_folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
     if not all_folds:
         return None
-    # 通用去重: 去掉 size == m 的全串注 (与主串重合的那一注)
-    folds = [size for size in all_folds if size < m]
+    if keep_full:
+        folds = all_folds
+    else:
+        # 通用去重: 去掉 size == m 的全串注 (与主串重合的那一注)
+        folds = [size for size in all_folds if size < m]
     if not folds:
         return None
     n_bets = sum(comb(m, size) for size in folds)
     if n_bets <= 0:
         return None
-    # 标注改为剔除后的实际结构, 不沿用原 M串N 名称
-    kept_type = next((name for name, sizes in PARLAY_FOLDS[m].items() if sizes == folds),
-                     f'{m}串{n_bets}')
+    if keep_full:
+        kept_type = bet_type
+    else:
+        # 标注改为剔除后的实际结构, 不沿用原 M串N 名称
+        kept_type = next((name for name, sizes in PARLAY_FOLDS[m].items() if sizes == folds),
+                         f'{m}串{n_bets}')
     total_odds = 1.0
     for s in selected:
         total_odds *= s['odds']
@@ -281,7 +288,8 @@ def build_coverage_parlay(selected, bet_type):
     return {
         'legs': m,
         'bet_type': kept_type,
-        'orig_bet_type': bet_type,
+        # keep_full 时未做剔除, 不标 orig (展示层的"剔除重合注"文案据此判断)
+        'orig_bet_type': None if keep_full else bet_type,
         'n_bets': n_bets,
         'stake': STAKE * n_bets,
         'multiplier': MULTIPLIER,
@@ -291,7 +299,77 @@ def build_coverage_parlay(selected, bet_type):
     }
 
 
-def build_all_bets(candidates):
+# P-45: 高赔玩法 4串5 容错串 (总进球/半全场/比分) — 每场取该玩法 top1 选项
+# (pool_key, 展示名, top1概率下限%) — 概率过低的高赔玩法不设星级门槛, 用概率下限过滤
+SPECIAL_POOLS = (
+    ('ttg', '总进球', 15.0),
+    ('hafu', '半全场', 30.0),
+    ('crs', '比分', 6.0),
+)
+
+
+def build_special_parlays(results, meta=None):
+    """高赔玩法 4串5 容错串: 总进球/半全场/比分各出一张
+
+    每场取 sporttery_pools 中该玩法 prob 最高的选项, 按 prob 降序取前 4 场。
+    结构 = 4注3串1 + 1注4串1 (容1错)。这三个玩法没有对应主串,
+    故全串注保留 (与 HAD/HHAD 容错串的票内去重不同), 共 5 注。
+    候选不足 4 场的玩法不出票。
+    """
+    bets = []
+    meta = meta or {}
+    for pool_key, label, min_prob in SPECIAL_POOLS:
+        legs = []
+        for key, r in (results or {}).items():
+            r = r or {}
+            pool = (r.get('sporttery_pools') or {}).get(pool_key) or []
+            if not pool:
+                continue
+            top = max(pool, key=lambda o: _f(o.get('prob')) or 0.0)
+            prob = _f(top.get('prob'))
+            odds = _f(top.get('odds'))
+            if prob is None or prob < min_prob or not odds or odds <= 1.0:
+                continue
+            m = meta.get(key, {}) or {}
+            legs.append({
+                'key': key, 'home': m.get('home', ''), 'away': m.get('away', ''),
+                'league': m.get('league', ''),
+                'market': label, 'option': top.get('option', ''),
+                'bet_dir': top.get('option', ''),
+                'odds': odds, 'conf': f"{prob:.1f}%", 'prob': prob,
+            })
+        if len(legs) < 4:
+            continue
+        legs.sort(key=lambda x: x['prob'], reverse=True)
+        sel = legs[:4]
+        # 4串5: 4注3串1 + 1注4串1, 每注 2元×10倍
+        max_payout = 0.0
+        for size in (3, 4):
+            for combo in combinations(sel, size):
+                co = 1.0
+                for s in combo:
+                    co *= s['odds']
+                max_payout += BET_UNIT * co * MULTIPLIER
+        total_odds = 1.0
+        for s in sel:
+            total_odds *= s['odds']
+        bet = {
+            'legs': 4,
+            'bet_type': '4串5',
+            'n_bets': 5,
+            'stake': STAKE * 5,
+            'multiplier': MULTIPLIER,
+            'total_odds': round(total_odds, 2),
+            'potential_payout': round(max_payout, 2),
+            'matches': _mk_legs(sel),
+            'kind': 'special',
+            'special_market': label,
+        }
+        bets.append(bet)
+    return bets
+
+
+def build_all_bets(candidates, results=None, meta=None):
     """唯一注单编排: 官方单关 → 主串 → 容错串
 
     返回 list[dict], 每项含 kind('single'|'main'|'coverage') 供展示层区分;
@@ -312,9 +390,13 @@ def build_all_bets(candidates):
     if main is None:
         return bets
     main['kind'] = 'main'
-    bets.append(main)
 
     legs = main['legs']
+    # P-46: 主串为 4串1 且 4 场容错触发时, 不再单独出 4串1 主串票;
+    #       容错串恢复完整 4串5 (保留全串注 — 主串已去除, 不存在重复投注),
+    #       总投入不变 (4串1=20元 + 4串4=80元 → 4串5=100元)。
+    drop_main_4x1 = False
+    cov_bet = None
     for need_legs, need_star, cov_type in COVERAGE_RULES:
         if legs < need_legs:
             continue
@@ -323,10 +405,20 @@ def build_all_bets(candidates):
             continue
         min_star = min(_gate_score(m.get('star_score')) for m in sample)
         if min_star >= need_star:
-            cov = build_coverage_parlay(sample, cov_type)
-            if cov:
-                cov['kind'] = 'coverage'
-                bets.append(cov)
+            _keep_full = (main['bet_type'] == '4串1' and need_legs == 4)
+            cov_bet = build_coverage_parlay(sample, cov_type, keep_full=_keep_full)
+            if cov_bet:
+                cov_bet['kind'] = 'coverage'
+                drop_main_4x1 = _keep_full
             break
+
+    if not drop_main_4x1:
+        bets.append(main)
+    if cov_bet:
+        bets.append(cov_bet)
+
+    # P-45: 高赔玩法 4串5 (总进球/半全场/比分), 与 HAD/HHAD 注单独立
+    if results:
+        bets.extend(build_special_parlays(results, meta))
 
     return bets

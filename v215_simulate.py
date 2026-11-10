@@ -265,7 +265,13 @@ def run_simulation(date_arg=None, weekday=None):
         print(f"    {c['key']} {c['home']} vs {c['away']} → {c['option']}@{c['odds']} {c['conf']}{sg}")
 
     # 3. 注单编排 (单关 → 主串 → 容错串), 与投注指南同一来源
-    bets = build_all_bets(candidates)
+    # P-45: 重读 pred 文件取 results/meta, 供高赔玩法 4串5 (总进球/半全场/比分)
+    try:
+        with open(pred_file, encoding='utf-8') as _f:
+            _pred_data = json.load(_f)
+        bets = build_all_bets(candidates, _pred_data.get('results'), _pred_data.get('meta'))
+    except Exception:
+        bets = build_all_bets(candidates)
     if not bets:
         print("  ⚠️ 本批次无法构建注单")
         return
@@ -282,6 +288,10 @@ def run_simulation(date_arg=None, weekday=None):
             orig = bet.get('orig_bet_type', '')
             print(f"\n  🛡️ 容错串关: {bet['bet_type']} ({bet['n_bets']}注, 容1错"
                   f"{f', 已由 {orig} 剔除与主串重合的全中注' if orig else ''})")
+        elif kind == 'special':
+            # P-45: 高赔玩法 4串5 (总进球/半全场/比分)
+            print(f"\n  🎲 高赔串·{bet.get('special_market', '')}: {bet['bet_type']} "
+                  f"({bet['n_bets']}注, 容1错, 全中赔率{bet['total_odds']})")
         bet_id = save_bet(bet, pred_file, pred_meta)
         print(f"  💾 已保存: {bet_id}")
         print_bet_card(bet_id, bet, pred_file)

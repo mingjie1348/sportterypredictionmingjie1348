@@ -21,6 +21,10 @@ LEAGUE_HT_RATIO = {}
 # 各联赛 r 参数样本量 (运行时从 model_upgrades 加载, 用于自适应 TTG 权重)
 LEAGUE_R_N = {}
 
+# P-B: 联赛特定 Dixon-Coles ρ (运行时从 historical_matches 低比分格 MLE 拟合加载,
+# 空 dict 时 dynamic_dc_rho 走原有启发式, 零变化)
+LEAGUE_RHO_PARAM = {}
+
 
 def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
                       mu=None, upgrades=None):
@@ -51,7 +55,7 @@ def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
             probs[k] /= total_p
 
     if use_dc:
-        rho = dynamic_dc_rho(lam_h, lam_a)
+        rho = dynamic_dc_rho(lam_h, lam_a, league_rho=LEAGUE_RHO_PARAM.get(league))
         if '0-0' in probs:
             probs['0-0'] *= (1 - lam_h * lam_a * rho)
         if '1-0' in probs:

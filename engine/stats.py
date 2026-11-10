@@ -8,11 +8,21 @@ import math
 from collections import Counter
 
 
-def dynamic_dc_rho(lam_h, lam_a):
-    """动态 Dixon-Coles ρ 参数"""
+def dynamic_dc_rho(lam_h, lam_a, league_rho=None):
+    """动态 Dixon-Coles ρ 参数
+
+    league_rho: 联赛标定 ρ (P-B, 从 historical_matches 低比分格 MLE 拟合,
+                由 matrix.LEAGUE_RHO_PARAM 注入)。None 时走原有启发式 (零变化);
+                有值时替换 -0.05 基准, 保留 λ 自适应微调, 最终 clip [-0.20, 0.0]。
+    """
     total_lam = lam_h + lam_a
     factor = max(0.5, min(1.5, 1.5 - total_lam / 2.5))
-    rho = -0.05 * factor
+    _league_mode = league_rho is not None
+    if _league_mode:
+        # P-B: 联赛标定基准 + 原有总进球因子缩放 (保持启发式的 λ 响应形状)
+        rho = league_rho * factor
+    else:
+        rho = -0.05 * factor
 
     lam_diff = abs(lam_h - lam_a)
     if lam_diff < 0.15:
@@ -20,7 +30,11 @@ def dynamic_dc_rho(lam_h, lam_a):
     elif lam_diff < 0.30:
         rho *= 1.5
 
-    rho = max(-0.15, min(-0.01, rho))
+    if _league_mode:
+        rho = max(-0.20, min(0.0, rho))
+    else:
+        # 原启发式路径 clip 不变 (零变化)
+        rho = max(-0.15, min(-0.01, rho))
     return rho
 
 

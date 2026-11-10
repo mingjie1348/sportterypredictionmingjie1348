@@ -9,7 +9,7 @@ import math
 import re
 
 from .math import negbin_pmf, shin_method
-from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, compute_dc_matrix
+from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, LEAGUE_RHO_PARAM, compute_dc_matrix
 from .stats import dynamic_dc_rho
 
 
@@ -126,6 +126,7 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
 def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
     """半全场胜平负概率计算"""
     ht_ratio = LEAGUE_HT_RATIO.get(league, 0.45) if league else 0.45
+    _league_rho = LEAGUE_RHO_PARAM.get(league)  # P-B: None 时走原启发式 (零变化)
     lam_h_half = lam_h * ht_ratio
     lam_a_half = lam_a * ht_ratio
     lam_h_second = lam_h * (1.0 - ht_ratio)
@@ -150,7 +151,7 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
 
     for probs, lh, la in ((ht_probs, lam_h_half, lam_a_half),
                            (sh_probs_base, lam_h_second, lam_a_second)):
-        rho = dynamic_dc_rho(lh, la)
+        rho = dynamic_dc_rho(lh, la, league_rho=_league_rho)
         if (0, 0) in probs:
             probs[(0, 0)] *= (1 - lh * la * rho)
             probs[(1, 0)] *= (1 + la * rho)
@@ -201,7 +202,7 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
             for i in range(8):
                 for j in range(8):
                     sh_probs[(i, j)] = negbin_pmf(i, adj_sh_h, r=r_second) * negbin_pmf(j, adj_sh_a, r=r_second)
-            rho = dynamic_dc_rho(adj_sh_h, adj_sh_a)
+            rho = dynamic_dc_rho(adj_sh_h, adj_sh_a, league_rho=_league_rho)
             if (0, 0) in sh_probs:
                 sh_probs[(0, 0)] *= (1 - adj_sh_h * adj_sh_a * rho)
                 sh_probs[(1, 0)] *= (1 + adj_sh_a * rho)
@@ -244,7 +245,7 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
                 for i in range(8):
                     for j in range(8):
                         sh_probs[(i, j)] = negbin_pmf(i, adj_sh_h, r=r_second) * negbin_pmf(j, adj_sh_a, r=r_second)
-                rho = dynamic_dc_rho(adj_sh_h, adj_sh_a)
+                rho = dynamic_dc_rho(adj_sh_h, adj_sh_a, league_rho=_league_rho)
                 if (0, 0) in sh_probs:
                     sh_probs[(0, 0)] *= (1 - adj_sh_h * adj_sh_a * rho)
                 if (1, 0) in sh_probs:

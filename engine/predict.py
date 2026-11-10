@@ -83,7 +83,8 @@ def predict_match(match_num, data, *, runtime):
         league_avg_gf_map=runtime['LEAGUE_AVG_GF_MAP'],
         league_home_adv=runtime['LEAGUE_HOME_ADV'],
         league_avg_goals_map=runtime['LEAGUE_AVG_GOALS_MAP'],
-        dc_lambda_blend=runtime['DC_LAMBDA_BLEND'])
+        dc_lambda_blend=runtime['DC_LAMBDA_BLEND'],
+        goal_bias_fn=runtime.get('query_goal_bias'))
     home_name = _lp['home_name']; away_name = _lp['away_name']
     home_stats = _lp['home_stats']; away_stats = _lp['away_stats']
     _hist_elo_h = _lp['hist_elo_h']; _hist_elo_a = _lp['hist_elo_a']

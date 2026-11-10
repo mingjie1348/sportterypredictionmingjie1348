@@ -3710,6 +3710,8 @@ def settle_sim_bets(verified_matches):
             'actual_had': v.get('actual_had', ''),   # 胜/平/负
             'actual_hhad': v.get('actual_hhad', ''),  # 让胜/让平/让负
             'actual_score': v.get('actual_score', ''),
+            'actual_hf': v.get('actual_hf', ''),     # P-45: 半全场 (胜胜/平负...)
+            'actual_tg': v.get('actual_tg', ''),     # P-45: 总进球 (0/1/.../7+)
         }
 
     settled_count = 0
@@ -3749,10 +3751,33 @@ def settle_sim_bets(verified_matches):
                 if actual in ('', '数据未获取', None):
                     all_resolved = False
                     break
+            elif market == '总进球':
+                # P-45: bet_dir='3球' → 归一 '3'; actual_tg='3'/'7+'
+                actual = v.get('actual_tg', '')
+                if actual in ('', '数据未获取', None):
+                    all_resolved = False
+                    break
+            elif market == '半全场':
+                # P-45: bet_dir='负负' vs actual_hf='负负'
+                actual = v.get('actual_hf', '')
+                if actual in ('', '数据未获取', None):
+                    all_resolved = False
+                    break
+            elif market == '比分':
+                # P-45: bet_dir='1-2' vs actual_score='1-2'
+                actual = v.get('actual_score', '')
+                if actual in ('', '数据未获取', None):
+                    all_resolved = False
+                    break
             else:
                 actual = v.get('actual_had', '')
 
-            _cmp = _cmp_dir(bet_dir, actual)
+            if market in ('总进球', '半全场', '比分'):
+                # P-45: 新玩法直接精确比对 (总进球归一 '球' 后缀)
+                _bd = str(bet_dir).replace('球', '') if market == '总进球' else str(bet_dir)
+                _cmp = (_bd == str(actual))
+            else:
+                _cmp = _cmp_dir(bet_dir, actual)
             if _cmp is None:
                 # 方向标签无法归一 → 不可判定, 保持待结算 (不写成未中, 也不猜)
                 all_resolved = False

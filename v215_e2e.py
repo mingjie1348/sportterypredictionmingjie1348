@@ -49,13 +49,13 @@ from engine.stats import (
 # 架构重构: 星级格式化迁入 engine.formatting
 from engine.formatting import format_stars, stars_to_score
 # 架构重构: 比分矩阵迁入 engine.matrix (BP_RHO/LEAGUE_R_PARAM 为单一真源)
-from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N
+from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N, LEAGUE_RHO_PARAM
 # 架构重构: 概率校准迁入 engine.calibration (LEAGUE_DRAW_RATE/CUP_DRAW_BASE 为单一真源)
 from engine.calibration import LEAGUE_DRAW_RATE, CUP_DRAW_BASE
 # 架构重构: 市场计算迁入 engine.markets (比分/半全场/总进球)
 from engine.markets import compute_half_full
 # 架构重构: 历史验证库反馈(SQLite IO)迁入 data.feedback
-from data.feedback import query_draw_bias, query_historical_feedback
+from data.feedback import query_draw_bias, query_historical_feedback, query_goal_bias
 # 取数解析层: 容错 DOM / 软拦截识别 / 失败原因分层记录
 from data import fetch_diag
 from data.html_dom import child_nodes, find_all, find_first, parse_html, text_of
@@ -2580,6 +2580,73 @@ if os.path.exists(_DB_HT):
                 pass
 
 
+# P-B: 联赛特定 Dixon-Coles ρ — 从 historical_matches 低比分格(0-0/1-0/0-1/1-1)
+# 经验频率做网格 MLE 拟合, 贝叶斯收缩(C=150)到全局值, 填充 LEAGUE_RHO_PARAM。
+# 空 dict 时 dynamic_dc_rho 走原启发式 (零变化); 只读 DB, 启动一次性计算。
+_DB_RHO = os.path.join(
+    os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__)),
+    'predictions', 'historical_odds.db')
+if os.path.exists(_DB_RHO):
+    _conn_rho = None
+    try:
+        import math as _math_rho
+
+        def _dc_rho_grid_fit(lh, la, p00, p10, p01, p11):
+            """固定联赛场均 λ, 对 4 个低比分格经验频率做 ρ 网格 MLE"""
+            def _pois(k, l):
+                return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
+            base = [_pois(0, lh) * _pois(0, la), _pois(1, lh) * _pois(0, la),
+                    _pois(0, lh) * _pois(1, la), _pois(1, lh) * _pois(1, la)]
+            obs = (p00, p10, p01, p11)
+            best_rho, best_ll = -0.05, -1e30
+            _r = -0.20
+            while _r <= 0.0001:
+                taus = (1 - lh * la * _r, 1 + la * _r, 1 + lh * _r, 1 - _r)
+                if min(taus) > 0:
+                    ll = sum(o * _math_rho.log(max(b * t, 1e-12))
+                             for o, b, t in zip(obs, base, taus))
+                    if ll > best_ll:
+                        best_ll, best_rho = ll, _r
+                _r += 0.005
+            return best_rho
+
+        _conn_rho = sqlite3.connect(_DB_RHO)
+        _g = _conn_rho.execute('''
+            SELECT AVG(1.0*home_score), AVG(1.0*away_score),
+                   AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
+            FROM historical_matches
+            WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
+        _rho_global = _dc_rho_grid_fit(*_g) if _g and _g[0] else -0.05
+        for _row in _conn_rho.execute('''
+            SELECT league, COUNT(*) n,
+                   AVG(1.0*home_score), AVG(1.0*away_score),
+                   AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
+                   AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
+            FROM historical_matches
+            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+              AND league IS NOT NULL AND league != ''
+            GROUP BY league HAVING n >= 60'''):
+            _rho_mle = _dc_rho_grid_fit(_row[2], _row[3], _row[4], _row[5], _row[6], _row[7])
+            # 贝叶斯收缩 (C=150): 小样本联赛向全局 ρ 收缩
+            LEAGUE_RHO_PARAM[_row[0]] = round((_row[1] * _rho_mle + 150 * _rho_global) / (_row[1] + 150), 4)
+        if LEAGUE_RHO_PARAM:
+            print(f"  [P-B] 联赛DC-ρ标定: {len(LEAGUE_RHO_PARAM)}个联赛 "
+                  f"(全局ρ={_rho_global:.3f}, 范围[{min(LEAGUE_RHO_PARAM.values()):.3f},{max(LEAGUE_RHO_PARAM.values()):.3f}])")
+    except Exception as _e_rho:
+        print(f"  [P-B] 联赛ρ拟合失败, 保持启发式: {_e_rho}")
+    finally:
+        if _conn_rho is not None:
+            try:
+                _conn_rho.close()
+            except Exception:
+                pass
+
+
 # ============================================================
 # Ultra 6.7: 高级标定 (6大模块)
 # 1. 半场→全场转移概率矩阵 (静态, per league)
@@ -3219,6 +3286,7 @@ def predict_match(match_num, data):
         '_is_cup_league': _is_cup_league,
         '_get_drift_multipliers': _get_drift_multipliers,
         'query_draw_bias': query_draw_bias,
+        'query_goal_bias': query_goal_bias,
         'query_historical_feedback': query_historical_feedback,
         '_MU': _MU, 'UPGRADES': UPGRADES, '_UPG_PARAMS': _UPG_PARAMS,
         '_CALIBRATION': _CALIBRATION,

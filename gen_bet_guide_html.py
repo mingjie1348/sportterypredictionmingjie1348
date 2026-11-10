@@ -46,7 +46,7 @@ from engine.bet_decision import (  # noqa: E402
 )
 
 # 注单类型 → 展示标签
-_KIND_LABEL = {'single': '单关', 'main': '主串', 'coverage': '容错串'}
+_KIND_LABEL = {'single': '单关', 'main': '主串', 'coverage': '容错串', 'special': '高赔串'}
 
 
 def _match_sort_key(x):
@@ -76,8 +76,12 @@ def _render_bet_html(bet):
         orig = bet.get('orig_bet_type')
         if orig:
             cond += f"；已由 {orig} 剔除与主串重合的全中注，票内不再重复投同一组合"
+    # P-45: 高赔玩法串 (总进球/半全场/比分) 名称带玩法前缀
+    _label = _KIND_LABEL.get(kind, "")
+    if kind == 'special' and bet.get('special_market'):
+        _label = f"高赔串·{bet['special_market']}"
     return (f'<div class="tk tk-{kind}">'
-            f'<div class="tk-head"><span class="tk-name">{_KIND_LABEL.get(kind, "")} '
+            f'<div class="tk-head"><span class="tk-name">{_label} '
             f'{bet["bet_type"]}</span>'
             f'<span class="tk-share">{n_bets} 注 × {STAKE} 元 = {bet["stake"]:.2f} 元</span>'
             f'<span class="tk-pass">{bet["legs"]} 场</span></div>'
@@ -108,7 +112,7 @@ def generate(pred_json=None):
 
     # 选场/方向/注单: 与 simulate 同一来源, 本文件不另算
     candidates = build_candidates(res, meta_all)
-    bets = build_all_bets(candidates)
+    bets = build_all_bets(candidates, res, meta_all)
     cand_map = {c['key']: c for c in candidates}
 
     # 场次在各注单中的角色 (主串与容错串共用场次时标注)
@@ -120,6 +124,7 @@ def generate(pred_json=None):
 
     total_stake = sum(b['stake'] for b in bets)
     n_single_bets = sum(1 for b in bets if b.get('kind') == 'single')
+    n_special = sum(1 for b in bets if b.get('kind') == 'special')
     main_bet = next((b for b in bets if b.get('kind') == 'main'), None)
     cov_bet = next((b for b in bets if b.get('kind') == 'coverage'), None)
 
@@ -260,7 +265,7 @@ h1{{font-size:21px;font-weight:800}}
         f.write(html)
     print(f'[指南] 已生成: {out_path} (候选 {len(candidates)} 场 | 注单 {len(bets)} 张: 单关{n_single_bets} '
           f'主串{main_bet["bet_type"] if main_bet else "—"} 容错{cov_bet["bet_type"] if cov_bet else "—"} '
-          f'| 合计投入 {total_stake:.0f} 元)')
+          f'高赔串{n_special} | 合计投入 {total_stake:.0f} 元)')
     return out_path
 
 

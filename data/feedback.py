@@ -14,6 +14,73 @@ import sqlite3
 import time
 
 
+_GOAL_BIAS_CACHE = {'value': None}
+_PRED_JSON_CACHE = {}
+
+
+def query_goal_bias(db_path=None):
+    """总进球期望偏差在线反馈 (P-D) — 校准闭环
+
+    从 verify_history 关联 pred JSON 的 goals.total_expected, 统计:
+      实际总进球 - 预测总期望 的平均偏差。
+    样本 >= 30 时返回有界修正量 (±0.25 球, 半速收敛 ×0.5), 叠加到 lam_total:
+      偏差为负 → 模型系统性高估进球, 下调 λ
+      偏差为正 → 模型系统性低估进球, 上调 λ
+    结果进程级缓存, 每次运行只查一次。任何异常返回 0.0 (零变化)。
+    """
+    if _GOAL_BIAS_CACHE['value'] is not None:
+        return _GOAL_BIAS_CACHE['value']
+    _GOAL_BIAS_CACHE['value'] = 0.0
+    conn = None
+    try:
+        path = db_path or _default_db_path()
+        if not os.path.exists(path):
+            return 0.0
+        conn = sqlite3.connect(path)
+        rows = conn.execute(
+            "SELECT match_key, pred_file, actual_tg FROM verify_history "
+            "WHERE actual_tg IS NOT NULL AND actual_tg != '' "
+            "  AND pred_file IS NOT NULL AND pred_file != ''").fetchall()
+        base = os.path.dirname(path)
+        diffs = []
+        for mk, pf, atg in rows:
+            try:
+                fp = pf if os.path.isabs(pf) else os.path.join(base, pf)
+                if not os.path.exists(fp):
+                    fp = os.path.join(base, os.path.basename(pf))
+                if not os.path.exists(fp):
+                    continue
+                if fp not in _PRED_JSON_CACHE:
+                    import json
+                    with open(fp, encoding='utf-8') as f:
+                        _PRED_JSON_CACHE[fp] = json.load(f)
+                res = _PRED_JSON_CACHE[fp].get('results', {}).get(mk)
+                if not res:
+                    continue
+                te = res.get('goals', {}).get('total_expected')
+                if te is None:
+                    continue
+                diffs.append(float(atg) - float(te))
+            except Exception:
+                continue
+        n = len(diffs)
+        if n < 30:
+            return 0.0
+        bias = sum(diffs) / n
+        corr = max(-0.25, min(0.25, bias * 0.5))
+        print(f"[goal-bias] n={n} 实际-预测均值={bias:+.3f}球 修正={corr:+.3f}球")
+        _GOAL_BIAS_CACHE['value'] = corr
+        return corr
+    except Exception:
+        return 0.0
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _default_db_path():
     """regression.db 缺省路径: SPORTTERY_WORKSPACE 优先, 否则项目根目录"""
     root = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(

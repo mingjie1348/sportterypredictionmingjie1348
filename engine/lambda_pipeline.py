@@ -20,7 +20,8 @@ def run_lambda_pipeline(ctx, *, team_context_fn=load_team_context,
                         build_initial_summary_fn=None,
                         mu=None, upgrades=None, upg_params=None,
                         league_avg_gf_map=None, league_home_adv=None,
-                        league_avg_goals_map=None, dc_lambda_blend=0.0):
+                        league_avg_goals_map=None, dc_lambda_blend=0.0,
+                        goal_bias_fn=None):
     """λ计算全流程编排。
 
     ctx 必须包含:
@@ -91,6 +92,24 @@ def run_lambda_pipeline(ctx, *, team_context_fn=load_team_context,
     lam_h, lam_a = _ttg['lam_h'], _ttg['lam_a']
     v611_notes.extend(_ttg['notes'])
     v611_flags.update(_ttg['flags'])
+
+    # P-D: 总进球期望偏差在线修正 (query_goal_bias, 样本<30返回0=零变化)
+    # 模型系统性高估/低估总进球时按当前比例缩放 lam, 修正后再算 scores 保持一致
+    if goal_bias_fn is not None:
+        try:
+            _gb = goal_bias_fn()
+        except Exception:
+            _gb = 0.0
+        if _gb and abs(_gb) > 1e-9:
+            _lam_total_pre = lam_h + lam_a
+            if _lam_total_pre > 0.1:
+                _lam_total_new = max(0.5, _lam_total_pre + _gb)
+                _scale = _lam_total_new / _lam_total_pre
+                lam_h *= _scale
+                lam_a *= _scale
+                v611_notes.append(
+                    f"P-D总进球偏差修正: λ总 {_lam_total_pre:.2f}→{_lam_total_new:.2f} "
+                    f"(在线偏差{_gb:+.2f}球)")
 
     scores = scores_fn(lam_h, lam_a, goal_line=ctx['handicap'],
                        market_goal_line=ctx['market_goal_line'],
