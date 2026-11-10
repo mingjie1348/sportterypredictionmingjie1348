@@ -51,7 +51,10 @@ from engine.formatting import format_stars, stars_to_score
 # 架构重构: 比分矩阵迁入 engine.matrix (BP_RHO/LEAGUE_R_PARAM 为单一真源)
 from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N, LEAGUE_RHO_PARAM, LEAGUE_BP_WEIGHT
 # 架构重构: 概率校准迁入 engine.calibration (LEAGUE_DRAW_RATE/CUP_DRAW_BASE 为单一真源)
-from engine.calibration import LEAGUE_DRAW_RATE, CUP_DRAW_BASE
+from engine.calibration import (LEAGUE_DRAW_RATE, CUP_DRAW_BASE,
+                                SMALL_CUP_LEAGUE_ALIAS, SMALL_CUP_POOL_AVG_GOALS,
+                                SMALL_CUP_POOL_DRAW_RATE, SMALL_CUP_POOL_HOME_ADV,
+                                resolve_league_alias)
 # 架构重构: 市场计算迁入 engine.markets (比分/半全场/总进球)
 from engine.markets import compute_half_full
 # 架构重构: 历史验证库反馈(SQLite IO)迁入 data.feedback
@@ -2420,10 +2423,14 @@ _CALIBRATION = _load_league_calibration()
 
 
 def get_league_param(league, param, default):
-    """获取联赛标定参数, 无数据时回退默认值"""
+    """获取联赛标定参数, 无数据时回退默认值 (P5: 小杯赛按母联赛取值)"""
     if not _CALIBRATION or not league:
         return default
     lg_data = _CALIBRATION['leagues'].get(league)
+    if not lg_data:
+        _alias = resolve_league_alias(league)
+        if _alias:
+            lg_data = _CALIBRATION['leagues'].get(_alias)
     if not lg_data:
         return default
     return lg_data.get(param, default)
@@ -2465,6 +2472,23 @@ if _CALIBRATION:
         if _data['sample_size'] >= 20:
             LEAGUE_AVG_GF_MAP[_lg] = round(_data['avg_goals'] / 2, 4)
             LEAGUE_AVG_GOALS_MAP[_lg] = _data['avg_goals']
+
+# P5 (2026-11-11): 小杯赛联赛映射 — 把母联赛标定值复制到杯赛 key 下, 使
+# league_avg_goals_map / league_home_adv_map / LEAGUE_DRAW_RATE 对其可查,
+# Elo λ 映射与 HHAD 第4源不再因缺基准而整条失效 (消费方 fusion_pipeline/lambda_model 零改动)。
+# setdefault: 杯赛自身样本达标 (n>=20) 时以实测值为准, 不被别名覆盖。
+if _CALIBRATION:
+    for _cup, _parent in SMALL_CUP_LEAGUE_ALIAS.items():
+        _p = _CALIBRATION['leagues'].get(_parent) if _parent else None
+        if _p and _p['sample_size'] >= 20:
+            _adv, _dr, _ag = _p['home_adv'], _p['d_rate'], _p['avg_goals']
+        else:
+            _adv, _dr, _ag = (SMALL_CUP_POOL_HOME_ADV, SMALL_CUP_POOL_DRAW_RATE,
+                              SMALL_CUP_POOL_AVG_GOALS)
+        LEAGUE_HOME_ADV.setdefault(_cup, _adv)
+        LEAGUE_DRAW_RATE.setdefault(_cup, _dr)
+        LEAGUE_AVG_GOALS_MAP.setdefault(_cup, _ag)
+        LEAGUE_AVG_GF_MAP.setdefault(_cup, round(_ag / 2, 4))
 
 # Ultra 9.3: 联赛特定负二项离散参数r (贝叶斯收缩)
 # 从历史数据估计: r = μ² / (σ² - μ), 其中μ=avg_goals, σ²=进球方差

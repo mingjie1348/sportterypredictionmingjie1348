@@ -30,6 +30,30 @@ LEAGUE_DRAW_RATE = {
 # 杯赛平局先验 (回测定参 2026-08): 仅作兜底, 主要依赖标定值
 CUP_DRAW_BASE = 0.20
 
+# P5 (2026-11-11): 小杯赛联赛映射
+# 历史库 8347 场中 14 个联赛样本 n<20 (合计 81 场, 1.0%), 达不到场均进球/平局率/主场优势
+# 的标定门槛 (n>=20), 全部落到硬编码默认值; 更关键的是 league_avg_goals 缺失会让
+# elo_lambdas() 返回 None — Elo 退回旧 HAD 公式, HHAD 第4源也拿不到 Elo λ。
+# 有母联赛的继承母联赛标定值; 洲际/综合赛事无母联赛, 用 81 场池化实测值:
+#   总进球 2.568 (主 1.494 / 客 1.074), 平局率 0.284, 主场优势 1.179
+SMALL_CUP_LEAGUE_ALIAS = {
+    '巴西杯': '巴甲', '日天皇杯': '日职', '韩国杯': '韩职', '西超杯': '西甲',
+    '意超杯': '意甲', '德超杯': '德甲', '英社区盾': '英超', '欧超杯': '欧冠',
+    # 无母联赛: 走到池化实测值
+    '亚运男足': None, '东亚锦': None, '女亚洲杯': None, '女东亚锦': None,
+    '亚运女足': None, '杯赛': None,
+}
+SMALL_CUP_POOL_AVG_GOALS = 2.568      # 全场总进球
+SMALL_CUP_POOL_DRAW_RATE = 0.284
+SMALL_CUP_POOL_HOME_ADV = 1.179
+
+
+def resolve_league_alias(league):
+    """小杯赛 → 母联赛 (P5); 无映射或为池化项时返回 None"""
+    if not league:
+        return None
+    return SMALL_CUP_LEAGUE_ALIAS.get(league)
+
 
 def _default_is_cup_league(name):
     """默认杯赛判定 — 从 cup_leg_penalty 复用, 失败时保守返回 False"""
