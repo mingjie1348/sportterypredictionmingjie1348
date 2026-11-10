@@ -88,9 +88,10 @@ POOLS = (('HAD', 'hadList'), ('HHAD', 'hhadList'), ('CRS', 'crsList'),
 ROLL_MAIN = 6                 # 主口径窗口: 最近 6 场
 ROLL_ALT = 10                 # 对照窗口: 最近 10 场
 ELO_BASE = 1500.0             # Elo 初值
-ELO_K = 20                    # 主 K 因子
-ELO_K_ALT = 30                # K 敏感性
+ELO_K = 30                    # 主 K 因子 (P-E1: 20→30, 时间切分样本外验证更优)
+ELO_K_ALT = 20                # K 敏感性对照列 (与主列互换)
 ELO_HOME_ADV = 65.0           # 主场优势(Elo 点)
+ELO_GD_WEIGHTED = True        # P-E1: 净胜球加权, 区分 1-0 与 5-0 的信息量
 # 非联赛赛事识别关键字（这些比赛不计入联赛内滚动, 但计入 Elo）
 CUP_KEYWORDS = ('杯', '欧冠', '欧罗巴', '欧协', '亚冠', '亚足联', '解放者', '南美',
                 '超级杯', '预选', '资格', '世预', '欧国联', '友谊', '国际')
@@ -565,6 +566,22 @@ def _expected_home(elo_h, elo_a, home_adv):
     return 1.0 / (1.0 + 10 ** ((elo_a - (elo_h + home_adv)) / 400.0))
 
 
+def _gd_factor(goal_diff):
+    """净胜球加权系数 (FIFA/WorldFootballElo 口径)
+
+    1 球以内 ×1.0, 2 球 ×1.5, >=3 球 ×(11+gd)/8 (上限约 2.4)。
+    让 5-0 的 Elo 更新量显著大于 1-0, 避免大胜信息被浪费。
+    """
+    if not ELO_GD_WEIGHTED:
+        return 1.0
+    gd = abs(int(goal_diff or 0))
+    if gd <= 1:
+        return 1.0
+    if gd == 2:
+        return 1.5
+    return (11.0 + gd) / 8.0
+
+
 def build_derived(conn, now=None):
     """只从真实赛果滚动生成 team_rolling_stats / team_elo_history"""
     now = now or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -636,12 +653,13 @@ def build_derived(conn, now=None):
         e_h, e_a = elo.get(hk, ELO_BASE), elo.get(ak, ELO_BASE)
         k3_h, k3_a = elo30.get(hk, ELO_BASE), elo30.get(ak, ELO_BASE)
         s_home = 1.0 if res == 'H' else (0.5 if res == 'D' else 0.0)
+        gd_w = _gd_factor(hs - as_)   # P-E1: 净胜球加权
         ex_h = _expected_home(e_h, e_a, ELO_HOME_ADV)
         ex30_h = _expected_home(k3_h, k3_a, ELO_HOME_ADV)
-        post_h = e_h + ELO_K * (s_home - ex_h)
-        post_a = e_a + ELO_K * ((1 - s_home) - (1 - ex_h))
-        post30_h = k3_h + ELO_K_ALT * (s_home - ex30_h)
-        post30_a = k3_a + ELO_K_ALT * ((1 - s_home) - (1 - ex30_h))
+        post_h = e_h + ELO_K * gd_w * (s_home - ex_h)
+        post_a = e_a + ELO_K * gd_w * ((1 - s_home) - (1 - ex_h))
+        post30_h = k3_h + ELO_K_ALT * gd_w * (s_home - ex30_h)
+        post30_a = k3_a + ELO_K_ALT * gd_w * ((1 - s_home) - (1 - ex30_h))
         teh_rows.append((home, hid, md, mid, lg, 1, away, round(e_h, 4), round(post_h, 4),
                          round(e_h, 4), round(k3_h, 4), round(post30_h, 4), hs, as_, cross, now))
         teh_rows.append((away, aid, md, mid, lg, 0, home, round(e_a, 4), round(post_a, 4),

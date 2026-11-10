@@ -118,6 +118,7 @@ def predict_match(match_num, data, *, runtime):
             'home_name': home_name, 'away_name': away_name,
             'had_min_idx': had_min_idx,
             'league_home_adv_map': runtime['LEAGUE_HOME_ADV'],
+            'league_avg_goals_map': runtime['LEAGUE_AVG_GOALS_MAP'],
         },
         mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'],
         adv_calib=runtime['_ADV_CALIB'], odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'],

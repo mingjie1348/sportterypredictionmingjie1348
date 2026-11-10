@@ -89,9 +89,17 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     # 主场优势: 通过注入参数或本地常量推导
     league_home_adv_map = ctx.get('league_home_adv_map', {})
     elo_hfa = int((league_home_adv_map.get(league, 1.15) - 1.0) * 400)
+    # P-E2: Elo→λ 映射需要联赛场均主/客进球, 由场均总进球×主场系数拆出
+    # (与 lambda_model 主客场拆分口径一致; 缺失时传 None → 走原 HAD 公式)
+    _elo_avg_goals = None
+    _avg_total = ctx.get('league_avg_goals_map', {}).get(league)
+    if _avg_total and _avg_total > 0.5:
+        _hadv = league_home_adv_map.get(league, 1.15)
+        _elo_avg_goals = (_avg_total / 2.0 * _hadv, _avg_total / 2.0 / _hadv)
     elo_probs = elo_probabilities(home_stats, away_stats, h_wr_for_elo, a_wr_for_elo,
                                   league_home_adv=elo_hfa,
-                                  hist_elo_h=_hist_elo_h, hist_elo_a=_hist_elo_a)
+                                  hist_elo_h=_hist_elo_h, hist_elo_a=_hist_elo_a,
+                                  league_avg_goals=_elo_avg_goals)
 
     # 5. 集成融合
     dq = assess_data_quality(sp)

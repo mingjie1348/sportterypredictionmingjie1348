@@ -7,6 +7,11 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from .math import poisson
+
+# P-E2: Elo 差 → λ 强度系数 (时间切分样本外寻优, k=0.7 最优)
+ELO_LAMBDA_K = 0.7
+
 
 def dynamic_dc_rho(lam_h, lam_a, league_rho=None):
     """动态 Dixon-Coles ρ 参数
@@ -99,13 +104,48 @@ def compute_js_agreement(probs_list):
     return round(max(0.0, 1.0 - js / math.log(2)), 3)
 
 
+def _poisson_had(lam_h, lam_a, max_goals=9):
+    """双 Poisson 比分分布 → [主胜, 平, 客胜] (超界概率按归一化吸收)"""
+    p_home = p_draw = p_away = 0.0
+    for i in range(max_goals):
+        pi = poisson(i, lam_h)
+        for j in range(max_goals):
+            p = pi * poisson(j, lam_a)
+            if i > j:
+                p_home += p
+            elif i == j:
+                p_draw += p
+            else:
+                p_away += p
+    total = p_home + p_draw + p_away
+    if total <= 0:
+        return None
+    return [p_home / total, p_draw / total, p_away / total]
+
+
 def elo_probabilities(home_stats, away_stats, home_form_wr, away_form_wr, league_home_adv=65,
-                      hist_elo_h=None, hist_elo_a=None):
+                      hist_elo_h=None, hist_elo_a=None, league_avg_goals=None):
     """Elo 评级概率 (Ultra 5.0 — 第4个概率源)
 
     优先使用历史库真实 Elo，其次从球队统计推导，再用近况微调。
     返回 [P_win, P_draw, P_lose]。
+
+    P-E2: 当 hist_elo 与 league_avg_goals 同时可用时, 走 Elo→λ 映射 —
+      λ_h = 联赛场均主进球 × exp(k·d),  λ_a = 联赛场均客进球 × exp(-k·d)
+      d = (elo_h - elo_a) / 400
+    再由 Poisson 得分分布得出 HAD (平局概率由分布自然产生, 取代原启发式)。
+    任一前提缺失时走原公式, 零变化。
     """
+    if (hist_elo_h is not None and hist_elo_a is not None
+            and league_avg_goals and len(league_avg_goals) == 2
+            and league_avg_goals[0] > 0.3 and league_avg_goals[1] > 0.3):
+        _d = (hist_elo_h - hist_elo_a) / 400.0
+        _lam_h = league_avg_goals[0] * math.exp(ELO_LAMBDA_K * _d)
+        _lam_a = league_avg_goals[1] * math.exp(-ELO_LAMBDA_K * _d)
+        _p = _poisson_had(_lam_h, _lam_a)
+        if _p:
+            return _p
+
     if hist_elo_h is not None and hist_elo_a is not None:
         R_home = hist_elo_h
         R_away = hist_elo_a
