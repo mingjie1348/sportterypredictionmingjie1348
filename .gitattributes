@@ -1,0 +1,16 @@
+# 行尾约定: 文本文件统一以 LF 入库, 避免 Windows 检出时的 CRLF 转换警告与整文件 diff 噪音。
+# 二进制文件必须显式标记, 否则 Git 可能尝试文本合并。
+* text=auto
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.js   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.bat  text eol=crlf
+
+*.db    binary
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.zip   binary

@@ -1,104 +1,90 @@
+# ============================================================
+# 忽略规则 (2026-11-11 重构: 规则数 71 → 67)
+#   删除 10 条: 9 条逐日期规则 (已被 pred_*/report_*/verify_* 通配覆盖)
+#               + predictions/sporttery_history.db (已被 predictions/*.db 覆盖)
+#   新增 6 条: /*.db, *.db-shm, *.db-wal, predictions/prob_state_*,
+#              fusion-status-report/, .screenshots/
+# 约定: 只写"模式"规则, 不要再逐日期/逐场次追加单条规则。
+# 若新增产物路径, 优先用目录或后缀模式, 并在下方对应分区内添加。
+# ============================================================
+
+# --- 语言/工具通用 ---
 __pycache__/
 *.pyc
 *.pyo
-nowscore_cache/
-node_modules/
-*.log
 .DS_Store
-
-# --- 本地运行时产物（不入库）---
+*.log
 *.zip
 *.jpg
-sporttery_ultra_6.5_*/
-predictions/sporttery_history.db
-predictions/swot_data_fast.json
-predictions/swot_links_temp.json
-predictions/team_ratings.json
-predictions/deep_analysis.md
-predictions/history_analysis.md
-predictions/half_full_empirical.json
-predictions/pred_20260725_*.json
-predictions/pred_20260726_210_217.json
-predictions/pred_20260730_*.json
-predictions/report_20260725_*.pdf
-verify_2026072[1235].html
-verify_20260725.pdf
-predictions/verify_*.json
+
+# --- 依赖与缓存 ---
+node_modules/
+nowscore_cache/
+downloaded_files/
+.wbtest_venv/
+predictions/.api_cache/
+
+# --- 数据库 (真库与 WAL/SHM 均不入库; baseline/ 下的只读快照是特例, 已入库) ---
+/*.db
+predictions/*.db
+*.db.bak
+*.db-shm
+*.db-wal
+sporttery.db
 predictions/historical_odds.db.bak
 
-# --- Ultra 7.8: 历史验证报告/中间产物不入库 ---
-verify_*.html
-verify_*.pdf
-predictions/verify-analysis-*/
-predictions/prediction-analysis-*/
-# 所有历史预测JSON和PDF报告(仅保留最新一期)
-predictions/pred_2026072*.json
-predictions/report_2026072*.pdf
-predictions/report_2026072*.html
-
-# --- 数据库文件(大文件, 不入库) ---
-sporttery.db
-*.db.bak
-predictions/*.db
-
-# --- 运行时数据产物(不入库) ---
-predictions/league_calibration.json
-predictions/memory_store.json
-predictions/swot_data_refreshed.json
-
-# --- 所有预测输出和报告(不入库, 仅保留代码) ---
+# --- 预测/报告产物 (通配覆盖所有日期, 不再逐日追加) ---
 predictions/pred_*.json
 predictions/report_*.pdf
 predictions/report_*.html
-
-# --- 临时/调试文件 ---
-downloaded_files/
-# 注意: solve_waf_*.js 是运行必需依赖, 必须纳入版本控制 (ERR-20260731-001/ERR-20260804-001)
-waf_script_*.js
-analysis_report_*.html
-renderData.json
-.wbtest_venv/
-
-# --- 生成报告与产物 ---
-# 2026-11-07 (方案A): 生成物统一归入 outputs/ 且不入库;
-# pred_*.pdf -> outputs/pred_pdf/, bet_guide_*.html -> outputs/bet_guide/,
-# verify_*.pdf / verify_analysis_*.html -> outputs/verify/; 只读基线仍保存在 baseline/
-outputs/
+predictions/verify_*.json
+verify_*.html
+verify_*.pdf
 prediction-analysis-*.html
 verify_analysis_*.html
+analysis_report_*.html
+renderData.json
+outputs/
 
-# 预测归档与 HTML 分析报告目录
+# --- 运行时数据产物 (每次运行重写) ---
+predictions/league_calibration.json
+predictions/memory_store.json
+predictions/swot_data_refreshed.json
+predictions/swot_data_fast.json
+predictions/swot_links_temp.json
+predictions/team_ratings.json
+predictions/half_full_empirical.json
+predictions/prob_state_*
+predictions/build_report.json
+predictions/derived_report.json
+predictions/consistency_*.html
+predictions/*_analysis.json
+predictions/predictions.csv
+predictions/feature_importance.csv
+predictions/backtest_results.json
+predictions/qiumiwu_schedule.json
+
+# --- 中间分析/审查产物 (非代码) ---
+predictions/deep_analysis.md
+predictions/history_analysis.md
+predictions/compare_*.md
 predictions/archive/
+predictions/backups/
 predictions/draw-fix-*/
 predictions/*-review/
 predictions/*-result-review/
 predictions/*-guide-review/
-
-# 分析脚本输出（scripts/analyze_*.py → *_analysis.json）
-predictions/*_analysis.json
-
-# lab/数据采集管线输出 (lab/run_pipeline.py → 训练/回测产物)
-predictions/predictions.csv
-predictions/feature_importance.csv
-predictions/backtest_results.json
-
-# qiumiwu 前瞻赛程缓存 + 对比报告
-predictions/qiumiwu_schedule.json
-predictions/compare_*.md
-
-# 工具/AI 助手产出的审查报告与草稿（非项目代码）
+predictions/verify-analysis-*/
+predictions/prediction-analysis-*/
+fusion-status-report/
+review-260814/
+match-009-swot-analysis/
+.screenshots/
 .workbuddy/
 .trae-html-share-packages/
 code-review-sporttery/
 deep-factor-analysis/
+sporttery_ultra_6.5_*/
 
-# --- 基线补齐 (2026-11-05): 回归库备份与已生成的报告资源包不入库 ---
-predictions/backups/
-review-260814/
-match-009-swot-analysis/
-
-# --- 缓存与重建产物 (2026-11-09): API 缓存 / 历史赔率重建中间产物 / 一致性报告不入库 ---
-predictions/.api_cache/
-predictions/build_report.json
-predictions/derived_report.json
-predictions/consistency_*.html
+# --- WAF 求解脚本为运行必需依赖, 必须入库 (ERR-20260731-001/ERR-20260804-001) ---
+waf_script_*.js
