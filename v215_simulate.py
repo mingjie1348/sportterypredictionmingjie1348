@@ -287,8 +287,9 @@ def run_simulation(date_arg=None, weekday=None):
         elif kind == 'coverage':
             orig = bet.get('orig_bet_type', '')
             if bet.get('merged_main'):
+                _mlegs = bet['legs']
                 print(f"\n  🎯🛡️ 主串+容错合并: {bet['bet_type']} ({bet['n_bets']}注, "
-                      f"4注3串1容1错 + 1注{bet.get('merged_main_type', '4串1')}全中注)")
+                      f"{_mlegs}注{_mlegs - 1}串1容1错 + 1注{bet.get('merged_main_type', f'{_mlegs}串1')}全中注)")
             else:
                 print(f"\n  🛡️ 容错串关: {bet['bet_type']} ({bet['n_bets']}注, 容1错"
                       f"{f', 已由 {orig} 剔除与主串重合的全中注' if orig else ''})")

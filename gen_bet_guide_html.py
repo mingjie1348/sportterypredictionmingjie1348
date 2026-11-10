@@ -77,9 +77,10 @@ def _render_bet_html(bet):
         if orig:
             cond += f"；已由 {orig} 剔除与主串重合的全中注，票内不再重复投同一组合"
         if bet.get('merged_main'):
-            cond = (f"主串 {bet.get('merged_main_type', '4串1')} 与容错串已合并为本票："
-                    f"4 注 3串1（错 1 场仍有奖金）+ 1 注 4串1（全中注），共 5 注，"
-                    f"同一组合不重复投注")
+            _mm = bet['legs']
+            cond = (f"主串 {bet.get('merged_main_type', f'{_mm}串1')} 与容错串已合并为本票："
+                    f"{_mm} 注 {_mm - 1}串1（错 1 场仍有奖金）+ 1 注 {_mm}串1（全中注），"
+                    f"共 {bet['n_bets']} 注，同一组合不重复投注")
     # P-45: 高赔玩法串 (总进球/半全场/比分) 名称带玩法前缀
     _label = _KIND_LABEL.get(kind, "")
     if kind == 'special' and bet.get('special_market'):
@@ -172,7 +173,7 @@ def generate(pred_json=None):
         f'<div class="st s1"><b>{len(candidates)}</b><span>可投注场次</span></div>'
         f'<div class="st s1"><b>{n_single_bets}</b><span>官方单关</span></div>'
         f'<div class="st s2"><b>{main_bet["bet_type"] if main_bet else (cov_bet.get("merged_main_type", "—") if cov_bet and cov_bet.get("merged_main") else "—")}</b>'
-        f'<span>{"主串关" if main_bet else ("主串·已并入4串5" if cov_bet and cov_bet.get("merged_main") else "主串关")}</span></div>'
+        f'<span>{"主串关" if main_bet else ("主串·已并入" + cov_bet["bet_type"] if cov_bet and cov_bet.get("merged_main") else "主串关")}</span></div>'
         f'<div class="st s2"><b>{cov_bet["bet_type"] if cov_bet else "—"}</b>'
         f'<span>{"容错串关(含主串)" if cov_bet and cov_bet.get("merged_main") else "容错串关"}</span></div>'
         f'<div class="st s3"><b>{total_stake:.0f}</b><span>合计投入(元)</span></div>'

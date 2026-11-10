@@ -396,7 +396,10 @@ def build_all_bets(candidates, results=None, meta=None):
     #       容错串恢复完整 4串5 (保留全串注 — 主串已去除, 不存在重复投注),
     #       总投入不变 (4串1=20元 + 4串4=80元 → 4串5=100元)。
     #       并标注 merged_main: 展示层合并显示为一张「主串+容错 4串5」。
-    drop_main_4x1 = False
+    # P-47: 3串1 无条件不再单独出票 — 容错(3串4)触发时按 P-46 同规则合并,
+    #       不触发时主串直接为空 (3串1 赔率偏低且容错串已覆盖其投注价值)。
+    drop_main = False
+    _no_3x1 = (main['bet_type'] == '3串1')
     cov_bet = None
     for need_legs, need_star, cov_type in COVERAGE_RULES:
         if legs < need_legs:
@@ -406,17 +409,17 @@ def build_all_bets(candidates, results=None, meta=None):
             continue
         min_star = min(_gate_score(m.get('star_score')) for m in sample)
         if min_star >= need_star:
-            _keep_full = (main['bet_type'] == '4串1' and need_legs == 4)
+            _keep_full = (main['bet_type'] == f'{need_legs}串1' and need_legs in (3, 4))
             cov_bet = build_coverage_parlay(sample, cov_type, keep_full=_keep_full)
             if cov_bet:
                 cov_bet['kind'] = 'coverage'
-                drop_main_4x1 = _keep_full
+                drop_main = _keep_full
                 if _keep_full:
                     cov_bet['merged_main'] = True
                     cov_bet['merged_main_type'] = main['bet_type']
             break
 
-    if not drop_main_4x1:
+    if not drop_main and not _no_3x1:
         bets.append(main)
     if cov_bet:
         bets.append(cov_bet)
