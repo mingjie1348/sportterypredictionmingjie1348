@@ -240,10 +240,11 @@ def load_schedule_cache() -> Optional[list[dict]]:
     if not SCHEDULE_CACHE.exists():
         return None
     try:
-        data = json.loads(SCHEDULE_CACHE.read_text())
+        # 显式 UTF-8: 默认 locale(GBK) 读 UTF-8 缓存会 UnicodeDecodeError 致整个阶段被跳过
+        data = json.loads(SCHEDULE_CACHE.read_text(encoding='utf-8'))
         if time.time() - data.get("ts", 0) < SCHEDULE_CACHE_TTL:
             return data.get("matches", [])
-    except (json.JSONDecodeError, KeyError):
+    except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
         pass
     return None
 
@@ -254,7 +255,7 @@ def save_schedule_cache(matches: list[dict]):
     SCHEDULE_CACHE.write_text(json.dumps({
         "ts": time.time(),
         "matches": matches,
-    }, ensure_ascii=False, indent=2))
+    }, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def fetch_schedule_from_game_page(force_refresh: bool = False) -> Optional[list[dict]]:
