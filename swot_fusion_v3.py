@@ -19,7 +19,9 @@ SWOT_DATA_FILE = os.path.join(PREDICTIONS_DIR, 'swot_data_refreshed.json')
 # ===== SWOT概率调整参数 (Ultra 6.4) =====
 # SWOT不再只调置信度, 而是直接在胜/负之间迁移概率质量, 平局不受影响
 # (本系统平局本就系统性低估, 不能让SWOT调整再侵蚀平局概率)
-SWOT_SHIFT_PER_POINT = 0.01   # 每评分点 → 概率迁移1pp
+SWOT_SHIFT_PER_POINT = 0.005  # 每评分点 → 概率迁移0.5pp (2026-11-10 离线标定: verify_history
+                              # 114样本 log-loss α扫描 0.9571(α=0)/0.9680(α=0.5)/0.9872(α=1.0),
+                              # 原0.01迁移过度; 方向信号真实(指向胜66%/负57%命中)故保留半速)
 SWOT_MAX_SHIFT = 0.20         # 迁移上限 ±20pp (联赛状态波动大, 12pp仍偏保守; 一蹶不振/触底反弹幅度大)
 SWOT_MIN_DIFF = 2.0           # 评分差低于此值不调整 (噪音区)
 
@@ -30,6 +32,16 @@ SWOT_FLIP_DIFF = 6.0     # 评分差≥6 视为强信号, 允许方向翻转 (�
 SWOT_FLIP_MARGIN = 0.05  # 翻转后反超安全余量 5pp
 SWOT_FLIP_MAX = 0.35     # 翻转迁移上限 35pp (防止过度极端)
 
+# SWOT升级 (2026-11-10): 方向3 来源分级
+# stats 来源(统计数据兜底生成的"伪情报", 与模型自身统计输入重叠)降权:
+# 评分×0.5 且禁止触发方向翻转; leisu(真实情报)/manual(人工)全权
+SWOT_STATS_WEIGHT = 0.5
+
+# SWOT升级 (2026-11-10): 方向4 市场一致性护栏
+# 常规迁移方向与市场热门方向相反时, 迁移幅度收敛一半
+# (翻转分支已由 Ultra 13.16 市场优先护栏整体拦截, 此处只处理非翻转移)
+SWOT_MARKET_DAMP = 0.5
+
 
 def _parse_pct(v):
     """健壮解析百分比字符串(如 '33%' / '33.5%'), 失败返回0"""
@@ -39,14 +51,134 @@ def _parse_pct(v):
         return 0
 
 
+# ===== SWOT升级 (2026-11-10): 方向1 子句级语义评分 / 方向3 来源分级 =====
+# 伤停/停赛等利空词在同句伴随恢复类表述时, 语义反转为利好 ("伤愈复出"≠"伤缺")
+_SWOT_RE_RECOVERY = re.compile(
+    r'伤愈|复出|康复|痊愈|解禁|恢复(训练|合练|出战|比赛)|回归|重返|重新进入|进入.*大名单|'
+    r'有望(出战|出场|重新)|可以(出战|出场)|止住|终结?.*(连败|不胜|颓势)|走出(低迷|颓势)|反弹')
+# 利空关键词 (伤停/停赛/患病)
+_SWOT_RE_ABSENCE = re.compile(r'伤|缺阵|缺席|停赛|无法出战|无法出场|患病|染病|休战|骨折|手术|转会|流失')
+# 否定伤病 ("无伤病困扰"≠利空)
+_SWOT_RE_NO_INJURY = re.compile(r'无伤病|无伤员|无新增|没有.{0,4}伤|阵容齐整|全员健康|无人缺阵|伤员清零')
+# 不确定性降权 (出战成疑 ≠ 确认缺阵)
+_SWOT_RE_DOUBT = re.compile(r'出战成疑|存疑|能否.{0,4}(出场|出战|上场|登场)|尚未确认|存在伤情疑问')
+# 主体程度: 主力/队长/核心加重, 轮换/替补减轻
+_SWOT_RE_KEY_PLAYER = re.compile(r'主力|队长|核心|头号|绝对主力|一门|当家')
+_SWOT_RE_ROTATION = re.compile(r'轮换|替补|年轻|小将|边缘')
+# 多人缺阵加重
+_SWOT_RE_MULTI = re.compile(r'两名|三人|双双|多名|多人|\d+人|均因|同时')
+# 状态词
+_SWOT_RE_FORM_HOT = re.compile(r'出色|回升|不败|连胜|火热|回暖|神勇|大胜|完胜')
+_SWOT_RE_FORM_COLD = re.compile(r'低迷|下滑|一胜难求|连败|不胜|颓势|萎靡|惨败|落败')
+# 排名/进防守门员级信号 (保留原规则)
+_SWOT_RE_RANK_TOP = re.compile(r'排名联赛第[12](?!\d)')
+
+
+def _swot_clause_score(item):
+    """单条情报的子句级内容分 (方向1 语义升级)
+
+    返回 (score, matched): score 为内容分; matched=False 表示无关键词命中,
+    调用方应回退列表基础分 (strengths +1.0 / weaknesses -0.8)。
+
+    规则:
+      1. 按 ，。；、 切子句, 逐句判定极性, 避免长句中"伤"字误伤整句
+      2. 同句 利空词+恢复类词 → 利好 +1.0 ("伤愈复出"/"止住颓势")
+      3. 否定伤病 ("无伤病"/"阵容齐整") → 利好 +0.5, 不判罚
+      4. 确认缺阵: 主力/队长 -2.5, 普通 -2.0, 轮换/替补 -1.2, 出战成疑 -0.8,
+         多人缺阵 ×1.3
+      5. 状态火热 +1.5 / 状态低迷 -1.5 (伴随恢复类词时反转)
+      6. 排名联赛第1/2 +2.0; 进失球极端值 ±1.5; 交锋占优 +1.5 / 下风 -1.0
+      幅度控制: 同向多子句不叠加 — 取最利/最害各一条相加 (贴近旧版单条目单触发量级)
+    """
+    if not item or not isinstance(item, str):
+        return 0.0, False
+    clauses = re.split(r'[，。；、；,.]', item)
+    pos_best = 0.0   # 最利好子句分
+    neg_best = 0.0   # 最利空子句分 (负值)
+    matched = False
+    for idx, cl in enumerate(clauses):
+        if not cl:
+            continue
+        has_abs = bool(_SWOT_RE_ABSENCE.search(cl))
+        has_rec = bool(_SWOT_RE_RECOVERY.search(cl))
+        has_doubt = bool(_SWOT_RE_DOUBT.search(cl))
+        # 跨子句上下文: 利空句的紧随子句常带恢复/存疑表述
+        # ("因停赛无法指挥, 本场解禁复出" / "主力受伤, 本场出战成疑")
+        nxt = clauses[idx + 1] if idx + 1 < len(clauses) else ''
+        if not has_rec and has_abs and nxt and _SWOT_RE_RECOVERY.search(nxt):
+            has_rec = True
+        if not has_doubt and has_abs and nxt and _SWOT_RE_DOUBT.search(nxt):
+            has_doubt = True
+        c = 0.0
+        if _SWOT_RE_NO_INJURY.search(cl):
+            c = 0.5                     # 否定伤病: 明确利好
+            matched = True
+        elif has_abs and has_rec:
+            c = 1.0                     # 伤愈复出/解禁复出/康复回归
+            matched = True
+        elif has_abs:
+            matched = True
+            if has_doubt:
+                c = -0.8                # 出战成疑/存疑: 不确定, 降权
+            else:
+                c = -2.0
+                if _SWOT_RE_KEY_PLAYER.search(cl):
+                    c = -2.5            # 主力/队长/核心缺阵
+                elif _SWOT_RE_ROTATION.search(cl):
+                    c = -1.2            # 轮换/替补缺阵
+                if _SWOT_RE_MULTI.search(cl):
+                    c *= 1.3            # 多人缺阵
+        elif has_doubt and ('出' in cl or '伤' in item):
+            c = -0.8                    # 纯"出战成疑"句
+            matched = True
+        elif has_rec:
+            c = 0.8                     # 纯恢复/转折句
+            matched = True
+        elif _SWOT_RE_FORM_COLD.search(cl):
+            c = -1.5
+            matched = True
+        elif _SWOT_RE_FORM_HOT.search(cl):
+            c = 1.5
+            matched = True
+        if c > pos_best:
+            pos_best = c
+        if c < neg_best:
+            neg_best = c
+    score = pos_best + neg_best
+    # 排名/进失球/交锋: 全句级 (保留原检查逻辑, 与子句分叠加)
+    if _SWOT_RE_RANK_TOP.search(item):
+        score += 2.0
+        matched = True
+    if '进球数第1多' in item or '进球数第2多' in item:
+        score += 1.5
+        matched = True
+    elif '失球数第1少' in item or '失球数第2少' in item:
+        score += 1.5
+        matched = True
+    elif '进球数第1少' in item or '失球数第1多' in item:
+        score -= 1.5
+        matched = True
+    if ('交锋' in item or '面对' in item):
+        # 先查下风/劣势: "1胜2平3负处于下风"尾部常带"优势/不败"等字样的转折描述
+        if '下风' in item or '劣势' in item:
+            score -= 1.0
+            matched = True
+        elif '占优' in item or '优势' in item or '不败' in item:
+            score += 1.5
+            matched = True
+    return score, matched
+
+
 def determine_swot_lean_v3(swot_data):
     """v3: 优化SWOT倾向判断
-    
+
     改进点:
     1. 加权评分: 优势条目数量+质量(关键情报权重更高)
     2. 走势数据作为强信号(>15%差异直接定向)
     3. 交锋记录作为关键因素
     4. 伤停信息作为重要权重
+    5. (2026-11-10 升级) 条目内容分: 子句级极性/否定恢复/程度分级,
+       命中关键词的条目用内容分替代列表基础分, 避免"伤愈复出"误判为利空
     """
     home_s = swot_data.get('home_strengths', [])
     home_w = swot_data.get('home_weaknesses', [])
@@ -54,58 +186,23 @@ def determine_swot_lean_v3(swot_data):
     away_w = swot_data.get('away_weaknesses', [])
     # 历史交锋 (原字段名 trend, 向后兼容: 优先读新字段 h2h, 再回退旧字段)
     trend = swot_data.get('h2h') or swot_data.get('trend') or {}
-    
+
     home_pct = _parse_pct(trend.get('home_win_pct', '0%')) if trend else 0
     away_pct = _parse_pct(trend.get('away_win_pct', '0%')) if trend else 0
-    
-    # 评分系统
-    home_score = 0
-    away_score = 0
-    
-    # 1. 条目数量评分 (每条+1)
-    home_score += len(home_s) * 1.0
-    away_score += len(away_s) * 1.0
-    home_score -= len(home_w) * 0.8
-    away_score -= len(away_w) * 0.8
-    
-    # 2. 关键情报加权
-    def check_key_intel(items):
-        bonus = 0
-        for item in items:
-            # 联赛排名相关 (第1/第2 = 强信号)
-            # 修复: 用负向前瞻排除 "第10"/"第20" 等双位数误匹配 (原 '第1' in 会命中'第10')
-            if re.search(r'排名联赛第[12](?!\d)', item):
-                bonus += 2.0
-            # 进攻/防守极端值
-            elif '进球数第1多' in item or '进球数第2多' in item:
-                bonus += 1.5
-            elif '失球数第1少' in item or '失球数第2少' in item:
-                bonus += 1.5
-            elif '进球数第1少' in item or '失球数第1多' in item:
-                bonus -= 1.5
-            # 交锋记录
-            elif '交锋' in item or '面对' in item:
-                if '占优' in item or '优势' in item or '不败' in item:
-                    bonus += 1.5
-                elif '下风' in item or '劣势' in item:
-                    bonus -= 1.0
-            # 伤停信息 (Ultra 13.0: -1.0→-2.0, 核心球员缺阵直接改变进球预期, 场上最直接信号)
-            elif '伤' in item or '缺阵' in item or '转会' in item or '流失' in item:
-                bonus -= 2.0
-            # 状态出色 (Ultra 13.0: +1.0→+1.5, 状态火热直接影响攻防效率)
-            elif '出色' in item or '回升' in item or '不败' in item:
-                bonus += 1.5
-            # 状态低迷 (Ultra 13.0: -0.8→-1.5, 与状态出色对称)
-            elif '低迷' in item or '下滑' in item or '一胜难求' in item:
-                bonus -= 1.5
-        return bonus
-    
-    home_score += check_key_intel(home_s)
-    home_score += check_key_intel(home_w)
-    away_score += check_key_intel(away_s)
-    away_score += check_key_intel(away_w)
-    
-    # 3. 走势数据 (强信号)
+
+    def _list_score(items, base):
+        """列表基础分 + 内容分替代: 命中关键词的条目用内容分, 否则用基础分"""
+        total = 0.0
+        for it in items:
+            cs, hit = _swot_clause_score(it)
+            total += cs if hit else base
+        return total
+
+    # 1. 条目评分: 有利情报基础+1.0/条, 不利情报基础-0.8/条; 内容分命中则替代
+    home_score = _list_score(home_s, 1.0) + _list_score(home_w, -0.8)
+    away_score = _list_score(away_s, 1.0) + _list_score(away_w, -0.8)
+
+    # 2. 走势数据 (强信号)
     trend_diff = home_pct - away_pct
     if abs(trend_diff) > 15:
         if trend_diff > 0:
@@ -160,10 +257,10 @@ def _parse_wdl_str(p_str):
     return vals
 
 
-def apply_swot_prob_shift(wdl, home_score, away_score):
+def apply_swot_prob_shift(wdl, home_score, away_score, allow_flip=True, market_fav=None):
     """SWOT评分差 → HAD概率迁移 (Ultra 13.3: 支持方向翻转)
 
-    原理: 
+    原理:
       - 评分差大(>=MIN_DIFF): 胜/负之间直接转移概率质量 s, 平局概率固定不变
       - 评分差极大(>=FLIP_DIFF)且方向相反: 翻转方向 — SWOT作为最实时信息
         直接覆盖常规模型(xG/排名)的方向判断, "该翻转时就翻转"
@@ -171,8 +268,11 @@ def apply_swot_prob_shift(wdl, home_score, away_score):
       - 有界(常规±20pp/翻转±35pp)、方向恒正确、概率和恒为1
 
     参数: wdl = [p_win, p_draw, p_lose]
-    返回: (new_wdl, shift, applied)
+          allow_flip: 是否允许翻转分支 (方向3: stats来源禁翻转)
+          market_fav: 市场热门方向 '胜'/'负'/None (方向4: 逆市场迁移幅度减半)
+    返回: (new_wdl, shift, applied, damped)
         applied=False 表示评分差不足未调整, new_wdl原样返回
+        damped=True 表示迁移被市场护栏减半
     """
     diff = home_score - away_score
     if abs(diff) < SWOT_MIN_DIFF:
@@ -184,13 +284,14 @@ def apply_swot_prob_shift(wdl, home_score, away_score):
         max_from_l = max(0.0, l - 0.02)
         boost = min(DRAW_BOOST, max_from_w, max_from_l)
         if boost >= 0.005:
-            return [w - boost, d + 2 * boost, l - boost], boost, True
-        return list(wdl), 0.0, False
+            return [w - boost, d + 2 * boost, l - boost], boost, True, False
+        return list(wdl), 0.0, False, False
 
     w, d, l = wdl
 
     # Ultra 13.3: 强信号方向翻转 (评分差≥FLIP_DIFF 且 SWOT方向与当前主导相反)
-    if abs(diff) >= SWOT_FLIP_DIFF:
+    # 方向3: stats来源禁止翻转 (伪情报不得推翻模型方向)
+    if allow_flip and abs(diff) >= SWOT_FLIP_DIFF:
         cur_dir = _wdl_dir(wdl)
         swot_dir = '胜' if diff > 0 else '负'
         if cur_dir != swot_dir:
@@ -205,13 +306,20 @@ def apply_swot_prob_shift(wdl, home_score, away_score):
                 shift = min(need, SWOT_FLIP_MAX, max(0.0, w - 0.02))
             if shift >= 0.005:
                 if swot_dir == '胜':
-                    return [w + shift, d, l - shift], shift, True
+                    return [w + shift, d, l - shift], shift, True, False
                 else:
-                    return [w - shift, d, l + shift], -shift, True
-            return list(wdl), 0.0, False
+                    return [w - shift, d, l + shift], -shift, True, False
+            return list(wdl), 0.0, False, False
 
     # 常规迁移 (评分差在 MIN_DIFF~FLIP_DIFF 之间, 或方向一致时)
     shift = max(-SWOT_MAX_SHIFT, min(SWOT_MAX_SHIFT, diff * SWOT_SHIFT_PER_POINT))
+    # 方向4: 市场一致性护栏 — 迁移方向与市场热门相反时幅度减半
+    # shift>0 = 往胜迁移; shift<0 = 往负迁移
+    damped = False
+    if market_fav in ('胜', '负') and abs(shift) >= 0.005:
+        if (shift > 0 and market_fav == '负') or (shift < 0 and market_fav == '胜'):
+            shift *= SWOT_MARKET_DAMP
+            damped = True
     # 边界保护: 任一侧概率不低于2%
     # 注意: max(0.0, ...) 防止 w/l 已低于2% 时 -(w-0.02) 为正导致方向翻转 (M19)
     if shift > 0:
@@ -219,14 +327,14 @@ def apply_swot_prob_shift(wdl, home_score, away_score):
         max_shift_up = max(0.0, l - 0.02)
         shift = min(shift, max_shift_up)
         if abs(shift) < 0.005:
-            return list(wdl), 0.0, False
+            return list(wdl), 0.0, False, False
     else:
         # 下迁移: 从胜(win)侧取概率, 胜侧概率不低于2%
         max_shift_down = max(0.0, w - 0.02)
         shift = max(shift, -max_shift_down)
         if abs(shift) < 0.005:
-            return list(wdl), 0.0, False
-    return [w + shift, d, l - shift], shift, True
+            return list(wdl), 0.0, False, False
+    return [w + shift, d, l - shift], shift, True, damped
 
 
 def _fmt_wdl(wdl):
@@ -330,14 +438,27 @@ def fuse_swot_into_predictions(pred_file):
         
         # 计算SWOT倾向
         lean, home_score, away_score = determine_swot_lean_v3(swot_data)
-        
+
+        # 方向3: 来源分级 — stats(统计数据兜底)降权且禁翻转; leisu/manual 全权
+        _src = str(swot_data.get('source', 'leisu') or 'leisu')
+        _is_stats = (_src == 'stats')
+        if _is_stats:
+            home_score *= SWOT_STATS_WEIGHT
+            away_score *= SWOT_STATS_WEIGHT
+        _allow_flip = not _is_stats
+
         # ===== Ultra 6.4: SWOT直接调整HAD概率 (logit空间) =====
         had = result.get('HAD', {})
         orig_model_dir = had.get('dir', '')  # 一致性判断必须对比调整前的原始方向
         prob_adjust = None
         wdl = _parse_wdl_str(had.get('p', ''))
         if wdl:
-            new_wdl, delta, applied = apply_swot_prob_shift(wdl, home_score, away_score)
+            # 方向4: 市场热门方向 (market_first启用时) 传入迁移护栏
+            _mf0 = had.get('market_first') or {}
+            _market_fav = _mf0.get('fav_dir') if _mf0.get('enabled') else None
+            new_wdl, delta, applied, damped = apply_swot_prob_shift(
+                wdl, home_score, away_score,
+                allow_flip=_allow_flip, market_fav=_market_fav)
             # ===== Ultra 13.16 (2026-08-16): 市场优先护栏 — SWOT写回不得推翻四策主推 =====
             # 45场官方核对实证: 与热门分歧且模型领先<15pp时命中仅20%(同场热门40%)。
             # 四策可能把主推拉回热门(偏离门槛/禁平), 而融合P的argmax仍在原方向;
@@ -366,6 +487,7 @@ def fuse_swot_into_predictions(pred_file):
                     'old_dir': old_dir,
                     'new_dir': new_dir,
                     'flipped': old_dir != new_dir,
+                    'market_damped': damped,   # 方向4: 逆市场迁移已减半
                 }
                 # 写回HAD概率与方向
                 had['p'] = _fmt_wdl(new_wdl)
@@ -384,7 +506,9 @@ def fuse_swot_into_predictions(pred_file):
                     if len(nums) == 3:
                         sc_vals = [float(x) / 100 for x in nums]
                         if all(v > 0 for v in sc_vals):
-                            new_sc, _, _ = apply_swot_prob_shift(sc_vals, home_score, away_score)
+                            new_sc, _, _, _ = apply_swot_prob_shift(
+                                sc_vals, home_score, away_score,
+                                allow_flip=_allow_flip, market_fav=_market_fav)
                             sc['wdl'] = f"{new_sc[0]*100:.1f}/{new_sc[1]*100:.1f}/{new_sc[2]*100:.1f}"
         
         # 当前模型方向 (概率调整后)
@@ -521,7 +645,9 @@ def fuse_swot_into_predictions(pred_file):
             'prob_adjust': prob_adjust,
             'consistency': consistency,
             'conf_adjust': conf_adjust,
-            'fusion_advice': fusion_advice,
+            'fusion_advice': fusion_advice + (
+                f' [来源:统计数据生成, 评分×{SWOT_STATS_WEIGHT}且禁翻转]' if _is_stats else ''),
+            'source': _src,  # 方向3: 来源分级标注 (leisu/stats/manual*)
             'source_url': swot_data.get('swot_url', ''),
             'fused_at': now_str,
             'h2h': trend,
