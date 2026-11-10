@@ -395,6 +395,7 @@ def build_all_bets(candidates, results=None, meta=None):
     # P-46: 主串为 4串1 且 4 场容错触发时, 不再单独出 4串1 主串票;
     #       容错串恢复完整 4串5 (保留全串注 — 主串已去除, 不存在重复投注),
     #       总投入不变 (4串1=20元 + 4串4=80元 → 4串5=100元)。
+    #       并标注 merged_main: 展示层合并显示为一张「主串+容错 4串5」。
     drop_main_4x1 = False
     cov_bet = None
     for need_legs, need_star, cov_type in COVERAGE_RULES:
@@ -410,6 +411,9 @@ def build_all_bets(candidates, results=None, meta=None):
             if cov_bet:
                 cov_bet['kind'] = 'coverage'
                 drop_main_4x1 = _keep_full
+                if _keep_full:
+                    cov_bet['merged_main'] = True
+                    cov_bet['merged_main_type'] = main['bet_type']
             break
 
     if not drop_main_4x1:

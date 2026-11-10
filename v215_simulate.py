@@ -286,8 +286,12 @@ def run_simulation(date_arg=None, weekday=None):
             print(f"\n  🎯 串关决策: {bet['bet_type']} (最高{bet['legs']}场)")
         elif kind == 'coverage':
             orig = bet.get('orig_bet_type', '')
-            print(f"\n  🛡️ 容错串关: {bet['bet_type']} ({bet['n_bets']}注, 容1错"
-                  f"{f', 已由 {orig} 剔除与主串重合的全中注' if orig else ''})")
+            if bet.get('merged_main'):
+                print(f"\n  🎯🛡️ 主串+容错合并: {bet['bet_type']} ({bet['n_bets']}注, "
+                      f"4注3串1容1错 + 1注{bet.get('merged_main_type', '4串1')}全中注)")
+            else:
+                print(f"\n  🛡️ 容错串关: {bet['bet_type']} ({bet['n_bets']}注, 容1错"
+                      f"{f', 已由 {orig} 剔除与主串重合的全中注' if orig else ''})")
         elif kind == 'special':
             # P-45: 高赔玩法 4串5 (总进球/半全场/比分)
             print(f"\n  🎲 高赔串·{bet.get('special_market', '')}: {bet['bet_type']} "
