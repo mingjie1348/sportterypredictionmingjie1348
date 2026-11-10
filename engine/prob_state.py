@@ -72,6 +72,14 @@ class ProbState:
                 'final': None,
                 'final_argmax_dir': None,
                 'decided_dir': None,
+                # E 方案: 四源概率快照 (纯写入, 从今天起每场开始积累逐源数据)
+                #   sources: {market, power, poisson, elo} → [p_w, p_d, p_l]
+                #   weights: 融合前四源原始权重 (compute_fuse_weights 输出, 未归一化)
+                'sources': None,
+                'weights_raw': None,
+                # E 方案: Dirichlet 后验 95% 可信区间 [w_lo, w_hi] × [d_lo, d_hi] × [l_lo, l_hi]
+                #   以及有效样本数 n_eff (从四源间离散度估算)
+                'posterior_ci': None,
             },
             'rules': [],
             'hhad': {
@@ -80,6 +88,8 @@ class ProbState:
                 'post_draw_calib_probs': None,
                 'final_probs': None,
                 'final_argmax_dir': None,
+                # E 方案: HHAD 三源快照 (shin/power/poisson_cal, 纯写入)
+                'matrix_sources': None,
             },
             'plays': {
                 'score': None,
@@ -108,6 +118,44 @@ class ProbState:
         """记录最终主推方向 (规则应用后的结论)。"""
         self._d['had']['decided_dir'] = _dir_of(dirs, idx)
 
+    # ---------- E 方案: 四源快照 + 后验不确定性 ----------
+    def set_had_sources(self, sources_dict, weights_raw=None):
+        """纯写入 HAD 四源概率快照。
+
+        sources_dict: {'market':[w,d,l], 'power':[w,d,l], 'poisson':[w,d,l], 'elo':[w,d,l]}
+        weights_raw:  compute_fuse_weights 原始输出 (未归一化), 保留作后续分析
+        """
+        if not sources_dict:
+            return
+        out = {}
+        for k in ('market', 'power', 'poisson', 'elo'):
+            if k in sources_dict:
+                out[k] = _vec(sources_dict[k])
+        if out:
+            self._d['had']['sources'] = out
+        if weights_raw is not None:
+            self._d['had']['weights_raw'] = _vec(weights_raw, nd=4)
+
+    def set_had_posterior_ci(self, ci_dict):
+        """纯写入 Dirichlet 后验 95% 可信区间。
+
+        ci_dict: {
+          'ci': [[w_lo,w_hi], [d_lo,d_hi], [l_lo,l_hi]],  # 95% CI (三向)
+          'n_eff': float,                                  # 有效样本数 (四源间离散度估算)
+          'method': str,                                   # 生成方法描述
+        }
+        """
+        if not ci_dict:
+            return
+        ci = ci_dict.get('ci')
+        if ci and len(ci) == 3:
+            cleaned = [[_r(lo), _r(hi)] for lo, hi in ci]
+            self._d['had']['posterior_ci'] = {
+                'ci_95': cleaned,
+                'n_eff': _r(ci_dict.get('n_eff'), 2),
+                'method': ci_dict.get('method') or 'dirichlet_from_sources',
+            }
+
     # ---------- 规则 ----------
     def record_rule(self, name, before_idx, after_idx, reason=None,
                     stage='had', dirs=_DIRS, extra=None):
@@ -129,6 +177,17 @@ class ProbState:
         vec = _vec(probs)
         self._d['hhad']['matrix_probs'] = vec
         self._d['hhad']['matrix_argmax_dir'] = _dir_of(_HHAD_DIRS, _argmax(vec))
+
+    def set_hhad_matrix_sources(self, sources_dict):
+        """纯写入 HHAD 三源概率快照 (shin/power/poisson_cal)。"""
+        if not sources_dict:
+            return
+        out = {}
+        for k in ('shin', 'power', 'poisson'):
+            if k in sources_dict:
+                out[k] = _vec(sources_dict[k])
+        if out:
+            self._d['hhad']['matrix_sources'] = out
 
     def set_hhad_post_draw_calib(self, probs):
         """记录融合后让球平局校准的概率。"""

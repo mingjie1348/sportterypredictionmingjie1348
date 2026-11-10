@@ -13,6 +13,7 @@ from engine.calibration import calibrate_probabilities, post_fusion_draw_calibra
 from engine.advanced_calibration import apply_advanced_calibration
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.markets import compute_scores
+from engine.bma_weights import dirichlet_ci_from_sources
 from data.history import compute_rest_days, compute_form_score, compute_h2h
 
 
@@ -113,10 +114,34 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     if _xg_missing:
         flags['xg_missing'] = True
         print(f"  [融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.45 (P2真实性分级)")
+
+    # E 方案 (b): 纯写入 — 四源概率快照 (从今天起每场开始积累逐源数据, 零行为变化)
+    if state is not None:
+        try:
+            state.set_had_sources({
+                'market': market_probs,
+                'power': power_probs,
+                'poisson': poisson_calibrated,
+                'elo': elo_probs,
+            }, weights_raw=fuse_weights)
+        except Exception:
+            pass
+
     fused_probs, model_agreement = ensemble_fuse(
         [market_probs, power_probs, poisson_calibrated, elo_probs], weights=fuse_weights)
     js_agreement = compute_js_agreement([market_probs, power_probs, poisson_calibrated, elo_probs])
     p1_w, p1_d, p1_l = fused_probs
+
+    # E 方案 (b): Dirichlet 后验 95% CI — 以 fused_probs 为中心
+    if state is not None:
+        try:
+            _ci = dirichlet_ci_from_sources(
+                [market_probs, power_probs, poisson_calibrated, elo_probs],
+                fused_probs)
+            if _ci:
+                state.set_had_posterior_ci(_ci)
+        except Exception:
+            pass
 
     # 升级2: 赔率→概率 isotonic 校准
     if mu and upgrades and upgrades.get('odds_calibration') and upg_params and upg_params.get('odds_calibrator'):

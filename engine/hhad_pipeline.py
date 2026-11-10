@@ -87,6 +87,16 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
         hhad_dir = hhad_dirs[hhad_final_idx]
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
+
+        # E 方案 (b): HHAD 三源快照 (纯写入, 零行为变化)
+        if state is not None:
+            try:
+                state.set_hhad_matrix_sources({
+                    'shin': hhad_shin, 'power': hhad_power,
+                    'poisson': hhad_poisson_cal,
+                })
+            except Exception:
+                pass
     else:
         hhad_dir = hhad_dirs[hhad_poisson_idx]
         # 记录层: 赔率缺失写 None, 不写 0 (0 会被下游误当成有效赔率)
