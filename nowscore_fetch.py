@@ -562,6 +562,8 @@ def fetch_schedule_bf():
 
 
 _BF_SCHEDULE_CACHE = None
+# sc1/sc2 直连结果进程级记忆 (含失败None): 降级2每场都会问, 直连一次即可
+_SCHEDULE_DIRECT_MEMO = {}
 
 def get_bf_schedules(force_refresh=False):
     """获取bf1.js赛程(解析后, 带进程级缓存)"""
@@ -586,7 +588,7 @@ def fetch_schedule_js(schedule_type='sc1'):
     1. 浏览器预取缓存 (BROWSER_CACHE_DIR/sc1.js)
     2. match_id_map.json 映射文件 (load_match_id_map)
     """
-    # 1. 尝试从浏览器缓存读取
+    # 1. 尝试从浏览器缓存读取 (每次实时检查, 支持运行中外部预写)
     cache_file = os.path.join(BROWSER_CACHE_DIR, f'{schedule_type}.js')
     if os.path.exists(cache_file):
         cache_mtime = os.path.getmtime(cache_file)
@@ -594,10 +596,16 @@ def fetch_schedule_js(schedule_type='sc1'):
         if cache_age < 3600:  # 缓存1小时内有效
             with open(cache_file, 'r', encoding='utf-8') as f:
                 return f.read()
-    
+
     # 2. 直接HTTPS请求 (live子域名, 可能因代理阻止失败)
+    # 每次运行每类赛程直连只试一次: 该通道CDN封锁基本不可用, _fetch_with_retry
+    # 内部已带重试+退避; 避免多场次的降级2路径重复直连同一URL刷WARN+耗时
+    if schedule_type in _SCHEDULE_DIRECT_MEMO:
+        return _SCHEDULE_DIRECT_MEMO[schedule_type]
     url = f'{NOWSCORE_BASE}/data/{schedule_type}.js?{int(time.time() * 1000)}'
-    return _fetch_with_retry(url)
+    result = _fetch_with_retry(url)
+    _SCHEDULE_DIRECT_MEMO[schedule_type] = result
+    return result
 
 
 def fetch_all_schedules():
