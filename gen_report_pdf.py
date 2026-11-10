@@ -496,7 +496,8 @@ def main():
 def build_msn_section(pred_file, styles):
     """M串N 容错过关推荐区块 — 明亮配色"""
     try:
-        from msn_simulator import extract_had_bets, simulate_combo, poisson_binomial_probs, COMBO_TABLE
+        from msn_simulator import (extract_had_bets, simulate_combo, poisson_binomial_probs,
+                                   COMBO_TABLE, parlay_rho)
     except ImportError:
         return None
     try:
@@ -508,13 +509,15 @@ def build_msn_section(pred_file, styles):
             bets = sorted(bets, key=lambda b: b['prob'], reverse=True)[:8]
             M = 8
 
+        # P6: 串关相关性修正 — 同联赛场对相关性显著更高 (实测 0.179 vs 跨联赛 0.019)
+        rho = parlay_rho([b.get('league', '') for b in bets])
         combos = COMBO_TABLE.get(M, {})
-        rows = [(f'{M}串1', simulate_combo(bets, [M]))]
+        rows = [(f'{M}串1', simulate_combo(bets, [M]), simulate_combo(bets, [M], rho=rho))]
         for name, folds in combos.items():
-            rows.append((name, simulate_combo(bets, folds)))
-        rows.sort(key=lambda x: x[1]['roi'], reverse=True)
+            rows.append((name, simulate_combo(bets, folds), simulate_combo(bets, folds, rho=rho)))
+        rows.sort(key=lambda x: x[2]['roi'], reverse=True)
 
-        dist = poisson_binomial_probs([b['prob'] for b in bets])
+        dist = poisson_binomial_probs([b['prob'] for b in bets], rho=rho)
 
         els = [Paragraph('M串N 容错过关推荐 (官方32种组合)', styles['section'])]
 
@@ -527,15 +530,19 @@ def build_msn_section(pred_file, styles):
         legs = ' | '.join(leg_parts)
         els.append(Paragraph(normalize_text(f'串关场次({M}场HAD/HHAD最优): {legs}'), styles['small']))
         dist_str = ' '.join(f"{x}场:{dist[x]:.0%}" for x in range(1, M + 1) if dist[x] >= 0.01)
-        els.append(Paragraph(normalize_text(f'命中场数分布: {dist_str}'), styles['small']))
+        els.append(Paragraph(normalize_text(
+            f'命中场数分布(相关性修正 rho={rho:.2f}): {dist_str}'), styles['small']))
 
-        # 推荐表: 全部组合 (按ROI排序)
+        # 推荐表: 全部组合 (按修正后ROI排序); 中奖概率/期望盈亏/ROI 均给"独立→修正"双值
         header = ['过关方式', '注数', '成本', '中奖条件', '中奖概率', '期望盈亏', 'ROI']
         tbl = [header]
-        for name, r in rows:
+        for name, r, c in rows:
             tbl.append([name, str(r['n_bets']), f"{r['cost']:.0f}元", f"中≥{r['min_fold']}场",
-                        f"{r['p_any_win']:.0%}", f"{r['exp_profit']:+.1f}元", f"{r['roi']:+.1%}"])
-        t = Table(tbl, colWidths=[CW * 0.16, CW * 0.08, CW * 0.12, CW * 0.16, CW * 0.14, CW * 0.17, CW * 0.17])
+                        f"{r['p_any_win']:.0%}→{c['p_any_win']:.0%}",
+                        f"{r['exp_profit']:+.1f}→{c['exp_profit']:+.1f}元",
+                        f"{r['roi']:+.1%}→{c['roi']:+.1%}"])
+        t = Table(tbl, colWidths=[CW * 0.15, CW * 0.07, CW * 0.11, CW * 0.13,
+                                  CW * 0.17, CW * 0.20, CW * 0.17])
         t.setStyle([
             # 明亮绿表头
             ('BACKGROUND', (0, 0), (-1, 0), BG_MSN_HEAD),
@@ -555,13 +562,14 @@ def build_msn_section(pred_file, styles):
         els.append(t)
 
         best_roi = rows[0]
-        best_hit = max(rows, key=lambda x: x[1]['p_any_win'])
+        best_hit = max(rows, key=lambda x: x[2]['p_any_win'])
         els.append(Paragraph(normalize_text(
-            f"按目标: 最高ROI {best_roi[0]}(中奖{best_roi[1]['p_any_win']:.0%}/ROI{best_roi[1]['roi']:+.1%}) | "
-            f"最高命中率 {best_hit[0]}(中奖{best_hit[1]['p_any_win']:.0%}/ROI{best_hit[1]['roi']:+.1%}) | "
+            f"按目标: 最高ROI {best_roi[0]}(中奖{best_roi[2]['p_any_win']:.0%}/ROI{best_roi[2]['roi']:+.1%}) | "
+            f"最高命中率 {best_hit[0]}(中奖{best_hit[2]['p_any_win']:.0%}/ROI{best_hit[2]['roi']:+.1%}) | "
             f"均衡容错1场 选{M}串{M}或{M}串{M + 1}"), styles['small']))
         els.append(Paragraph(normalize_text(
-            '注: EV线性原理下各组合ROI接近, 选择本质是命中率与单注奖金的权衡; 实际奖金以出票时刻SP为准'), styles['small']))
+            '注: 中奖概率/期望盈亏/ROI 均为"独立→相关性修正"双值(实测 rho: 同联赛0.18/跨联赛0.02); '
+            'EV线性原理下各组合ROI接近, 选择本质是命中率与单注奖金的权衡; 实际奖金以出票时刻SP为准'), styles['small']))
         return els
     except Exception as ex:
         print(f'  [M串N] 推荐区块生成失败(不影响报告): {ex}')

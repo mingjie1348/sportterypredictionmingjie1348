@@ -9,7 +9,8 @@
 
 计算方法:
   - 每场取预测文件中的 HAD 主推方向 (SWOT融合后概率 × 官方SP)
-  - 各场命中视为独立事件, 用泊松二项分布DP求"命中场数X"的精确分布
+  - 命中场数X的分布: rho=0 时用泊松二项分布DP (各场独立);
+    P6 起使用等相关 probit 模型 (默认按同联赛/跨联赛实测 rho), 见 PARLAY_RHO_* 常量
   - 每个M串N组合: 中奖概率=P(X≥最小关数), 期望奖金=Σ子注 P(子注全中)×子注奖金
   - EV/ROI = 期望奖金/成本 - 1, 成本=注数×2元×倍数
 
@@ -17,6 +18,7 @@
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -53,9 +55,124 @@ def _build_combo_table():
 
 COMBO_TABLE = _build_combo_table()
 
+# ===== P6 (2026-11-11): 串关相关性修正 =====
+# 各场命中并不独立: 同批预测存在共同冲击 (模型系统性偏差、同轮联赛环境), 且同联赛场次
+# 相关性显著更高。实测 (regression.db + archive, 150 场 / 5 个比赛日, 命中残差等相关):
+#   同联赛场对 0.179 (314 对) | 跨联赛场对 0.019 (2590 对) | 全样本 0.036
+#   按日期聚类 bootstrap: 均值 0.043, 95%CI [0.018, 0.127], P(rho<=0)=0
+# 独立假设会同时低估"全中"与"全错"的尾部概率, 使串关中奖率/EV 失真。
+PARLAY_RHO_CROSS = 0.019        # 跨联赛场对
+PARLAY_RHO_SAME_LEAGUE = 0.179  # 同联赛场对
+PARLAY_RHO_MAX = 0.15           # 等效 rho 上限 (CI 右尾 0.127 之上取整, 防极端外推)
 
-def poisson_binomial_probs(probs):
-    """泊松二项分布: 各场独立命中概率 -> 命中场数X的分布 [P(X=0)..P(X=M)]"""
+
+def _norm_cdf(x):
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _norm_ppf(p):
+    """标准正态分位数 (Acklam 近似, 相对误差 <1.2e-9)"""
+    if p <= 0.0:
+        return -8.0
+    if p >= 1.0:
+        return 8.0
+    a = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
+         1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00]
+    b = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
+         6.680131188771972e+01, -1.328068155288572e+01]
+    c = [-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
+         -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00]
+    d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
+         3.754408661907416e+00]
+    plow = 0.02425
+    if p < plow:
+        q = math.sqrt(-2.0 * math.log(p))
+        return (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / \
+               ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
+    if p > 1.0 - plow:
+        q = math.sqrt(-2.0 * math.log(1.0 - p))
+        return -(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5]) / \
+                ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1.0)
+    q = p - 0.5
+    r = q * q
+    return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q / \
+           (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1.0)
+
+
+def _quad_norm(n=48, span=4.5):
+    """标准正态求积节点/权重 (中点法, 权重归一到 1)
+
+    归一化保证 rho=0 时积分恒等于独立连乘 (与旧实现逐位一致), 不引入近似偏差。
+    """
+    h = 2.0 * span / n
+    raw = []
+    for i in range(n):
+        x = -span + (i + 0.5) * h
+        raw.append((x, math.exp(-0.5 * x * x) * h / math.sqrt(2.0 * math.pi)))
+    s = sum(w for _, w in raw)
+    return [(x, w / s) for x, w in raw]
+
+
+_QUAD = _quad_norm()
+
+
+def parlay_rho(leagues, cap=PARLAY_RHO_MAX):
+    """候选串关的等效相关系数 = 全部场对 rho 的均值 (同联赛对取高值)"""
+    n = len(leagues)
+    if n < 2:
+        return 0.0
+    tot = 0.0
+    for i in range(n):
+        for j in range(i + 1, n):
+            same = leagues[i] and leagues[i] == leagues[j]
+            tot += PARLAY_RHO_SAME_LEAGUE if same else PARLAY_RHO_CROSS
+    return min(tot / (n * (n - 1) / 2.0), cap)
+
+
+def _cell_probs(probs, rho):
+    """等相关 probit 模型: 每个"恰好命中该子集"的单元概率, 下标为命中掩码
+
+    Z_i = sqrt(rho)·G + sqrt(1-rho)·E_i, G/E_i 独立标准正态;
+    给定 G=g 时各场条件独立, 对 g 求积即得单元概率 (和为 1)。
+    """
+    M = len(probs)
+    s0 = math.sqrt(min(max(rho, 0.0), 0.95))
+    s1 = math.sqrt(1.0 - s0 * s0)
+    zs = [_norm_ppf(p) for p in probs]
+    cells = [0.0] * (1 << M)
+    for g, w in _QUAD:
+        cond = [_norm_cdf((z - s0 * g) / s1) for z in zs]
+        for mask in range(1 << M):
+            pr = w
+            for i in range(M):
+                pr *= cond[i] if mask >> i & 1 else (1.0 - cond[i])
+            cells[mask] += pr
+    return cells
+
+
+def _superset_sums(cells, M):
+    """joint[mask] = P(mask 内各场全部命中) = 所有超集单元概率之和"""
+    joint = list(cells)
+    for i in range(M):
+        bit = 1 << i
+        for mask in range(1 << M):
+            if not mask & bit:
+                joint[mask] += joint[mask | bit]
+    return joint
+
+
+def poisson_binomial_probs(probs, rho=0.0):
+    """命中场数X的分布 [P(X=0)..P(X=M)]
+
+    rho=0: 各场独立 (泊松二项 DP, 原实现)
+    rho>0: 等相关 probit 模型 (P6) — 尾部概率变厚, 中间概率变薄
+    """
+    if rho > 0:
+        cells = _cell_probs(list(probs), rho)
+        dist = [0.0] * (len(probs) + 1)
+        for mask, pc in enumerate(cells):
+            dist[bin(mask).count('1')] += pc
+        return dist
     dist = [1.0]
     for p in probs:
         new = [0.0] * (len(dist) + 1)
@@ -94,6 +211,7 @@ def _extract_market_bet(r, key, meta, market):
         'key': key,
         'home': meta.get('home', ''),
         'away': meta.get('away', ''),
+        'league': meta.get('league', ''),
         'dir': raw_dir,
         'prob': float(m[idx]) / 100.0,
         'odds': float(md['odds']),
@@ -129,17 +247,26 @@ def extract_had_bets(pred_file):
     return bets
 
 
-def simulate_combo(bets, folds, unit=2.0):
+def simulate_combo(bets, folds, unit=2.0, rho=0.0):
     """模拟一个M串N组合
 
     bets: 每场的 {prob, odds}
     folds: 子注关数列表 (如 [2,2,2,3])
+    rho: 等效相关系数 (P6); 0 = 各场独立 (原行为, 逐位不变)
     返回: dict(注数/成本/中奖概率/期望奖金/期望盈利/ROI/保底回收分布)
     """
     M = len(bets)
     probs = [b['prob'] for b in bets]
     odds = [b['odds'] for b in bets]
-    dist = poisson_binomial_probs(probs)  # P(X=x)
+    joint = None
+    if rho > 0:
+        cells = _cell_probs(probs, rho)
+        joint = _superset_sums(cells, M)
+        dist = [0.0] * (M + 1)
+        for mask, pc in enumerate(cells):
+            dist[bin(mask).count('1')] += pc
+    else:
+        dist = poisson_binomial_probs(probs)  # P(X=x)
 
     n_bets = len(folds)
     cost = n_bets * unit
@@ -154,6 +281,8 @@ def simulate_combo(bets, folds, unit=2.0):
             for i in idxs:
                 p_sub *= probs[i]
                 o_sub *= odds[i]
+            if joint is not None:
+                p_sub = joint[sum(1 << i for i in idxs)]
             exp_return += p_sub * o_sub * unit
 
     min_fold = min(folds)
@@ -171,6 +300,7 @@ def simulate_combo(bets, folds, unit=2.0):
         'exp_profit': exp_return - cost,
         'roi': roi,
         'dist': dist,
+        'rho': rho,
     }
 
 
@@ -215,34 +345,41 @@ def main():
         M = top_n
 
     combos = COMBO_TABLE.get(M, {})
-    print(f"\n{'=' * 78}")
-    print(f"{'过关方式':<8} {'注数':>4} {'成本':>6} {'中奖条件':>8} {'中奖概率':>8} {'期望奖金':>8} {'期望盈亏':>8} {'ROI':>8}")
-    print(f"{'=' * 78}")
+    leagues = [b.get('league', '') for b in bets]
+    rho = parlay_rho(leagues)
+    n_pairs = M * (M - 1) // 2
+    n_same = sum(1 for i in range(M) for j in range(i + 1, M)
+                 if leagues[i] and leagues[i] == leagues[j])
+    print(f"\n{'=' * 84}")
+    print(f"相关性修正: rho={rho:.3f} (同联赛 {n_same}/{n_pairs} 对; "
+          f"独立假设会低估全中/全错尾部)")
+    print(f"{'过关方式':<7}{'注数':>4}{'成本':>5}   {'中奖概率 独立→修正':<20}{'期望盈亏 独立→修正':<20}{'ROI 独立→修正'}")
+    print(f"{'=' * 84}")
 
     rows = []
     # M串1 基线
-    r1 = simulate_combo(bets, [M])
-    rows.append((f'{M}串1', r1))
+    rows.append((f'{M}串1', simulate_combo(bets, [M]), simulate_combo(bets, [M], rho=rho)))
     for name, folds in combos.items():
-        r = simulate_combo(bets, folds)
-        rows.append((name, r))
+        rows.append((name, simulate_combo(bets, folds), simulate_combo(bets, folds, rho=rho)))
 
-    # 按ROI排序输出
-    rows.sort(key=lambda x: x[1]['roi'], reverse=True)
-    for name, r in rows:
-        print(f"{name:<8} {r['n_bets']:>4} {r['cost']:>6.0f} 中≥{r['min_fold']}场   "
-              f"{r['p_any_win']:>7.1%} {r['exp_return']:>8.1f} {r['exp_profit']:>+8.1f} {r['roi']:>+7.1%}")
+    # 按修正后ROI排序输出
+    rows.sort(key=lambda x: x[2]['roi'], reverse=True)
+    for name, r, c in rows:
+        print(f"{name:<7}{r['n_bets']:>4}{r['cost']:>5.0f}   "
+              f"{r['p_any_win']:>7.1%}→{c['p_any_win']:<11.1%}"
+              f"{r['exp_profit']:>+8.1f}→{c['exp_profit']:<+11.1f}"
+              f"{r['roi']:>+7.1%}→{c['roi']:<+7.1%}")
 
-    print(f"{'=' * 78}")
+    print(f"{'=' * 84}")
     # 命中场数分布
-    dist = poisson_binomial_probs([b['prob'] for b in bets])
-    print("命中场数分布: " + ' '.join(f"{x}场:{dist[x]:.0%}" for x in range(M + 1)))
+    dist = poisson_binomial_probs([b['prob'] for b in bets], rho=rho)
+    print("命中场数分布(相关性修正): " + ' '.join(f"{x}场:{dist[x]:.0%}" for x in range(M + 1)))
 
     best_roi = rows[0]
-    best_hit = max(rows, key=lambda x: x[1]['p_any_win'])
-    print(f"\n按目标选择:")
-    print(f"  最高ROI:   {best_roi[0]} | 中奖概率{best_roi[1]['p_any_win']:.0%} | 期望盈亏{best_roi[1]['exp_profit']:+.1f}元 | ROI{best_roi[1]['roi']:+.1%}")
-    print(f"  最高命中率: {best_hit[0]} | 中奖概率{best_hit[1]['p_any_win']:.0%} | 期望盈亏{best_hit[1]['exp_profit']:+.1f}元 | ROI{best_hit[1]['roi']:+.1%}")
+    best_hit = max(rows, key=lambda x: x[2]['p_any_win'])
+    print(f"\n按目标选择 (以修正值为准):")
+    print(f"  最高ROI:   {best_roi[0]} | 中奖概率{best_roi[2]['p_any_win']:.0%} | 期望盈亏{best_roi[2]['exp_profit']:+.1f}元 | ROI{best_roi[2]['roi']:+.1%}")
+    print(f"  最高命中率: {best_hit[0]} | 中奖概率{best_hit[2]['p_any_win']:.0%} | 期望盈亏{best_hit[2]['exp_profit']:+.1f}元 | ROI{best_hit[2]['roi']:+.1%}")
     print(f"  均衡(容错1): 选 {M}串{M+1} 或 {M}串{M} (错1场仍保大部分奖金)")
     print("注: EV线性原理下各组合ROI接近, 选择本质是[命中率 vs 单注奖金]的权衡;")
     print("    期望值为模型概率下的长期均值, 实际奖金以出票时刻SP为准")
