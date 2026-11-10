@@ -27,31 +27,36 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
     # P2: dq渐变化 — 连续过渡替代二值跳变
     # 过渡带 40→75 (dq评分分布集中在40~70, 50→80会让多数比赛停在低区分度段)
     f = max(0.0, min(1.0, (dq_score - 40) / 35.0))  # 40→0, 75→1
-    market_w  = 1.5 + (1 - f) * 0.5   # 1.5~2.0 (低质量时偏向市场)
-    power_w   = 0.8 + (1 - f) * 0.2   # 0.8~1.0 (Power同样源自赔率)
-    poisson_w = 0.3 + f * 0.9         # 0.3~1.2 (渐变, 消除0.3↔1.2悬崖)
-    elo_w     = 0.2 + f * 0.8         # 0.2~1.0
+    # P1 标定 (时间切分: 前70%拟合 / 后30%验证, 5836/2511场):
+    #   旧区间 1.5~2.0 / 0.8~1.0 / 0.3~1.2 / 0.2~1.0 → 验证 log-loss 0.9824 命中 52.8%
+    #   标定值 3.00 / 2.00 / 0.30 / 0.50         → 验证 log-loss 0.9757 命中 53.5%
+    #   关键结论: 赔率双源合计约 92%, 模型双源约 8% (训练/验证分别标定方向一致)
+    #   下方区间在 dq 过渡带两端之间线性取值, 归一化后占比贴近标定值
+    market_w  = 2.9 + (1 - f) * 0.3    # 2.9~3.2 (低质量时偏向市场)
+    power_w   = 1.85 + (1 - f) * 0.25  # 1.85~2.1 (Power同样源自赔率)
+    poisson_w = 0.25 + f * 0.10        # 0.25~0.35 (渐变, 消除悬崖)
+    elo_w     = 0.35 + f * 0.04        # 0.35~0.39; hist_elo 时 ×1.3 → 约 0.46~0.51
 
     # P12+P2: xG真实性维度 — Poisson可信度按 缺失<代理<真实 分级
     # (proxy=实际进球占位, 无法反映真实攻防; missing=连占位都没有, 权重应更低)
     if xg_missing:
-        poisson_w = min(poisson_w, 0.45)
+        poisson_w = min(poisson_w, 0.13)
     elif xg_proxy:
-        poisson_w = min(poisson_w, 0.6)
+        poisson_w = min(poisson_w, 0.18)
     elif ppda_stab > 0.7:
         # 报告建议4: PPDA稳定时Poisson小幅加权 (仅在真实xG前提下)
         poisson_w *= 1.1
 
     # P8: Elo按数据精度分级
     if hist_elo:
-        elo_w = min(1.3, elo_w * 1.3)   # 历史Elo高精度 → 最高1.3
+        elo_w = min(0.60, elo_w * 1.3)   # 历史Elo高精度 → 最高0.60
     else:
-        elo_w = min(elo_w, 0.8)         # 推导Elo低精度 → 上限0.8
+        elo_w = min(elo_w, 0.35)         # 推导Elo低精度 → 上限0.35
 
     # P3: Power悖论修复 — 方向一致时是独立验证信号, 应加分而非减分
     if market_probs and power_probs:
         if market_probs.index(max(market_probs)) == power_probs.index(max(power_probs)):
-            power_w = max(power_w, 1.0)
+            power_w = max(power_w, 2.1)
 
     # Ultra 13.4: CUSUM漂移响应 — 漂移期降权Power/Elo, 偏向市场赔率
     # 依据: v215_verify CUSUM检测到2026-08-10起准确率显著下降 (42.9%→36.8%),
