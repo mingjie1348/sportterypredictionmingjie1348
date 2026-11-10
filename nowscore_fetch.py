@@ -564,6 +564,32 @@ def fetch_schedule_bf():
 _BF_SCHEDULE_CACHE = None
 # sc1/sc2 直连结果进程级记忆 (含失败None): 降级2每场都会问, 直连一次即可
 _SCHEDULE_DIRECT_MEMO = {}
+# sc1/sc2 直连持久熔断: 该通道被CDN长期封锁(多日100% ConnectionReset),
+# 首次失败后在 BROWSER_CACHE_DIR 落标记文件, 24h内跳过直连,
+# 避免每次运行刷WARN+重试耗时; 浏览器缓存/映射文件路径不受影响
+_SC_DIRECT_BLOCK_FILE = os.path.join(BROWSER_CACHE_DIR, 'sc_direct_block.json')
+_SC_DIRECT_BLOCK_TTL = 24 * 3600
+
+
+def _sc_direct_blocked():
+    try:
+        if os.path.exists(_SC_DIRECT_BLOCK_FILE):
+            return time.time() - os.path.getmtime(_SC_DIRECT_BLOCK_FILE) < _SC_DIRECT_BLOCK_TTL
+    except Exception:
+        pass
+    return False
+
+
+def _mark_sc_direct_blocked(blocked=True):
+    try:
+        if blocked:
+            os.makedirs(BROWSER_CACHE_DIR, exist_ok=True)
+            with open(_SC_DIRECT_BLOCK_FILE, 'w', encoding='utf-8') as f:
+                f.write(str(time.time()))
+        elif os.path.exists(_SC_DIRECT_BLOCK_FILE):
+            os.remove(_SC_DIRECT_BLOCK_FILE)
+    except Exception:
+        pass
 
 def get_bf_schedules(force_refresh=False):
     """获取bf1.js赛程(解析后, 带进程级缓存)"""
@@ -599,12 +625,19 @@ def fetch_schedule_js(schedule_type='sc1'):
 
     # 2. 直接HTTPS请求 (live子域名, 可能因代理阻止失败)
     # 每次运行每类赛程直连只试一次: 该通道CDN封锁基本不可用, _fetch_with_retry
-    # 内部已带重试+退避; 避免多场次的降级2路径重复直连同一URL刷WARN+耗时
+    # 内部已带重试+退避; 避免多场次的降级2路径重复直连同一URL刷WARN+耗时。
+    # 持久熔断: 首次失败落标记, 24h内不再直连 (CDN封锁为长期状态)
+    if _sc_direct_blocked():
+        return None
     if schedule_type in _SCHEDULE_DIRECT_MEMO:
         return _SCHEDULE_DIRECT_MEMO[schedule_type]
     url = f'{NOWSCORE_BASE}/data/{schedule_type}.js?{int(time.time() * 1000)}'
     result = _fetch_with_retry(url)
     _SCHEDULE_DIRECT_MEMO[schedule_type] = result
+    if result:
+        _mark_sc_direct_blocked(False)   # 恢复可用则清除熔断
+    else:
+        _mark_sc_direct_blocked(True)
     return result
 
 
