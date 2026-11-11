@@ -12,6 +12,8 @@
   - 容错串关: 3场≥★★★½→3串4 / 4场≥★★★★→4串5 / 5场≥★★★★½→5串6,
              命中第一条即止 (容1错)
   - 缺失处理: 赔率/概率/星级取不到时一律 None, 该场不入注, 不用固定值兜底
+  - 风险画像: 每票附 rho / p_win / ev / roi (模型自评, 不影响选场与出票优先级)
+  - 敞口上限: 每日总投入 300 元、高赔玩法合计 100 元; 先砍高赔、再砍容错
 
 60/30/10 三票方案已停用: 常量与校验仍保留在 domain/rules.py 不动, 但本模块不再产出
 三票(稳胆/平衡/高命中), 注单结构回到「单关 + 主串 + 容错串」。
@@ -21,8 +23,11 @@
 bet_type 按剔除后的实际结构命名, 结算仍可直接按 M串N 表解析。
 """
 
+import re
 from math import comb
 from itertools import combinations
+
+from msn_simulator import parlay_rho, simulate_combo
 
 # 体彩每注金额与倍数 (原 v215_simulate 同值)
 BET_UNIT = 2
@@ -55,6 +60,8 @@ MAX_LEGS = 5        # 主串最多取前 5 场
 MIN_STAR = 2.0      # 最低 ★★ 才考虑
 SINGLE_MIN_STAR = 4.0   # 官方单关最低 ★★★★
 SINGLE_MAX = 2      # 单关最多 2 场
+DAILY_STAKE_LIMIT = 300     # 每日总投入上限 (元)
+SPECIAL_STAKE_LIMIT = 100   # 每日高赔玩法合计投入上限 (元)
 
 
 def _f(v):
@@ -64,6 +71,17 @@ def _f(v):
         return f if f > 0 else None
     except (TypeError, ValueError):
         return None
+
+
+def _direction_prob(market_data, bet_dir):
+    """从 HAD/HHAD 的三项概率文本中取所选方向, 返回百分数"""
+    values = re.findall(r'(\d+(?:\.\d+)?)\s*%', (market_data or {}).get('p', ''))
+    idx = {'胜': 0, '平': 1, '负': 2,
+           '让胜': 0, '让平': 1, '让负': 2,
+           '受让胜': 0, '受让平': 1, '受让负': 2}.get(bet_dir)
+    if idx is None or len(values) != 3:
+        return None
+    return float(values[idx])
 
 
 def stars_to_score(stars_str):
@@ -154,6 +172,7 @@ def build_candidates(results, meta):
             market = 'HHAD' if option.startswith('HHAD') else 'HAD'
             conf = pb_conf
             bet_dir = _strip_market(option)
+            prob = pb_prob
         else:
             # 回退: 取 HHAD 方向 (通常置信度更高), 缺失再回退 HAD 方向
             option = f'HHAD{hhad_dir}'
@@ -161,12 +180,14 @@ def build_candidates(results, meta):
             conf = hhad_conf
             market = 'HHAD'
             bet_dir = hhad_dir
+            prob = _direction_prob(hhad, bet_dir)
             if not bet_dir or not odds:
                 option = f"HAD{had.get('dir') or ''}"
                 odds = _f(had.get('odds'))
                 conf = had.get('conf') or ''
                 market = 'HAD'
                 bet_dir = had.get('dir') or ''
+                prob = _direction_prob(had, bet_dir)
 
         if not bet_dir or odds is None or odds <= 1.0:
             continue
@@ -188,6 +209,7 @@ def build_candidates(results, meta):
             'bet_dir': bet_dir,
             'odds': odds,
             'conf': conf,
+            'prob': prob,
             'star_score': star_score,
         })
 
@@ -199,7 +221,7 @@ def _mk_legs(selected):
     return [{
         'key': s['key'], 'home': s['home'], 'away': s['away'], 'league': s['league'],
         'market': s['market'], 'option': s['option'], 'bet_dir': s['bet_dir'],
-        'odds': s['odds'], 'conf': s['conf'],
+        'odds': s['odds'], 'conf': s['conf'], 'prob': s.get('prob'),
     } for s in selected]
 
 
@@ -369,13 +391,78 @@ def build_special_parlays(results, meta=None):
     return bets
 
 
+def add_risk_profile(bet):
+    """附加模型自评风险画像: rho / p_win(%) / ev(元) / roi(%)
+
+    p_win 对串关表示“任一子注中奖”概率, 不等于盈利概率; EV/ROI 仅用于风险展示,
+    不参与选场或出票优先级。概率缺失时保留 None, 不用固定值兜底。
+    """
+    legs = bet.get('matches') or []
+    rho = parlay_rho([leg.get('league', '') for leg in legs])
+    bet['rho'] = round(rho, 3)
+    probs = []
+    for leg in legs:
+        try:
+            p = float(leg.get('prob')) / 100.0
+        except (TypeError, ValueError):
+            p = None
+        if p is not None and not 0.0 <= p <= 1.0:
+            p = None
+        probs.append(p)
+
+    sizes = [1] if bet.get('bet_type') == '单关' else \
+        PARLAY_FOLDS.get(len(legs), {}).get(bet.get('bet_type'))
+    stake = _f(bet.get('stake'))
+    multiplier = _f(bet.get('multiplier'))
+    if not legs or any(p is None for p in probs) or not sizes or not stake or not multiplier:
+        bet['p_win'] = bet['ev'] = bet['roi'] = None
+        return bet
+
+    # simulate_combo 的 folds 必须逐个子注展开, 不能只传关数种类。
+    folds = [size for size in sizes for _ in range(comb(len(legs), size))]
+    sim = simulate_combo(
+        [{'prob': p, 'odds': leg['odds']} for p, leg in zip(probs, legs)],
+        folds, unit=BET_UNIT, rho=rho,
+    )
+    ev = sim['exp_return'] * multiplier - stake
+    bet['p_win'] = round(sim['p_any_win'] * 100.0, 1)
+    bet['ev'] = round(ev, 1)
+    bet['roi'] = round(ev / stake * 100.0, 1)
+    return bet
+
+
+def apply_exposure_limits(bets):
+    """执行每日敞口上限: 先砍高赔票, 再砍容错串; 单关与主串不动"""
+    limited = []
+    special_stake = 0.0
+    for bet in bets:
+        if bet.get('kind') == 'special':
+            if special_stake + bet['stake'] > SPECIAL_STAKE_LIMIT:
+                continue
+            special_stake += bet['stake']
+        limited.append(bet)
+
+    while sum(bet['stake'] for bet in limited) > DAILY_STAKE_LIMIT:
+        # 从后往前移除, 保留各票种原有优先顺序。
+        idx = next((i for i in range(len(limited) - 1, -1, -1)
+                    if limited[i].get('kind') == 'special'), None)
+        if idx is None:
+            idx = next((i for i in range(len(limited) - 1, -1, -1)
+                        if limited[i].get('kind') == 'coverage'), None)
+        if idx is None:
+            break
+        limited.pop(idx)
+    return limited
+
+
 def build_all_bets(candidates, results=None, meta=None):
     """唯一注单编排: 官方单关 → 主串 → 容错串
 
-    返回 list[dict], 每项含 kind('single'|'main'|'coverage') 供展示层区分;
+    返回 list[dict], 每项含 kind('single'|'main'|'coverage'|'special') 供展示层区分;
     其余字段与 sim_bets 落库字段一致 (bet_type/legs/stake/multiplier/total_odds/
-    potential_payout/matches), 另加 n_bets(注数)。
+    potential_payout/matches), 另加 n_bets(注数)及模型自评风险画像。
     容错串关按 COVERAGE_RULES 顺序命中第一条即止 (与原 v215_simulate 一致)。
+    最后执行每日总投入/高赔玩法敞口上限, 被裁减的注单不落库、不展示。
     """
     bets = []
 
@@ -388,7 +475,7 @@ def build_all_bets(candidates, results=None, meta=None):
 
     main = build_main_parlay(candidates)
     if main is None:
-        return bets
+        return [add_risk_profile(bet) for bet in apply_exposure_limits(bets)]
     main['kind'] = 'main'
 
     legs = main['legs']
@@ -428,4 +515,4 @@ def build_all_bets(candidates, results=None, meta=None):
     if results:
         bets.extend(build_special_parlays(results, meta))
 
-    return bets
+    return [add_risk_profile(bet) for bet in apply_exposure_limits(bets)]

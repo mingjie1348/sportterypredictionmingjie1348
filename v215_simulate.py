@@ -31,7 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 from engine.bet_decision import (
-    BET_UNIT, MULTIPLIER, STAKE, build_all_bets, build_candidates,
+    BET_UNIT, DAILY_STAKE_LIMIT, MULTIPLIER, SPECIAL_STAKE_LIMIT, STAKE,
+    build_all_bets, build_candidates,
 )
 
 # ===== 配置 =====
@@ -149,6 +150,10 @@ def print_bet_card(bet_id, parlay, pred_file):
     n_bets = parlay.get('n_bets', 1)
     print(f'  类型: {parlay["bet_type"]} ({n_bets}注)  |  投注: {parlay["stake"]}元 ({parlay["multiplier"]}倍/注)')
     print(f'  总赔率: {parlay["total_odds"]}  |  潜在奖金(全中): {parlay["potential_payout"]}元')
+    if parlay.get('p_win') is not None:
+        print(f'  风险画像(模型自评): ρ={parlay["rho"]:.3f} | '
+              f'任一子注中奖={parlay["p_win"]:.1f}% | '
+              f'EV={parlay["ev"]:+.1f}元 | ROI={parlay["roi"]:+.1f}%')
     print('-' * 60)
     for i, m in enumerate(parlay['matches'], 1):
         print(f'  第{i}场 {m["key"]} {m["home"]} vs {m["away"]}')
@@ -302,7 +307,9 @@ def run_simulation(date_arg=None, weekday=None):
         print_bet_card(bet_id, bet, pred_file)
         total += bet['stake']
 
-    print(f"\n  💰 本批次合计投注: {total:.2f}元 (每注 {STAKE} 元 = {BET_UNIT}元 × {MULTIPLIER}倍)")
+    print(f"\n  💰 本批次合计投注: {total:.2f}元 "
+          f"(每日上限{DAILY_STAKE_LIMIT}元, 高赔合计上限{SPECIAL_STAKE_LIMIT}元; "
+          f"每注{STAKE}元 = {BET_UNIT}元 × {MULTIPLIER}倍)")
 
 
 if __name__ == '__main__':

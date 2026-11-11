@@ -42,7 +42,8 @@ _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.ab
 _WEEKDAY_ORDER = {'一': 0, '二': 1, '三': 2, '四': 3, '五': 4, '六': 5, '日': 6}
 
 from engine.bet_decision import (  # noqa: E402
-    BET_UNIT, MULTIPLIER, STAKE, build_all_bets, build_candidates,
+    BET_UNIT, DAILY_STAKE_LIMIT, MULTIPLIER, SPECIAL_STAKE_LIMIT, STAKE,
+    build_all_bets, build_candidates,
 )
 
 # 注单类型 → 展示标签
@@ -87,6 +88,12 @@ def _render_bet_html(bet):
         _label = f"高赔串·{bet['special_market']}"
     if bet.get('merged_main'):
         _label = '主串+容错串'
+    risk_html = ''
+    if bet.get('p_win') is not None:
+        _win_label = '中奖概率' if bet['bet_type'] == '单关' else '任一子注中奖'
+        risk_html = (f'<div class="tk-note">风险画像（模型自评，非收益承诺）：'
+                     f'相关性 ρ={bet["rho"]:.3f} · {_win_label} {bet["p_win"]:.1f}% · '
+                     f'EV {bet["ev"]:+.1f} 元 · ROI {bet["roi"]:+.1f}%</div>')
     return (f'<div class="tk tk-{kind}">'
             f'<div class="tk-head"><span class="tk-name">{_label} '
             f'{bet["bet_type"]}</span>'
@@ -95,7 +102,7 @@ def _render_bet_html(bet):
             f'<div class="tk-legs">{rows}</div>'
             f'<div class="tk-sum">合计赔率 <b>{bet["total_odds"]:.2f}</b>'
             f' · 倍数 {bet["multiplier"]} · 全中潜在奖金 <b>{bet["potential_payout"]:.2f} 元</b></div>'
-            f'<div class="tk-note">{cond}</div></div>')
+            f'{risk_html}<div class="tk-note">{cond}</div></div>')
 
 
 def generate(pred_json=None):
@@ -260,6 +267,8 @@ h1{{font-size:21px;font-weight:800}}
 <b>方向</b>：优先级 primary_bet &gt; HHAD 方向 &gt; HAD 方向；缺失赔率/赔率 ≤1.0 一律不入注（缺失即 None，不用固定值兜底）。<br>
 <b>串数</b>：由选中场次的最低星级决定——全 ★★★★★→5串1，≥★★★★→4串1，≥★★★→3串1，否则 2串1；主串最多取置信度最高的 5 场。<br>
 <b>金额</b>：每注固定 {STAKE} 元（2 元 × 10 倍），容错串总投入 = {STAKE} 元 × 注数。<br>
+<b>敞口</b>：每日总投入 ≤{DAILY_STAKE_LIMIT} 元，高赔玩法合计 ≤{SPECIAL_STAKE_LIMIT} 元；超限先砍高赔票、再砍容错串，单关与主串不削减。<br>
+<b>风险画像</b>：ρ 为串关等效相关系数；p_win 对串关指任一子注中奖概率；EV/ROI 均为模型自评，不参与选场和出票优先级。<br>
 <b>容错串</b>：3 场≥★★★½ → 3串4；4 场≥★★★★ → 4串5；5 场≥★★★★½ → 5串6；按此顺序命中第一条即止。<br>
 <b>票内去重</b>：容错串剔除其中与主串重合的「全串注」（size = 场数），4串5→4串4（4注3串1）、3串4→3串3、5串6→5串5；bet_type 按实际结构标注。<br>
 <b>官方单关</b>：betting_single 且 ★★★★+ 的场次可单场投注，最多 2 场。</div></div>
