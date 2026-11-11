@@ -142,14 +142,32 @@ def pool_margin(odds_list):
     return max(0.0, 1.0 - 1.0 / s) if s > 0 else 0.0
 
 
+# Kelly 仓位参数 (2026-11-11 离线回测标定)
+# 样本: regression.db verify_history+archive 153 场 / 6 个比赛日, HAD 主推方向
+# 实测: 被标记 value 的 24 注 模型p=0.596 / 市场p=0.556 / 实际命中=0.500, ROI=-34.7%
+#       —— "模型比市场准"的假设在价值注单上不成立, 因此先做市场锚定收缩再算 Kelly。
+# 纯调杠杆无效 (λ=0.25→0.125 仅把亏损减半, 机制问题保留), 故保留 1/4 Kelly 不动。
+KELLY_FRACTION = 0.25       # 1/4 Kelly (防破产杠杆, 维持原值)
+KELLY_MARKET_SHRINK = 0.75  # 概率向市场隐含概率 1/odds 收缩的权重
+                            # α 训练/验证同向: 0/-0.0148 → 0.75/-0.0040 → 0.9/-0.0016 (train log/bet)
+                            # α=0.75 时回测 log/bet -0.0077→-0.0019, 最大回撤 0.184→0.046
+KELLY_MAX_STAKE_PCT = 5.0   # 单场仓位硬上限 5% (防长尾赔率下 f* 给出极端仓位)
+
+
 def kelly_criterion(prob, odds, margin=0.0):
-    """四分之一 Kelly 投注比例 + margin 加权 value 判定"""
+    """市场锚定收缩后的 1/4 Kelly 投注比例 + margin 加权 value 判定
+
+    p_eff = (1-α)·prob + α·(1/odds), 再代入标准 Kelly f=(b·p-q)/b。
+    prob == 市场隐含概率时 f 恒为 0 (无 edge 不下注); 仓位上限 KELLY_MAX_STAKE_PCT。
+    返回 dict 结构与旧版一致 (stake_pct/ev/value), 消费方无需改动。
+    """
     b = odds - 1
     if b <= 0:
         return {'stake_pct': 0, 'ev': 0, 'value': False}
-    f = (b * prob - (1 - prob)) / b
-    ev = prob * odds - 1
-    stake = max(0, f * 0.25) * 100
+    p_eff = (1.0 - KELLY_MARKET_SHRINK) * prob + KELLY_MARKET_SHRINK / odds
+    f = (b * p_eff - (1 - p_eff)) / b
+    ev = p_eff * odds - 1
+    stake = min(max(0.0, f * KELLY_FRACTION) * 100, KELLY_MAX_STAKE_PCT)
     value_threshold = margin * 0.3
     return {'stake_pct': round(stake, 1), 'ev': round(ev * 100, 1),
             'value': f > 0 and ev >= value_threshold}
