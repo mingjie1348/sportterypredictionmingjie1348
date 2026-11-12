@@ -1371,6 +1371,8 @@ def confusion_matrix_analysis(verified_matches):
     weighted_f1 = (sum(f1[d] * support[d] for d in directions) / total) if total > 0 else 0
 
     # 零预测类检测: 实际出现过(support>0)但从未被预测的类别 → 系统性漏判
+    # 注: HAD 中"平"长期为零预测是 3 分类 argmax 的结构必然(P平需≥33.3%才能当选,
+    #     真实平局率仅~23%), 非模型缺陷; 详见 engine/four_tier.py 中的实盘验证结论。
     zero_pred_classes = [d for d in directions if pred_count[d] == 0 and support[d] > 0]
 
     # 完整混淆对排名(非对角线, 按次数降序)
