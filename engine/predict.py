@@ -189,7 +189,7 @@ def predict_match(match_num, data, *, runtime):
 
     # ===== 置信度计算 + 庄家意图 (engine.confidence_calc) =====
     _cc = run_confidence_calc(
-        {'had_probs': had_probs, 'hhad_final_probs': hhad_final_probs,
+        {'had_probs': had_probs, 'fused_probs': fused_probs, 'hhad_final_probs': hhad_final_probs,
          'had_min_idx': had_min_idx, 'hhad_final_idx': hhad_final_idx,
          'dq': dq, '_xg_is_proxy': _xg_is_proxy, '_xg_data': _xg_data,
          '_xg_home': _xg_home, '_xg_away': _xg_away, 'scores': scores,

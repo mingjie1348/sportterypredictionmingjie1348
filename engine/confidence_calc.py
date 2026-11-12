@@ -33,7 +33,8 @@ def run_confidence_calc(ctx, *, confidence_fn=compute_confidence,
     _bk_init_odds = sp.get('sporttery_bonus', {}).get('had_init')
     bookmaker_intent = intent_fn(
         had if had_open else None, _bk_init_odds,
-        ctx['had_min_idx'] if had_open else None, had_dirs)
+        ctx['had_min_idx'] if had_open else None, had_dirs,
+        had_probs=ctx.get('fused_probs') or ctx.get('had_probs'))
 
     _conf_ctx = {
         'had_probs': ctx['had_probs'], 'hhad_final_probs': ctx['hhad_final_probs'],

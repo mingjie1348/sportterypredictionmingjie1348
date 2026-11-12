@@ -4,24 +4,24 @@
 """
 
 
-def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '平', '负')):
-    """Ultra 13.12 (2026-08-16): 庄家意图五档标签 — 初赔→即时赔资金动量 × 模型方向
+def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '平', '负'),
+                             had_probs=None):
+    """庄家意图 + 市场概率一致性 (2026-11-12 校准)
 
-    实证基础 (historical_odds.db 体彩HAD 3233场全量检验, 2026-08-16):
-      降赔方向命中38.5% vs 升赔方向28.2% → 相对性成立(压赔方向优于抬赔方向)
-      但绝对性不成立: 降幅≥2%命中36.9%, ≥6%仅34.0%, ≥12%仅26.8%
-        (大幅降赔多发生在长赔冷门侧, favourite-longshot bias, 压得越狠越不能重仓)
-      最优形态: 临场热门+自身被压 = 48.6%命中 (热门获资金确认)
-      最差形态: 热门遭抬赔 = 44.2% (掉4.4pp); 模型方向=升赔方向 = 28.2% (资金黑洞)
-      平赔被压 → 平局率35.8% vs 平赔被抬30.3% (基准32.5%)
+    资金动量五档 (初赔→即时赔 × 模型方向), 置信度增量已按本仓 154 场验证数据校准:
+      strong_confirm 强确认: 模型=热门=压赔方向 → 0★ (旧 +0.5★ 已撤销: 实证 54.7% 不优于无信号 63.0%)
+      confirm       确认:    模型=压赔方向(非热门) → 0★
+      neutral       中性:    三方向变动均<1% → 0★
+      caution       警惕:    模型遭抬赔 或 资金压在别处 → -0.5★
+      fade          弃赛:    模型=最大升赔方向 → -0.5★
 
-    五档 (与置信度联动 ±0.5★):
-      strong_confirm 强确认: 模型方向=临场热门=降赔方向 → +0.5★
-      confirm       确认:    模型方向=降赔方向(非热门)   → 维持
-      neutral       中性:    三方向变动均<1%             → 维持
-      caution       警惕:    模型方向遭抬赔 或 资金压在别处 → -0.5★
-      fade          弃赛:    模型方向=最大升赔方向(资金撤离) → -0.5★ + 红标
-    返回: dict(tier, tier_label, conf_delta, 各方向/幅度/平局信号/note), 数据不足时tier=neutral
+    市场概率一致性 (只惩罚不加奖, 避免过度自信):
+      用 HAD 即时赔反演市场隐含概率, 与模型主推方向概率比较:
+        分歧 > 15pp → 额外 -0.5★
+        分歧 ≤ 15pp → 0 (不加不减)
+
+    返回: dict(tier, tier_label, conf_delta, tier_delta, market_div_pp, market_penalty,
+               各方向/幅度/平局信号/note), 数据不足时 tier=neutral
     """
     _keys = ('h', 'd', 'a')
 
@@ -29,7 +29,8 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
         return bool(d) and all(isinstance(d.get(k), (int, float)) and d.get(k, 0) > 1.01 for k in _keys)
 
     out = {
-        'tier': 'neutral', 'tier_label': '中性', 'conf_delta': 0,
+        'tier': 'neutral', 'tier_label': '中性', 'conf_delta': 0, 'tier_delta': 0,
+        'market_div_pp': None, 'market_penalty': 0,
         'model_dir': had_dirs[model_idx] if isinstance(model_idx, int) and 0 <= model_idx <= 2 else None,
         'fav_dir': None, 'drop_dir': None, 'rise_dir': None,
         'drop_rel_pct': 0.0, 'rise_rel_pct': 0.0, 'model_move_rel_pct': 0.0,
@@ -59,8 +60,29 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
         'draw_drop_pct': round(moves[1], 1),
     })
 
+    # 市场概率一致性: 模型锚定前概率 vs 即时赔反演的市场隐含概率 (与资金动量信号独立计算)
+    market_penalty = 0.0
+    if (isinstance(model_idx, int) and 0 <= model_idx <= 2
+            and isinstance(had_probs, (list, tuple)) and len(had_probs) == 3):
+        try:
+            raw_imp = [1.0 / had_final[k] for k in _keys]
+            imp_sum = sum(raw_imp)
+            market_implied = [x / imp_sum for x in raw_imp]
+            model_p = float(had_probs[model_idx])
+            div_pp = abs(model_p - market_implied[model_idx]) * 100.0
+            out['market_div_pp'] = round(div_pp, 1)
+            if div_pp > 15.0:
+                market_penalty = -0.5
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
+    out['market_penalty'] = market_penalty
+
     if not (drop_sig or rise_sig):
         out['note'] = '三方向变动均<1%, 无有效资金信号'
+        out['conf_delta'] = round(market_penalty, 2)
+        if market_penalty < 0:
+            _mk_note = f"市场分歧{out['market_div_pp']}pp>15pp, 置信度{market_penalty:+.1f}★"
+            out['note'] = (out['note'] + '；' + _mk_note) if out['note'] else _mk_note
         return out
 
     model_drop = _m_ok and moves[model_idx] >= 1.0
@@ -80,10 +102,12 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
 
     labels = {'strong_confirm': '强确认', 'confirm': '确认', 'neutral': '中性',
               'caution': '警惕', 'fade': '弃赛'}
-    deltas = {'strong_confirm': 0.5, 'confirm': 0.0, 'neutral': 0.0, 'caution': -0.5, 'fade': -0.5}
+    deltas = {'strong_confirm': 0.0, 'confirm': 0.0, 'neutral': 0.0, 'caution': -0.5, 'fade': -0.5}
+    tier_delta = deltas[tier]
     out['tier'] = tier
     out['tier_label'] = labels[tier]
-    out['conf_delta'] = deltas[tier]
+    out['tier_delta'] = tier_delta
+    out['conf_delta'] = round(tier_delta + market_penalty, 2)
 
     # Ultra 13.15 (2026-08-16): 三档注解数字用官方核对全量数据(score_verified=1, n=4534)重算
     # 旧数字来自污染期小干净子集; 旧confirm注解的"42.3%"实为降赔方向合并口径(含热门54.1%),
@@ -107,4 +131,7 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
     # Ultra 13.14: 撤销"平赔遭压→平局率35.8%>基准32.5%"注解 (13.12引入)
     # 依据的3233场数据集被污染(bulk源平局率33.1%), 干净子集(n=560)实测方向反转:
     # 平赔压缩→买平EV -25.0%(-2.5σ)。draw_compressed字段保留(事实观测), 不再附带方向性结论。
+    if market_penalty < 0:
+        _mk_note = f"市场分歧{out['market_div_pp']}pp>15pp, 置信度{market_penalty:+.1f}★"
+        out['note'] = (out['note'] + '；' + _mk_note) if out['note'] else _mk_note
     return out
