@@ -2503,11 +2503,17 @@ def init_db():
     safe_alter(conn, 'verify_history', 'pred_model_agreement', 'REAL')
     safe_alter(conn, 'verify_history', 'rps_score', 'REAL')
     safe_alter(conn, 'verify_history', 'log_loss', 'REAL')
+    # Ultra 11.0: HHAD (让球胜平负) 评分补齐
+    safe_alter(conn, 'verify_history', 'hhad_rps_score', 'REAL')
+    safe_alter(conn, 'verify_history', 'hhad_log_loss', 'REAL')
     safe_alter(conn, 'verify_history', 'pb_hit', 'INTEGER')
     safe_alter(conn, 'verify_history', 'pb_option', 'TEXT')
     safe_alter(conn, 'verify_history', 'pb_odds', 'REAL')
     safe_alter(conn, 'verify_stats', 'avg_rps', 'REAL')
     safe_alter(conn, 'verify_stats', 'avg_log_loss', 'REAL')
+    # Ultra 11.0: HHAD (让球胜平负) 汇总评分
+    safe_alter(conn, 'verify_stats', 'avg_hhad_rps', 'REAL')
+    safe_alter(conn, 'verify_stats', 'avg_hhad_log_loss', 'REAL')
     safe_alter(conn, 'verify_stats', 'pb_hits', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'pb_rate', 'REAL')
     # Ultra 6.1: 修复缺失列 + 新增校准/混淆矩阵列
@@ -2699,6 +2705,32 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                         single_ll = round(ll_val, 4)
             except:
                 pass
+        # Ultra 11.0: HHAD (让球胜平负) 单场 RPS + Log Loss
+        # actual_hhad 值域: ['让胜', '让平', '让负'] (与 HAD 顺序一致, RPS 可用同一公式)
+        single_hhad_rps = None
+        single_hhad_ll = None
+        hhad_p = v.get('pred_hhad_p', '')
+        if hhad_p and hhad_p != 'N/A':
+            try:
+                hhad_probs = [float(x.strip().rstrip('%')) / 100 for x in hhad_p.split('/')]
+                if len(hhad_probs) == 3:
+                    actual_hhad = v.get('actual_hhad', '')
+                    hhad_dirs = ['让胜', '让平', '让负']
+                    if actual_hhad in hhad_dirs:
+                        actual_idx_h = hhad_dirs.index(actual_hhad)
+                        actual_h = [0, 0, 0]
+                        actual_h[actual_idx_h] = 1
+                        hhad_rps = 0.0
+                        for i in range(2):
+                            cum_p = sum(hhad_probs[:i+1])
+                            cum_a = sum(actual_h[:i+1])
+                            hhad_rps += (cum_p - cum_a) ** 2
+                        hhad_rps /= 2.0
+                        single_hhad_rps = round(hhad_rps, 4)
+                        hhad_ll = -math.log(max(hhad_probs[actual_idx_h], 1e-10))
+                        single_hhad_ll = round(hhad_ll, 4)
+            except (TypeError, ValueError):
+                pass
         # 计算单场 Brier (二选向口径):
         #   brier = (p_所选项 - hit)^2
         #   p_所选项 = pred_had_p 中 pred_had_dir(预测方向)对应的概率
@@ -2718,12 +2750,15 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                 pass
         c.execute('''UPDATE verify_history SET
                      pred_had_probs=?, pred_difficulty=?, pred_model_agreement=?,
-                     brier_score=?, rps_score=?, log_loss=?, pb_hit=?, pb_option=?, pb_odds=?,
+                     brier_score=?, rps_score=?, log_loss=?,
+                     hhad_rps_score=?, hhad_log_loss=?,
+                     pb_hit=?, pb_option=?, pb_odds=?,
                      pred_had_conf=?, pred_hhad_conf=?, pred_had_p=?, pred_hhad_p=?,
                      actual_had=?, actual_hhad=?, difficulty=?, model_agreement=?
                      WHERE verify_date=? AND match_key=?''',
                   (had_p, difficulty, model_agree,
                    single_brier, single_rps, single_ll,
+                   single_hhad_rps, single_hhad_ll,
                    1 if v.get('pb_hit') else 0, v.get('pb_option', ''),
                    float(v.get('pb_odds') or 0),
                    v.get('pred_had_conf', ''), v.get('pred_hhad_conf', ''),
@@ -2816,6 +2851,16 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     c.execute('''UPDATE verify_stats SET avg_rps=?, avg_log_loss=?, pb_hits=?, pb_rate=?
                  WHERE verify_date=?''',
               (avg_rps, avg_ll, pb_hits_val, pb_rate_val, date_str))
+    # Ultra 11.0: HHAD (让球胜平负) 汇总评分
+    _hhad_rps_vals = [v.get('hhad_rps_score') for v in verified_matches
+                      if v.get('hhad_rps_score') is not None]
+    _hhad_ll_vals = [v.get('hhad_log_loss') for v in verified_matches
+                     if v.get('hhad_log_loss') is not None]
+    _avg_hhad_rps = round(sum(_hhad_rps_vals) / len(_hhad_rps_vals), 4) if _hhad_rps_vals else None
+    _avg_hhad_ll = round(sum(_hhad_ll_vals) / len(_hhad_ll_vals), 4) if _hhad_ll_vals else None
+    c.execute('''UPDATE verify_stats SET avg_hhad_rps=?, avg_hhad_log_loss=?
+                 WHERE verify_date=?''',
+              (_avg_hhad_rps, _avg_hhad_ll, date_str))
     # Ultra 6.1: 校准分析数据
     cal_data = calibration_analysis(verified_matches)
     ece_val = cal_data.get('ece', 0)
