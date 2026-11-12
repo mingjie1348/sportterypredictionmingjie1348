@@ -968,11 +968,13 @@ def calculate_rps(verified_matches):
         
         try:
             probs = [float(x.strip().rstrip('%')) / 100 for x in p_str.split('/')]
-            if len(probs) != 3:
+            if len(probs) != 3 or sum(probs) <= 0:
                 continue
+            # 字符串概率保留位可能造成总和略偏离1, 先归一化保证 proper scoring rule 口径
+            probs = [x / sum(probs) for x in probs]
         except:
             continue
-        
+
         # 实际结果向量: 胜=[1,0,0], 平=[0,1,0], 负=[0,0,1]
         actual_idx = ['胜', '平', '负'].index(pred_dir) if pred_dir in ['胜','平','负'] else -1
         if actual_idx < 0:
@@ -2615,6 +2617,175 @@ footer { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--rule
 """
 
 
+def metric_skill_analysis(verified_matches, market_hit=None, window=20,
+                          market_model_hit=None, market_n=None):
+    """四指标基准技能分 + 时间趋势 — Ultra 17.0
+
+    覆盖 HAD命中率 / HHAD命中率 / RPS / macro-F1:
+      - 基准技能分: 多数类、均匀、气候分布、市场(可选)四类基准
+      - macro-F1 结构上限: 零预测类(如平)使 F1=0, 上限=(3-零预测类数)/3,
+        避免把"结构上限 0.667"误读成"离满分 1.0 还差很远"
+      - 时间趋势: 前后半对比 + 非重叠滚动窗口(默认20场)
+
+    HHAD 口径说明(2026-11-12 核查):
+      分母 = hhad_hit 非 None 且实际让球方向可归一化的场次, 不因 HAD 概率缺失被剔除。
+      覆盖率分母 = 本批至少有一项有效 HAD/HHAD 验证数据的场次。
+      受让胜/受让平/受让负 与 让胜/让平/让负 经 _norm_dir 归一化,
+      仅按 '让胜/让平/让负' 字面过滤会漏掉受让盘, 得出偏低的命中率。
+    """
+    DIRS = ['胜', '平', '负']
+
+    def _parse(s):
+        try:
+            p = [float(x.strip().rstrip('%')) / 100 for x in str(s).split('/')]
+        except Exception:
+            return None
+        if len(p) != 3 or max(p) <= 0:
+            return None
+        t = sum(p)
+        return [x / t for x in p]
+
+    def _rps(p, ai):
+        cp = [p[0], p[0] + p[1]]
+        co = [1.0 if ai == 0 else 0.0, 1.0 if ai <= 1 else 0.0]
+        return sum((a - b) ** 2 for a, b in zip(cp, co)) / 2
+
+    def _macro_f1(cm):
+        f1s = []
+        for k in range(3):
+            tp = cm[k][k]
+            pr = sum(cm[k])
+            sp = sum(cm[j][k] for j in range(3))
+            prec = tp / pr if pr else 0.0
+            rec = tp / sp if sp else 0.0
+            f1s.append(2 * prec * rec / (prec + rec) if prec + rec else 0.0)
+        return f1s
+
+    recs = []
+    for v in verified_matches:
+        p = _parse(v.get('pred_had_p'))
+        actual = v.get('actual_had')
+        pred_dir = v.get('pred_had_dir')
+        had_valid = bool(p and actual in DIRS and pred_dir in DIRS)
+        hhad_hit = v.get('hhad_hit')
+        hhad_ai = _norm_dir(v.get('actual_hhad'))
+        hhad_valid = hhad_hit is not None and hhad_ai in DIRS
+        if not had_valid and not hhad_valid:
+            continue
+        recs.append({
+            'p': p if had_valid else None,
+            'ai': DIRS.index(actual) if actual in DIRS else None,
+            'pi': DIRS.index(pred_dir) if pred_dir in DIRS else None,
+            'hhad_hit': hhad_hit if hhad_valid else None,
+            'hhad_ai': hhad_ai,
+            'date': str(v.get('verify_date') or v.get('date')
+                        or v.get('matchDate') or v.get('match_date') or ''),
+        })
+    had_recs = [x for x in recs if x['p'] is not None]
+    n = len(had_recs)
+    if n < 10:
+        return {'available': False, 'note': f'样本不足(n={n})'}
+
+    def _block(items):
+        had = [x for x in items if x['p'] is not None]
+        m = len(had)
+        if not m:
+            return None
+        cm = [[0] * 3 for _ in range(3)]
+        for x in had:
+            cm[x['pi']][x['ai']] += 1
+        f1s = _macro_f1(cm)
+        zero_pred = [DIRS[k] for k in range(3) if sum(cm[k]) == 0]
+        hh = [x for x in items
+              if x['hhad_hit'] is not None and x['hhad_ai'] in DIRS]
+        hh_actuals = [x['hhad_ai'] for x in hh]
+        actuals = [x['ai'] for x in had]
+        maj_n = max(actuals.count(k) for k in range(3))
+        clim = [actuals.count(k) / m for k in range(3)]
+        rps_v = sum(_rps(x['p'], x['ai']) for x in had) / m
+        clim_rps = sum(_rps(clim, x['ai']) for x in had) / m
+        uni_rps = sum(_rps([1 / 3] * 3, x['ai']) for x in had) / m
+        ceiling = (3 - len(zero_pred)) / 3
+        return {
+            'n': m,
+            'had_hit_rate': round(sum(1 for x in had if x['pi'] == x['ai']) / m, 4),
+            'majority_baseline': round(maj_n / m, 4),
+            'hhad_n': len(hh),
+            'hhad_coverage': round(len(hh) / len(items), 4),
+            'hhad_hit_rate': round(sum(1 for x in hh if x['hhad_hit']) / len(hh), 4) if hh else None,
+            'hhad_majority': (round(max(hh_actuals.count(k) for k in DIRS) / len(hh_actuals), 4)
+                              if hh_actuals else None),
+            'rps': round(rps_v, 4),
+            'rpss_clim': round(1 - rps_v / clim_rps, 4) if clim_rps > 0 else None,
+            'rpss_uniform': round(1 - rps_v / uni_rps, 4),
+            'macro_f1': round(sum(f1s) / 3, 4),
+            'per_class_f1': [round(x, 4) for x in f1s],
+            'zero_pred_classes': zero_pred,
+            'macro_f1_ceiling': round(ceiling, 4),
+            'macro_f1_ceiling_ratio': round((sum(f1s) / 3) / ceiling, 4) if ceiling > 0 else None,
+        }
+
+    overall = _block(recs)
+    # 多数类 macro-F1 基准(全猜多数类), 与 HAD 有效样本保持一致
+    maj_idx = max(range(3), key=lambda k: sum(1 for x in had_recs if x['ai'] == k))
+    cm_maj = [[0] * 3 for _ in range(3)]
+    for x in had_recs:
+        cm_maj[maj_idx][x['ai']] += 1
+    maj_f1 = sum(_macro_f1(cm_maj)) / 3
+    overall['macro_f1_majority_baseline'] = round(maj_f1, 4)
+    overall['had_delta_majority_pp'] = round(
+        (overall['had_hit_rate'] - overall['majority_baseline']) * 100, 2)
+    if market_hit is not None:
+        # 市场对比优先使用 McNemar 配对样本, 避免总体模型命中率与配对子样本市场命中率混比
+        paired_model_hit = (market_model_hit if market_model_hit is not None
+                            else overall['had_hit_rate'])
+        overall['market_hit_rate'] = market_hit
+        overall['market_model_hit_rate'] = paired_model_hit
+        overall['market_n'] = market_n
+        overall['had_delta_market_pp'] = round((paired_model_hit - market_hit) * 100, 2)
+    if overall['hhad_hit_rate'] is not None and overall['hhad_majority'] is not None:
+        overall['hhad_delta_majority_pp'] = round(
+            (overall['hhad_hit_rate'] - overall['hhad_majority']) * 100, 2)
+
+    # 时间趋势
+    dated = [x for x in recs if x['date']]
+    trend = {'available': False}
+    rolling = []
+    if len(dated) >= 20:
+        dated.sort(key=lambda x: x['date'])
+        dates = sorted(set(x['date'] for x in dated))
+        split = dates[len(dates) // 2]
+        first = _block([x for x in dated if x['date'] < split])
+        second = _block([x for x in dated if x['date'] >= split])
+        deltas = {}
+        for k in ('had_hit_rate', 'hhad_hit_rate', 'rps', 'macro_f1'):
+            a, b = (first or {}).get(k), (second or {}).get(k)
+            if a is not None and b is not None:
+                # RPS 越低越好, 其余越高越好; 无变化单独标为持平
+                if k == 'rps':
+                    direction = '改善' if b < a else ('退化' if b > a else '持平')
+                else:
+                    direction = '改善' if b > a else ('退化' if b < a else '持平')
+                deltas[k] = {'first': a, 'second': b, 'delta': round(b - a, 4),
+                             'direction': direction}
+        trend = {'available': True, 'split_date': split,
+                 'first': first, 'second': second, 'deltas': deltas}
+        for i in range(0, len(dated), window):
+            chunk = dated[i:i + window]
+            if len(chunk) < max(10, window // 2):
+                continue
+            b = _block(chunk)
+            if not b:
+                continue
+            rolling.append({'range': f'{chunk[0]["date"]}~{chunk[-1]["date"]}',
+                            'n': b['n'], 'had': b['had_hit_rate'],
+                            'hhad': b['hhad_hit_rate'], 'rps': b['rps'],
+                            'macro_f1': b['macro_f1']})
+    return {'available': True, 'n': n, 'total_n': len(recs), 'overall': overall,
+            'trend': trend, 'rolling': rolling}
+
+
+
 def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out, conf_strat=None):
     """生成Ultra 6.1高级验证模型的HTML区块"""
 
@@ -2836,7 +3007,7 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
 def generate_html_report(verified_matches, stats, date_str, brier_result=None, calibration=None, kelly_result=None,
                         cal_analysis=None, conf_matrix=None, boot_ci=None, bayes_overall=None,
                         logistic_factors=None, cusum_out=None, sig_out=None, rps_out=None,
-                        conf_strat=None):
+                        conf_strat=None, skill_out=None):
     """生成HTML验证报告
     brier_result / calibration / kelly_result 可由调用方(main)预先计算后传入,
     避免重复计算(终端输出/HTML报告/数据库复用同一份结果); 未传入时回退到本地计算(向后兼容)。
@@ -2960,6 +3131,66 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
             _rows.insert(4, f'<tr><td>HHAD multiclass Brier</td><td>{brier_result["hhad_brier"]}</td>'
                             f'<td>让球胜平负, BSS={brier_result.get("hhad_bss")}</td></tr>')
         brier_detail_html = ''.join(_rows)
+
+    # Ultra 17.0: 四指标技能分 + 时间趋势 HTML
+    skill_section_html = ''
+    if skill_out and skill_out.get('available'):
+        _ov = skill_out['overall']
+        _sp = ['<h3>四指标基准技能分</h3>',
+               '<table><thead><tr><th>指标</th><th>模型</th><th>基准</th><th>技能</th></tr></thead><tbody>']
+        _sp.append(f'<tr><td>HAD 命中率</td><td>{_ov["had_hit_rate"]*100:.1f}%</td>'
+                   f'<td>多数类 {_ov["majority_baseline"]*100:.1f}%</td>'
+                   f'<td>{_ov["had_delta_majority_pp"]:+.1f}pp</td></tr>')
+        if _ov.get('market_hit_rate') is not None:
+            _paired_n = f'n={_ov["market_n"]}' if _ov.get('market_n') is not None else '同口径'
+            _sp.append(f'<tr><td>HAD vs 市场(配对{_paired_n})</td>'
+                       f'<td>{_ov["market_model_hit_rate"]*100:.1f}%</td>'
+                       f'<td>市场 {_ov["market_hit_rate"]*100:.1f}%</td>'
+                       f'<td>{_ov["had_delta_market_pp"]:+.1f}pp</td></tr>')
+        if _ov.get('hhad_hit_rate') is not None:
+            _hh_base = (f'{_ov["hhad_majority"]*100:.1f}%'
+                        if _ov.get('hhad_majority') is not None else 'N/A')
+            _hh_delta = (f'{_ov["hhad_delta_majority_pp"]:+.1f}pp'
+                         if _ov.get('hhad_delta_majority_pp') is not None else 'N/A')
+            _sp.append(f'<tr><td>HHAD 命中率</td><td>{_ov["hhad_hit_rate"]*100:.1f}%</td>'
+                       f'<td>多数类 {_hh_base}</td><td>{_hh_delta} '
+                       f'(有效{_ov["hhad_n"]}/{skill_out["total_n"]}场, 覆盖率{_ov["hhad_coverage"]*100:.0f}%)</td></tr>')
+        _rpss_clim = (f'{_ov["rpss_clim"]:+.4f}' if _ov.get('rpss_clim') is not None else 'N/A')
+        _sp.append(f'<tr><td>RPS</td><td>{_ov["rps"]}</td><td>气候/均匀基准</td>'
+                   f'<td>RPSS={_rpss_clim} / {_ov["rpss_uniform"]:+.4f}</td></tr>')
+        _sp.append(f'<tr><td>macro-F1</td><td>{_ov["macro_f1"]}</td>'
+                   f'<td>多数类 {_ov["macro_f1_majority_baseline"]}</td>'
+                   f'<td>结构上限{_ov["macro_f1_ceiling"]}, '
+                   f'达成率{_ov["macro_f1_ceiling_ratio"]*100:.0f}%</td></tr>')
+        _sp.append('</tbody></table>')
+        _sp.append('<div class="callout">HAD/HHAD 技能为相对多数类或市场的命中率差值(pp); '
+                   'RPSS &gt;0 表示优于对应基准, RPS 越低越好。HHAD 分母仅含方向归一化后可判定的场次。</div>')
+        _deltas = (skill_out.get('trend') or {}).get('deltas') or {}
+        if _deltas:
+            _NAMES = {'had_hit_rate': 'HAD命中率', 'hhad_hit_rate': 'HHAD命中率',
+                      'rps': 'RPS', 'macro_f1': 'macro-F1'}
+            _sp.append('<h3>前后半时间趋势</h3>'
+                       '<table><thead><tr><th>指标</th><th>前半</th><th>后半</th>'
+                       '<th>变化</th><th>方向</th></tr></thead><tbody>')
+            for _k, _dv in _deltas.items():
+                _cls = ('hit' if _dv['direction'] == '改善'
+                        else ('miss' if _dv['direction'] == '退化' else ''))
+                _sp.append(f'<tr><td>{_NAMES.get(_k, _k)}</td><td>{_dv["first"]}</td>'
+                           f'<td>{_dv["second"]}</td><td>{_dv["delta"]:+.4f}</td>'
+                           f'<td class="{_cls}">{_dv["direction"]}</td></tr>')
+            _sp.append('</tbody></table>')
+        _rolling = skill_out.get('rolling') or []
+        if _rolling:
+            _sp.append('<h3>非重叠滚动窗口</h3>'
+                       '<table><thead><tr><th>窗口</th><th>n</th><th>HAD</th><th>HHAD</th>'
+                       '<th>RPS</th><th>macro-F1</th></tr></thead><tbody>')
+            for _w in _rolling:
+                _hh = f'{_w["hhad"]*100:.1f}%' if _w.get('hhad') is not None else '—'
+                _sp.append(f'<tr><td>{_w["range"]}</td><td>{_w["n"]}</td>'
+                           f'<td>{_w["had"]*100:.1f}%</td><td>{_hh}</td>'
+                           f'<td>{_w["rps"]}</td><td>{_w["macro_f1"]}</td></tr>')
+            _sp.append('</tbody></table>')
+        skill_section_html = ''.join(_sp)
 
     # Pro 3.0: 构建置信度校准表格行
     calib_rows = []
@@ -3146,6 +3377,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
     <strong>Brier分数: {brier_value} ({brier_interp})</strong> — 3 分类全量口径, 越低越好(0=完美, 均匀基准=0.667, 气候基准见下表)。
   </div>
   {brier_detail_html}
+  {skill_section_html}
   <div class="callout warning">
     <strong>校准摘要:</strong> {calibration.get('summary', '无数据')}
   </div>
@@ -3455,6 +3687,16 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'brier_hhad', 'REAL')
     safe_alter(conn, 'verify_stats', 'brier_hhad_bss', 'REAL')
     safe_alter(conn, 'verify_stats', 'brier_json', 'TEXT')
+    # Ultra 17.0: 四指标技能分 + 趋势落库
+    safe_alter(conn, 'verify_stats', 'ms_had_delta_majority', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_had_delta_market', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_hhad_coverage', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_hhad_delta_majority', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_rpss_clim', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_rpss_uniform', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_macro_f1_baseline', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_macro_f1_ceiling', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -3489,9 +3731,13 @@ def init_db():
                     SELECT * FROM verify_history WHERE 0''')
     conn.execute('''CREATE TABLE IF NOT EXISTS verify_stats_archive AS
                     SELECT * FROM verify_stats WHERE 0''')
-    # 已存在的归档表需同步补列, 否则 INSERT ... SELECT * 会因列数不一致而失败
-    safe_alter(conn, 'verify_history_archive', 'data_origin', 'TEXT')
-    safe_alter(conn, 'verify_history_archive', 'pred_degraded', 'TEXT')
+    # 已存在的归档表需同步所有缺失列(含后续指标新增列), 否则归档时会因列数不一致失败
+    for main_table, archive_table in (('verify_history', 'verify_history_archive'),
+                                      ('verify_stats', 'verify_stats_archive')):
+        archive_cols = {row[1] for row in conn.execute(f'PRAGMA table_info({archive_table})')}
+        for row in conn.execute(f'PRAGMA table_info({main_table})').fetchall():
+            if row[1] not in archive_cols:
+                safe_alter(conn, archive_table, row[1], row[2] or 'TEXT')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_run '
                  'ON verify_history_archive(run_id)')
     conn.execute('CREATE INDEX IF NOT EXISTS idx_vh_archive_date '
@@ -3533,18 +3779,21 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
     归档表按 run_id/verified_at 追溯多次验证。
     仅归档会被本次写入覆盖的 match_key; 未覆盖场次仍留在主表, 维持原有按日累积行为。
     """
+    # 显式按列名映射: 旧归档表后补列的物理顺序可能与主表不同, 不能用 SELECT *
+    history_cols = ','.join(f'"{row[1]}"' for row in c.execute('PRAGMA table_info(verify_history)'))
+    stats_cols = ','.join(f'"{row[1]}"' for row in c.execute('PRAGMA table_info(verify_stats)'))
     for key in match_keys:
-        c.execute('''INSERT INTO verify_history_archive
-                     SELECT * FROM verify_history
+        c.execute(f'''INSERT INTO verify_history_archive ({history_cols})
+                     SELECT {history_cols} FROM verify_history
                      WHERE verify_date=? AND match_key=? AND (run_id IS NULL OR run_id<>?)''',
                   (verify_date, key, run_id))
-    c.execute('''INSERT INTO verify_stats_archive
-                 SELECT * FROM verify_stats
+    c.execute(f'''INSERT INTO verify_stats_archive ({stats_cols})
+                 SELECT {stats_cols} FROM verify_stats
                  WHERE verify_date=? AND (run_id IS NULL OR run_id<>?)''',
               (verify_date, run_id))
 
 
-def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None, boot_result=None):
+def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None, boot_result=None, skill_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -3616,7 +3865,9 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
         if had_p and had_p != 'N/A':
             try:
                 probs = [float(x.strip().rstrip('%')) / 100 for x in had_p.split('/')]
-                if len(probs) == 3:
+                if len(probs) == 3 and sum(probs) > 0:
+                    # 与 calculate_rps / metric_skill_analysis 一致: 先归一化概率向量
+                    probs = [x / sum(probs) for x in probs]
                     actual_had = v.get('actual_had', '')
                     if actual_had in ['胜', '平', '负']:
                         actual_idx = ['胜', '平', '负'].index(actual_had)
@@ -3893,6 +4144,24 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                    _dec.get('resolution'), _dec.get('uncertainty'),
                    brier_result.get('hhad_brier'), brier_result.get('hhad_bss'),
                    _brier_json, date_str))
+    # Ultra 17.0: 四指标技能分 + 趋势落库
+    if skill_result and skill_result.get('available'):
+        _ov = skill_result.get('overall') or {}
+        try:
+            _ms_json = json.dumps({'overall': _ov,
+                                   'trend': skill_result.get('trend'),
+                                   'rolling': skill_result.get('rolling')}, ensure_ascii=False)
+        except Exception:
+            _ms_json = None
+        c.execute('''UPDATE verify_stats SET ms_had_delta_majority=?, ms_had_delta_market=?,
+                     ms_hhad_coverage=?, ms_hhad_delta_majority=?, ms_rpss_clim=?, ms_rpss_uniform=?,
+                     ms_macro_f1_baseline=?, ms_macro_f1_ceiling=?, ms_json=?
+                     WHERE verify_date=?''',
+                  (_ov.get('had_delta_majority_pp'), _ov.get('had_delta_market_pp'),
+                   _ov.get('hhad_coverage'), _ov.get('hhad_delta_majority_pp'),
+                   _ov.get('rpss_clim'), _ov.get('rpss_uniform'),
+                   _ov.get('macro_f1_majority_baseline'), _ov.get('macro_f1_ceiling'),
+                   _ms_json, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -4653,6 +4922,30 @@ def main():
         print(f"     分层[{_grp['label']}] {_grp['m']}组: 未校正显著{_sig_raw}组 → FDR校正后{_sig_adj}组 "
               f"(族错误率{_grp['fwer']:.0%})")
     print(f"  📊 统计显著性 [HHAD]: {sig_out['hhad']['conclusion']}")
+    # Ultra 17.0: 四指标基准技能分 + 时间趋势
+    skill_out = metric_skill_analysis(
+        verified_matches,
+        market_hit=(mcnemar_out.get('market_rate') if mcnemar_out.get('available') else None),
+        market_model_hit=(mcnemar_out.get('model_rate') if mcnemar_out.get('available') else None),
+        market_n=(mcnemar_out.get('n_matched') if mcnemar_out.get('available') else None))
+    if skill_out.get('available'):
+        _ov = skill_out['overall']
+        print(f"  [Ultra17.0] HAD技能: {_ov['had_hit_rate']*100:.1f}% "
+              f"vs 多数类 {_ov['majority_baseline']*100:.1f}% ({_ov['had_delta_majority_pp']:+.1f}pp)"
+              + (f" vs 市场 {_ov['market_hit_rate']*100:.1f}% "
+                 f"(配对n={_ov.get('market_n')}, {_ov['had_delta_market_pp']:+.1f}pp)"
+                 if _ov.get('market_hit_rate') is not None else ''))
+        if _ov.get('hhad_hit_rate') is not None:
+            print(f"  [Ultra17.0] HHAD技能: {_ov['hhad_hit_rate']*100:.1f}% "
+                  f"vs 多数类 {_ov['hhad_majority']*100:.1f}% ({_ov['hhad_delta_majority_pp']:+.1f}pp) "
+                  f"覆盖率={_ov['hhad_coverage']*100:.0f}%")
+        print(f"  [Ultra17.0] RPS={_ov['rps']} RPSS: 气候={_ov['rpss_clim']} 均匀={_ov['rpss_uniform']}")
+        print(f"  [Ultra17.0] macro-F1={_ov['macro_f1']} vs 多数类基准={_ov['macro_f1_majority_baseline']} "
+              f"结构上限={_ov['macro_f1_ceiling']} 达成率={_ov['macro_f1_ceiling_ratio']*100:.0f}% "
+              f"零预测类={_ov['zero_pred_classes']}")
+        for _k, _dv in (skill_out.get('trend', {}).get('deltas') or {}).items():
+            print(f"  [Ultra17.0] 趋势 {_k}: {_dv['first']} → {_dv['second']} "
+                  f"({_dv['delta']:+.4f}) {_dv['direction']}")
     bet_ms = [v for v in verified_matches if (v.get('roi') or {}).get('bet', 0) > 0]
     t_bet = sum((v.get('roi') or {}).get('bet', 0) for v in bet_ms)
     t_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_ms)
@@ -4743,7 +5036,7 @@ def main():
     # 先入库, 再获取历史数据(含本次)
     init_db()
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
-               sig_result=sig_out, boot_result=boot_ci)
+               sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
@@ -4758,7 +5051,8 @@ def main():
                                 cal_analysis=cal_analysis, conf_matrix=conf_matrix,
                                 boot_ci=boot_ci, bayes_overall=bayes_overall,
                                 logistic_factors=logistic_factors, cusum_out=cusum_out,
-                                sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat)
+                                sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat,
+                                skill_out=skill_out)
 
     # 在报告末尾插入回归分析部分
     regression_html = generate_regression_report(stats, hist_stats, date_str)
