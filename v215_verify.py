@@ -1929,54 +1929,110 @@ def cusum_drift_detection(verified_stats_list, target_rate=0.5, threshold=3.0):
     }
 
 
-def bootstrap_confidence_interval(hits, total, n_bootstrap=10000, ci=0.95):
-    """Bootstrap置信区间 (Ultra 6.1)
+def _norm_cdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
-    通过重采样估计命中率的置信区间, 比正态近似更准确,
-    尤其在命中率接近0或1、或样本量小时。
 
-    算法:
-        1. 构建原始样本: [1]*hits + [0]*misses
-        2. 有放回重采样N次, 每次计算命中率
-        3. 取第2.5和第97.5百分位为95% CI
+def _norm_ppf(p):
+    """标准正态分位数 (二分逼近, 无需 scipy)"""
+    if p <= 0:
+        return -8.0
+    if p >= 1:
+        return 8.0
+    lo, hi = -8.0, 8.0
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if _norm_cdf(mid) < p:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
 
-    对比正态近似:
-        - 正态近似在n<30或p接近0/1时偏差大
-        - Bootstrap不依赖分布假设, 更稳健
-        - 代价是计算量, 但10000次重采样在Python中<0.1秒
+
+def _percentile_ci(boot_sorted, ci=0.95):
+    B = len(boot_sorted)
+    alpha = (1 - ci) / 2
+    lo = boot_sorted[min(max(int(B * alpha), 0), B - 1)]
+    hi = boot_sorted[min(max(int(B * (1 - alpha)), 0), B - 1)]
+    return (lo, hi)
+
+
+def _bca_ci(theta_hat, boot_sorted, jack, ci=0.95):
+    """BCa (bias-corrected and accelerated) 置信区间
+
+    相对 percentile 的两处校正:
+      z0 — 偏差校正: bootstrap 分布中位数相对观测值的偏移
+      a  — 加速度: 由 jackknife 留一法估计的偏度
+    返回 ((lo, hi), z0, a)
+    """
+    B = len(boot_sorted)
+    if B < 100 or not jack:
+        return _percentile_ci(boot_sorted, ci), 0.0, 0.0
+    less = sum(1 for b in boot_sorted if b < theta_hat)
+    prop = min(max(less / B, 1 / (2 * B)), 1 - 1 / (2 * B))
+    z0 = _norm_ppf(prop)
+    n = len(jack)
+    jbar = sum(jack) / n
+    num = sum((jbar - j) ** 3 for j in jack)
+    den = 6 * (sum((jbar - j) ** 2 for j in jack) ** 1.5)
+    a = num / den if den > 0 else 0.0
+    alpha = (1 - ci) / 2
+
+    def _q(p):
+        zq = _norm_ppf(p)
+        denom = 1 - a * (z0 + zq)
+        if abs(denom) < 1e-9:
+            denom = 1e-9
+        adj = _norm_cdf(z0 + (z0 + zq) / denom)
+        idx = min(max(int(adj * B), 0), B - 1)
+        return boot_sorted[idx]
+
+    return (_q(alpha), _q(1 - alpha)), z0, a
+
+
+def bootstrap_confidence_interval(hits, total, n_bootstrap=10000, ci=0.95, seed=42):
+    """Bootstrap 置信区间 — Ultra 15.0 升级
+
+    在旧 percentile 法基础上补齐:
+      - BCa 区间(偏差 z0 + jackknife 加速度 a 校正), 作为主口径
+      - percentile / BCa / Wilson 三方对比
+      - seed 可配置(默认42可复现)
 
     参数:
-        hits: 命中次数
-        total: 总场次
-        n_bootstrap: 重采样次数
-        ci: 置信水平 (0.95 = 95% CI)
+        hits: 命中次数; total: 总场次
+        n_bootstrap: 重采样次数; ci: 置信水平; seed: 随机种子
     返回:
-        {'point_estimate': float, 'ci_lower': float, 'ci_upper': float,
-         'ci_width': float, 'interpretation': str}
+        {'point_estimate','ci_lower','ci_upper','ci_width','interpretation',
+         'percentile','bca','wilson','z0','acceleration','n_bootstrap','seed'}
+        其中 ci_lower/ci_upper 采用 BCa 口径(向后兼容旧字段)。
     """
     if total == 0:
         return {'point_estimate': 0, 'ci_lower': 0, 'ci_upper': 1,
-                'ci_width': 1, 'interpretation': '无数据'}
+                'ci_width': 1, 'interpretation': '无数据',
+                'percentile': (0, 1), 'bca': (0, 1), 'wilson': (0, 1),
+                'z0': 0.0, 'acceleration': 0.0,
+                'n_bootstrap': n_bootstrap, 'seed': seed}
 
     import random
-    random.seed(42)  # 可复现
+    rnd = random.Random(seed)
 
     point_est = hits / total
     sample = [1] * hits + [0] * (total - hits)
 
     boot_rates = []
     for _ in range(n_bootstrap):
-        resampled = [random.choice(sample) for _ in range(total)]
-        boot_rates.append(sum(resampled) / total)
-
+        boot_rates.append(sum(rnd.choices(sample, k=total)) / total)
     boot_rates.sort()
-    alpha = (1 - ci) / 2
-    ci_lower = boot_rates[int(n_bootstrap * alpha)]
-    ci_upper = boot_rates[int(n_bootstrap * (1 - alpha))]
 
+    pct_lo, pct_hi = _percentile_ci(boot_rates, ci)
+    # jackknife 留一法: 去掉第 i 个观测后的命中率
+    jack = [(hits - x) / (total - 1) for x in sample] if total > 1 else [point_est]
+    (bca_lo, bca_hi), z0, a = _bca_ci(point_est, boot_rates, jack, ci)
+    w_lo, w_hi = _wilson_ci(hits, total)
+
+    ci_lower, ci_upper = bca_lo, bca_hi
     ci_width = ci_upper - ci_lower
 
-    # 解释
     if ci_width < 0.10:
         reliability = '高精度估计'
     elif ci_width < 0.20:
@@ -1984,7 +2040,8 @@ def bootstrap_confidence_interval(hits, total, n_bootstrap=10000, ci=0.95):
     else:
         reliability = '低精度(样本量不足)'
 
-    interp = f"命中率{point_est*100:.1f}% (95%CI: {ci_lower*100:.0f}%-{ci_upper*100:.0f}%), {reliability}"
+    interp = (f"命中率{point_est*100:.1f}% (BCa {int(ci*100)}%CI: "
+              f"{ci_lower*100:.0f}%-{ci_upper*100:.0f}%), {reliability}")
 
     return {
         'point_estimate': round(point_est, 4),
@@ -1992,7 +2049,137 @@ def bootstrap_confidence_interval(hits, total, n_bootstrap=10000, ci=0.95):
         'ci_upper': round(ci_upper, 4),
         'ci_width': round(ci_width, 4),
         'interpretation': interp,
+        'percentile': (round(pct_lo, 4), round(pct_hi, 4)),
+        'bca': (round(bca_lo, 4), round(bca_hi, 4)),
+        'wilson': (round(w_lo, 4), round(w_hi, 4)),
+        'z0': round(z0, 4),
+        'acceleration': round(a, 4),
+        'n_bootstrap': n_bootstrap,
+        'seed': seed,
     }
+
+
+def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
+    """指标级 Bootstrap CI — Ultra 15.0 新增
+
+    以"整场"为重采样单位(保持每场概率向量/玩法完整), 给出核心指标的区间:
+      HAD命中率 / HHAD命中率 / RPS / Log Loss / Brier / macro-F1 / ROI
+    每指标输出 mean + percentile + BCa 三种口径。
+
+    命中率类指标回答"估计有多准", 指标级 CI 回答"模型与市场的差距是否真实":
+    若模型 Log Loss 的 CI 与市场重叠, 则差异不可采信。
+    """
+    import random
+
+    DIRS = ['胜', '平', '负']
+    rows = []
+    for v in verified_matches:
+        if v.get('had_hit') is None:
+            continue
+        p = None
+        try:
+            p = [float(x.strip().rstrip('%')) / 100
+                 for x in str(v.get('pred_had_p', '')).split('/')]
+            if len(p) != 3 or max(p) <= 0:
+                p = None
+        except Exception:
+            p = None
+        if p:
+            s = sum(p)
+            p = [x / s for x in p]
+        actual = v.get('actual_had')
+        ai = DIRS.index(actual) if actual in DIRS else None
+        roi = v.get('roi') or {}
+        rows.append({
+            'hit': 1 if v.get('had_hit') else 0,
+            'hhad_hit': (1 if v.get('hhad_hit') else 0) if v.get('hhad_hit') is not None else None,
+            'p': p, 'ai': ai,
+            'bet': roi.get('bet', 0) or 0, 'ret': roi.get('return', 0) or 0,
+        })
+    n = len(rows)
+    if n < 10:
+        return {'available': False, 'note': f'样本不足(n={n})'}
+
+    def _metrics(idxs):
+        """对给定下标集合计算全部指标"""
+        hits = 0
+        hh_n = hh_h = 0
+        ll_s = rps_s = br_s = 0.0
+        pn = 0
+        bet_s = ret_s = 0.0
+        cm = [[0] * 3 for _ in range(3)]
+        for i in idxs:
+            r = rows[i]
+            hits += r['hit']
+            if r['hhad_hit'] is not None:
+                hh_n += 1
+                hh_h += r['hhad_hit']
+            bet_s += r['bet']
+            ret_s += r['ret']
+            p, ai = r['p'], r['ai']
+            if p and ai is not None:
+                pn += 1
+                ll_s += -math.log(max(p[ai], 1e-12))
+                cum_p = [p[0], p[0] + p[1], 1.0]
+                cum_o = [1.0 if ai == 0 else 0.0, 1.0 if ai <= 1 else 0.0, 1.0]
+                rps_s += sum((a - b) ** 2 for a, b in zip(cum_p, cum_o)) / 2
+                br_s += sum((p[k] - (1.0 if k == ai else 0.0)) ** 2 for k in range(3))
+                pi = p.index(max(p))
+                cm[pi][ai] += 1
+        m = len(idxs)
+        # macro-F1
+        f1s = []
+        for d in range(3):
+            tp = cm[d][d]
+            pred = sum(cm[d])
+            supp = sum(cm[k][d] for k in range(3))
+            prec = tp / pred if pred else 0.0
+            rec = tp / supp if supp else 0.0
+            f1s.append(2 * prec * rec / (prec + rec) if prec + rec > 0 else 0.0)
+        return {
+            'had_hit_rate': hits / m if m else None,
+            'hhad_hit_rate': hh_h / hh_n if hh_n else None,
+            'rps': rps_s / pn if pn else None,
+            'log_loss': ll_s / pn if pn else None,
+            'brier': br_s / pn if pn else None,
+            'macro_f1': sum(f1s) / 3,
+            'roi': (ret_s / bet_s - 1) if bet_s > 0 else None,
+        }
+
+    rnd = random.Random(seed)
+    obs = _metrics(range(n))
+    boots = {k: [] for k in obs}
+    for _ in range(n_bootstrap):
+        idxs = rnd.choices(range(n), k=n)
+        m = _metrics(idxs)
+        for k, val in m.items():
+            if val is not None:
+                boots[k].append(val)
+    for k in boots:
+        boots[k].sort()
+
+    # jackknife 留一法 (每指标独立, 仅 n 次重算)
+    jacks = {k: [] for k in obs}
+    for i in range(n):
+        idxs = [j for j in range(n) if j != i]
+        m = _metrics(idxs)
+        for k, val in m.items():
+            if val is not None:
+                jacks[k].append(val)
+
+    out = {'available': True, 'n': n, 'n_bootstrap': n_bootstrap, 'metrics': {}}
+    for k in obs:
+        if obs[k] is None or len(boots[k]) < 100:
+            continue
+        pct = _percentile_ci(boots[k], ci)
+        (bca, z0, a) = _bca_ci(obs[k], boots[k], jacks[k], ci)
+        out['metrics'][k] = {
+            'mean': round(obs[k], 4),
+            'percentile': (round(pct[0], 4), round(pct[1], 4)),
+            'bca': (round(bca[0], 4), round(bca[1], 4)),
+            'z0': round(z0, 4), 'acceleration': round(a, 4),
+        }
+    return out
 
 
 def logistic_factor_analysis(verified_matches):
@@ -2353,6 +2540,43 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
                       f'收缩因子={bayes_overall.get("shrinkage", 0):.3f}')
     if boot_ci:
         parts.append(f'<br><strong>Bootstrap CI:</strong> {boot_ci.get("interpretation", "N/A")}')
+        # Ultra 15.0: 方法对比 + 指标级 CI 表
+        if boot_ci.get('percentile'):
+            _pc = boot_ci['percentile']
+            _bc = boot_ci.get('bca') or (boot_ci.get('ci_lower'), boot_ci.get('ci_upper'))
+            _wl = boot_ci.get('wilson') or (0, 0)
+            parts.append('<table><thead><tr><th>CI 方法</th><th>下界</th><th>上界</th>'
+                         '<th>说明</th></tr></thead><tbody>')
+            parts.append(f'<tr><td>percentile</td><td>{_pc[0]*100:.1f}%</td><td>{_pc[1]*100:.1f}%</td>'
+                         '<td>旧口径, 未校正偏差</td></tr>')
+            parts.append(f'<tr><td><strong>BCa(主口径)</strong></td><td><strong>{_bc[0]*100:.1f}%</strong></td>'
+                         f'<td><strong>{_bc[1]*100:.1f}%</strong></td>'
+                         f'<td>偏差 z0={boot_ci.get("z0")}, 加速度 a={boot_ci.get("acceleration")}</td></tr>')
+            parts.append(f'<tr><td>Wilson</td><td>{_wl[0]*100:.1f}%</td><td>{_wl[1]*100:.1f}%</td>'
+                         '<td>解析式参考</td></tr></tbody></table>')
+        _bm = boot_ci.get('metrics') or {}
+        if _bm:
+            _NAMES = {'had_hit_rate': 'HAD命中率', 'hhad_hit_rate': 'HHAD命中率',
+                      'rps': 'RPS', 'log_loss': 'Log Loss', 'brier': 'Brier',
+                      'macro_f1': 'macro-F1', 'roi': 'ROI'}
+            parts.append('<table><thead><tr><th>指标</th><th>均值</th>'
+                         '<th>percentile 95%CI</th><th>BCa 95%CI</th></tr></thead><tbody>')
+            for _k, _mv in _bm.items():
+                _pc2, _bc2 = _mv['percentile'], _mv['bca']
+                if _k in ('had_hit_rate', 'hhad_hit_rate', 'macro_f1', 'roi'):
+                    _mean = f'{_mv["mean"]*100:.1f}%'
+                    _pci = f'[{_pc2[0]*100:.1f}%, {_pc2[1]*100:.1f}%]'
+                    _bci = f'[{_bc2[0]*100:.1f}%, {_bc2[1]*100:.1f}%]'
+                else:
+                    _mean = f'{_mv["mean"]:.4f}'
+                    _pci = f'[{_pc2[0]:.4f}, {_pc2[1]:.4f}]'
+                    _bci = f'[{_bc2[0]:.4f}, {_bc2[1]:.4f}]'
+                parts.append(f'<tr><td>{_NAMES.get(_k, _k)}</td><td>{_mean}</td>'
+                             f'<td>{_pci}</td><td><strong>{_bci}</strong></td></tr>')
+            parts.append('</tbody></table>')
+            parts.append('<div class="callout"><strong>指标级 CI 用法:</strong> '
+                         '若模型 Log Loss / RPS 的 CI 与市场对应区间重叠, '
+                         '则"模型优于市场"的差异不可采信。</div>')
     parts.append('</div>')
 
     # 2. 统计显著性 (Ultra 14.0: 多基线 + CI + 效应量 + 功效 + 分层FDR + 配对McNemar)
@@ -3088,6 +3312,18 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'sig_hhad_p_value', 'REAL')
     safe_alter(conn, 'verify_stats', 'sig_hhad_hit_rate', 'REAL')
     safe_alter(conn, 'verify_stats', 'sig_json', 'TEXT')
+    # Ultra 15.0: Bootstrap CI 落库 (跨批次追踪估计精度)
+    safe_alter(conn, 'verify_stats', 'boot_hit_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_hit_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_pct_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_pct_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_rps_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_rps_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_ll_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_ll_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_hhad_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_hhad_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'boot_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -3177,7 +3413,7 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
               (verify_date, run_id))
 
 
-def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None):
+def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None, boot_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -3475,6 +3711,36 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                    _pw.get('mde_pp'), _hb.get('p'), _mk_p,
                    _hh.get('p_value'), _hh.get('hit_rate'), _sig_json,
                    date_str))
+    # Ultra 15.0: Bootstrap CI 落库
+    if boot_result:
+        _bm = boot_result.get('metrics') or {}
+        _rps = _bm.get('rps', {}).get('bca', (None, None))
+        _ll = _bm.get('log_loss', {}).get('bca', (None, None))
+        _hhad = _bm.get('hhad_hit_rate', {}).get('bca', (None, None))
+        _pct = boot_result.get('percentile') or (None, None)
+        try:
+            _boot_json = json.dumps({
+                'point_estimate': boot_result.get('point_estimate'),
+                'percentile': boot_result.get('percentile'),
+                'bca': boot_result.get('bca'),
+                'wilson': boot_result.get('wilson'),
+                'z0': boot_result.get('z0'),
+                'acceleration': boot_result.get('acceleration'),
+                'n_bootstrap': boot_result.get('n_bootstrap'),
+                'seed': boot_result.get('seed'),
+                'metrics': _bm,
+            }, ensure_ascii=False)
+        except Exception:
+            _boot_json = None
+        c.execute('''UPDATE verify_stats SET boot_hit_lo=?, boot_hit_hi=?,
+                     boot_pct_lo=?, boot_pct_hi=?,
+                     boot_rps_lo=?, boot_rps_hi=?, boot_ll_lo=?, boot_ll_hi=?,
+                     boot_hhad_lo=?, boot_hhad_hi=?, boot_json=?
+                     WHERE verify_date=?''',
+                  (boot_result.get('ci_lower'), boot_result.get('ci_upper'),
+                   _pct[0], _pct[1],
+                   _rps[0], _rps[1], _ll[0], _ll[1],
+                   _hhad[0], _hhad[1], _boot_json, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -4246,6 +4512,10 @@ def main():
     conf_matrix = confusion_matrix_analysis(verified_matches)
     conf_strat = confusion_matrix_stratified(verified_matches)
     boot_ci = bootstrap_confidence_interval(had_hits, len(has_pred))
+    # Ultra 15.0: 指标级 Bootstrap (整场重采样, 保持概率向量完整)
+    boot_metrics = bootstrap_metrics(verified_matches)
+    if boot_metrics.get('available'):
+        boot_ci['metrics'] = boot_metrics['metrics']
     logistic_factors = logistic_factor_analysis(verified_matches)
     bayes_overall = bayesian_hit_rate(had_hits, len(has_pred))
 
@@ -4261,6 +4531,24 @@ def main():
         print(f"  [Ultra12.0] 混淆对 预测{item['pred']}→实际{item['actual']}: "
               f"{item['count']}次 ({item['share_of_errors_pct']:.1f}%的错误) — {item['meaning']}")
     print(f"  [Ultra6.1] Bootstrap CI: {boot_ci.get('interpretation')}")
+    _bm = (boot_ci.get('metrics') or {})
+    if _bm:
+        _pct = boot_ci.get('percentile') or (0, 0)
+        _wil = boot_ci.get('wilson') or (0, 0)
+        print(f"  [Ultra15.0] CI方法对比: percentile[{_pct[0]*100:.1f}%,{_pct[1]*100:.1f}%] "
+              f"BCa[{boot_ci.get('ci_lower', 0)*100:.1f}%,{boot_ci.get('ci_upper', 0)*100:.1f}%] "
+              f"Wilson[{_wil[0]*100:.1f}%,{_wil[1]*100:.1f}%] (z0={boot_ci.get('z0')}, a={boot_ci.get('acceleration')})")
+        _NAMES = {'had_hit_rate': 'HAD命中率', 'hhad_hit_rate': 'HHAD命中率',
+                  'rps': 'RPS', 'log_loss': 'LogLoss', 'brier': 'Brier',
+                  'macro_f1': 'macroF1', 'roi': 'ROI'}
+        for _k, _mv in _bm.items():
+            _b = _mv['bca']
+            if _k in ('had_hit_rate', 'hhad_hit_rate', 'macro_f1', 'roi'):
+                print(f"  [Ultra15.0] {_NAMES.get(_k, _k)}: {_mv['mean']*100:.1f}% "
+                      f"BCa95%CI=[{_b[0]*100:.1f}%,{_b[1]*100:.1f}%]")
+            else:
+                print(f"  [Ultra15.0] {_NAMES.get(_k, _k)}: {_mv['mean']:.4f} "
+                      f"BCa95%CI=[{_b[0]:.4f},{_b[1]:.4f}]")
     print(f"  [Ultra6.1] 贝叶斯估计: {bayes_overall.get('interpretation')}")
     print(f"  [Ultra6.1] 因子分析: {logistic_factors.get('interpretation')}")
     roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
@@ -4292,7 +4580,7 @@ def main():
     # 先入库, 再获取历史数据(含本次)
     init_db()
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
-               sig_result=sig_out)
+               sig_result=sig_out, boot_result=boot_ci)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
