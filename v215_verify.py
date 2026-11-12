@@ -1314,9 +1314,17 @@ def confusion_matrix_analysis(verified_matches):
 
     参数:
         verified_matches: 验证结果列表
+    Ultra 12.0 升级:
+        1. 行归一化条件分布(row_dist): 预测某方向时实际的分布
+        2. support: 每类实际样本数
+        3. macro-F1 / weighted-F1: 类不均衡感知的综合指标
+        4. 零预测类检测: 实际出现但从未被预测的类别 (系统性漏判)
+        5. 完整混淆对排名: 所有非对角项按次数降序 + 方向性偏差解释
+
     返回:
-        {'matrix': 3x3 dict, 'precision': dict, 'recall': dict, 'f1': dict,
-         'worst_confusion': str, 'interpretation': str}
+        {'matrix', 'row_dist', 'support', 'pred_count', 'precision', 'recall',
+         'f1', 'macro_f1', 'weighted_f1', 'zero_pred_classes',
+         'confusion_ranking', 'accuracy', 'worst_confusion', 'total', 'interpretation'}
     """
     directions = ['胜', '平', '负']
     matrix = {d: {d2: 0 for d2 in directions} for d in directions}
@@ -1327,22 +1335,68 @@ def confusion_matrix_analysis(verified_matches):
         if pred_dir in directions and actual_had in directions:
             matrix[pred_dir][actual_had] += 1
 
-    # 计算精确率、召回率、F1
+    # 计算精确率、召回率、F1 + support(实际样本数)
     precision = {}
     recall = {}
     f1 = {}
+    support = {}
+    row_dist = {}   # 行归一化: 预测某方向时, 实际分布(百分比)
+    pred_count = {}  # 每方向被预测次数
     for d in directions:
         tp = matrix[d][d]
         pred_total = sum(matrix[d].values())
         actual_total = sum(matrix[d2][d] for d2 in directions)
+        pred_count[d] = pred_total
+        support[d] = actual_total
         precision[d] = tp / pred_total if pred_total > 0 else 0
         recall[d] = tp / actual_total if actual_total > 0 else 0
         if precision[d] + recall[d] > 0:
             f1[d] = 2 * precision[d] * recall[d] / (precision[d] + recall[d])
         else:
             f1[d] = 0
+        # 行归一化条件分布
+        if pred_total > 0:
+            row_dist[d] = {d2: round(matrix[d][d2] / pred_total * 100, 1) for d2 in directions}
+        else:
+            row_dist[d] = {d2: 0.0 for d2 in directions}
 
-    # 找最大混淆(非对角线最大值)
+    # 整体准确率
+    total = sum(matrix[d][d2] for d in directions for d2 in directions)
+    correct = sum(matrix[d][d] for d in directions)
+    accuracy = correct / total if total > 0 else 0
+
+    # macro-F1: 各类 F1 的算术平均(每类等权, 暴露少数类表现)
+    macro_f1 = sum(f1[d] for d in directions) / len(directions)
+    # weighted-F1: 按 support 加权的 F1(反映样本分布)
+    weighted_f1 = (sum(f1[d] * support[d] for d in directions) / total) if total > 0 else 0
+
+    # 零预测类检测: 实际出现过(support>0)但从未被预测的类别 → 系统性漏判
+    zero_pred_classes = [d for d in directions if pred_count[d] == 0 and support[d] > 0]
+
+    # 完整混淆对排名(非对角线, 按次数降序)
+    pair_meaning = {
+        ('胜', '平'): '高估主胜/低估平局',
+        ('胜', '负'): '高估主队/低估客队',
+        ('平', '胜'): '低估主胜/高估平局',
+        ('平', '负'): '低估客胜/高估平局',
+        ('负', '胜'): '低估主队/高估客队',
+        ('负', '平'): '低估平局/高估客胜',
+    }
+    error_total = total - correct
+    confusion_ranking = []
+    for d in directions:
+        for d2 in directions:
+            if d != d2 and matrix[d][d2] > 0:
+                confusion_ranking.append({
+                    'pred': d,
+                    'actual': d2,
+                    'count': matrix[d][d2],
+                    'share_of_errors_pct': round(matrix[d][d2] / error_total * 100, 1) if error_total > 0 else 0,
+                    'meaning': pair_meaning.get((d, d2), ''),
+                })
+    confusion_ranking.sort(key=lambda x: -x['count'])
+
+    # 最大混淆(兼容旧字段)
     worst_conf = ''
     worst_count = 0
     for d in directions:
@@ -1351,27 +1405,93 @@ def confusion_matrix_analysis(verified_matches):
                 worst_count = matrix[d][d2]
                 worst_conf = f"预测'{d}'实际'{d2}'({worst_count}次)"
 
-    # 整体准确率
-    total = sum(matrix[d][d2] for d in directions for d2 in directions)
-    correct = sum(matrix[d][d] for d in directions)
-    accuracy = correct / total if total > 0 else 0
-
     # 解释
     worst_f1_dir = min(f1, key=f1.get) if f1 else '无'
-    interp = f"整体准确率{accuracy*100:.1f}%, 最弱方向'{worst_f1_dir}'(F1={f1.get(worst_f1_dir, 0):.2f})"
+    interp = (f"整体准确率{accuracy*100:.1f}%, macro-F1={macro_f1:.2f}, "
+              f"weighted-F1={weighted_f1:.2f}, 最弱方向'{worst_f1_dir}'(F1={f1.get(worst_f1_dir, 0):.2f})")
+    if zero_pred_classes:
+        interp += f", ⚠零预测类: {'/'.join(zero_pred_classes)}(召回率0%)"
     if worst_conf:
         interp += f", 主要误判: {worst_conf}"
 
     return {
         'matrix': matrix,
+        'row_dist': row_dist,
+        'support': support,
+        'pred_count': pred_count,
         'precision': {d: round(precision[d], 4) for d in directions},
         'recall': {d: round(recall[d], 4) for d in directions},
         'f1': {d: round(f1[d], 4) for d in directions},
+        'macro_f1': round(macro_f1, 4),
+        'weighted_f1': round(weighted_f1, 4),
+        'zero_pred_classes': zero_pred_classes,
+        'confusion_ranking': confusion_ranking,
         'accuracy': round(accuracy, 4),
         'worst_confusion': worst_conf,
         'total': total,
         'interpretation': interp,
     }
+
+
+def confusion_matrix_stratified(verified_matches):
+    """分层混淆矩阵 (Ultra 12.0)
+
+    分别按置信度星级和联赛构建混淆矩阵, 识别:
+      1. 高置信度误判 (最昂贵的错误)
+      2. 特定联赛的系统性偏差
+
+    置信度星级从 pred_had_conf 解析 (如 '★★★'), 以 ★★☆ (2.5) 为分界。
+    联赛仅统计样本 >= 20 的联赛。
+
+    返回:
+        {'by_confidence': {...}, 'by_league': {...}}
+    """
+    def _star_value(conf_str):
+        """把星级字符串转数值: ★=1, ☆=0.5, 取总星数"""
+        if not conf_str:
+            return 0.0
+        return conf_str.count('★') + conf_str.count('☆') * 0.5
+
+    def _build(matches):
+        """对给定比赛列表构建混淆矩阵 + 关键指标"""
+        dirs = ['胜', '平', '负']
+        m = {d: {d2: 0 for d2 in dirs} for d in dirs}
+        for v in matches:
+            p = v.get('pred_had_dir', '')
+            a = v.get('actual_had', '')
+            if p in dirs and a in dirs:
+                m[p][a] += 1
+        tot = sum(m[d][d2] for d in dirs for d2 in dirs)
+        cor = sum(m[d][d] for d in dirs)
+        acc = cor / tot if tot > 0 else 0
+        return {'matrix': m, 'total': tot, 'correct': cor, 'accuracy': round(acc, 4)}
+
+    # ---- 按置信度分层 ----
+    high_conf = []
+    low_conf = []
+    for v in verified_matches:
+        sv = _star_value(v.get('pred_had_conf', ''))
+        if sv >= 3.0:
+            high_conf.append(v)
+        elif sv > 0:
+            low_conf.append(v)
+    by_confidence = {
+        'high(>=3.0★)': _build(high_conf),
+        'low(<3.0★)': _build(low_conf),
+    }
+
+    # ---- 按联赛分层 (样本 >= 20) ----
+    league_groups = {}
+    for v in verified_matches:
+        lg = v.get('league', '')
+        if lg:
+            league_groups.setdefault(lg, []).append(v)
+    by_league = {}
+    for lg, group in sorted(league_groups.items(), key=lambda x: -len(x[1])):
+        if len(group) >= 20:
+            by_league[lg] = _build(group)
+
+    return {'by_confidence': by_confidence, 'by_league': by_league}
 
 
 def cusum_drift_detection(verified_stats_list, target_rate=0.5, threshold=3.0):
@@ -1894,7 +2014,7 @@ footer { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--rule
 """
 
 
-def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out):
+def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out, conf_strat=None):
     """生成Ultra 6.1高级验证模型的HTML区块"""
 
     parts = []
@@ -1938,23 +2058,75 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
     # 5. 混淆矩阵
     if conf_matrix:
         parts.append(f'<div class="callout"><strong>混淆矩阵:</strong> {conf_matrix.get("interpretation", "N/A")}</div>')
+        # 零预测类警告
+        if conf_matrix.get('zero_pred_classes'):
+            zp = '/'.join(conf_matrix['zero_pred_classes'])
+            parts.append(f'<div class="callout warning"><strong>⚠ 零预测类警告:</strong> '
+                         f'模型从未预测过"{zp}", 该类召回率为 0%, 属系统性漏判, 需检查类别先验/阈值。</div>')
         matrix = conf_matrix.get('matrix', {})
+        row_dist = conf_matrix.get('row_dist', {})
+        support = conf_matrix.get('support', {})
+        pred_count = conf_matrix.get('pred_count', {})
         directions = ['胜', '平', '负']
+        # 双口径表头: 每格 = 计数(行%)
         parts.append('<table><thead><tr><th>预测\\实际</th>')
         for d in directions:
             parts.append(f'<th>{d}</th>')
-        parts.append('<th>精确率</th><th>召回率</th><th>F1</th></tr></thead><tbody>')
+        parts.append('<th>预测数</th><th>精确率</th><th>召回率</th><th>F1</th></tr></thead><tbody>')
         for d in directions:
             parts.append(f'<tr><td><strong>{d}</strong></td>')
             for d2 in directions:
                 val = matrix.get(d, {}).get(d2, 0)
+                pct = row_dist.get(d, {}).get(d2, 0)
                 cls = 'hit' if d == d2 and val > 0 else ''
-                parts.append(f'<td class="{cls}">{val}</td>')
+                parts.append(f'<td class="{cls}">{val}<br><small>{pct:.0f}%</small></td>')
             prec = conf_matrix.get('precision', {}).get(d, 0)
             rec = conf_matrix.get('recall', {}).get(d, 0)
             f1 = conf_matrix.get('f1', {}).get(d, 0)
-            parts.append(f'<td>{prec*100:.0f}%</td><td>{rec*100:.0f}%</td><td>{f1*100:.0f}%</td></tr>')
+            pc = pred_count.get(d, 0)
+            parts.append(f'<td>{pc}</td><td>{prec*100:.0f}%</td><td>{rec*100:.0f}%</td>'
+                         f'<td>{f1*100:.0f}%</td></tr>')
+        # 实际样本(support)行
+        parts.append('<tr><td><strong>实际样本</strong></td>')
+        for d2 in directions:
+            parts.append(f'<td>{support.get(d2, 0)}</td>')
+        parts.append('<td colspan="4"><small>macro-F1='
+                     f'{conf_matrix.get("macro_f1", 0)*100:.0f}% | weighted-F1='
+                     f'{conf_matrix.get("weighted_f1", 0)*100:.0f}%</small></td></tr>')
         parts.append('</tbody></table>')
+        # 混淆对排名
+        ranking = conf_matrix.get('confusion_ranking', [])
+        if ranking:
+            parts.append('<div class="callout"><strong>混淆对排名 (按次数):</strong></div>')
+            parts.append('<table><thead><tr><th>预测→实际</th><th>次数</th>'
+                         '<th>占错误比</th><th>偏差含义</th></tr></thead><tbody>')
+            for item in ranking:
+                parts.append(f'<tr><td>{item["pred"]} → {item["actual"]}</td>'
+                             f'<td>{item["count"]}</td>'
+                             f'<td>{item["share_of_errors_pct"]:.1f}%</td>'
+                             f'<td>{item["meaning"]}</td></tr>')
+            parts.append('</tbody></table>')
+        # 分层混淆矩阵
+        if conf_strat:
+            for group_name, group_label, strata in [
+                ('by_confidence', '置信度分层', conf_strat.get('by_confidence', {})),
+                ('by_league', '联赛分层(样本≥20)', conf_strat.get('by_league', {})),
+            ]:
+                if not strata:
+                    continue
+                parts.append(f'<div class="callout"><strong>{group_label}混淆矩阵:</strong></div>')
+                parts.append('<table><thead><tr><th>分层</th><th>样本</th><th>准确率</th>'
+                             '<th>预测胜→胜/平/负</th><th>预测平→胜/平/负</th>'
+                             '<th>预测负→胜/平/负</th></tr></thead><tbody>')
+                for sname, sdata in strata.items():
+                    m = sdata.get('matrix', {})
+                    cells = []
+                    for pd in directions:
+                        cells.append(' / '.join(str(m.get(pd, {}).get(ad, 0)) for ad in directions))
+                    parts.append(f'<tr><td>{sname}</td><td>{sdata.get("total", 0)}</td>'
+                                 f'<td>{sdata.get("accuracy", 0)*100:.1f}%</td>'
+                                 f'<td>{cells[0]}</td><td>{cells[1]}</td><td>{cells[2]}</td></tr>')
+                parts.append('</tbody></table>')
 
     # 6. 因子分析
     if logistic_factors and logistic_factors.get('importance'):
@@ -1979,7 +2151,8 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
 
 def generate_html_report(verified_matches, stats, date_str, brier_result=None, calibration=None, kelly_result=None,
                         cal_analysis=None, conf_matrix=None, boot_ci=None, bayes_overall=None,
-                        logistic_factors=None, cusum_out=None, sig_out=None, rps_out=None):
+                        logistic_factors=None, cusum_out=None, sig_out=None, rps_out=None,
+                        conf_strat=None):
     """生成HTML验证报告
     brier_result / calibration / kelly_result 可由调用方(main)预先计算后传入,
     避免重复计算(终端输出/HTML报告/数据库复用同一份结果); 未传入时回退到本地计算(向后兼容)。
@@ -2268,7 +2441,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
 {kelly_section_html}
 <div class="section">
   <h2><span class="num">04</span> Ultra 6.1 高级验证模型</h2>
-{_ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out)}
+{_ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out, conf_strat)}
 </div>
 <div class="section">
   <h2><span class="num">05</span> 回归分析与教训</h2>
@@ -2527,6 +2700,11 @@ def init_db():
     safe_alter(conn, 'verify_history', 'model_agreement', 'REAL')
     safe_alter(conn, 'verify_stats', 'avg_ece', 'REAL')
     safe_alter(conn, 'verify_stats', 'calibration_reliable', 'INTEGER')
+    # Ultra 12.0: 混淆矩阵落库 (跨批次追踪混淆结构漂移)
+    safe_alter(conn, 'verify_stats', 'macro_f1', 'REAL')
+    safe_alter(conn, 'verify_stats', 'weighted_f1', 'REAL')
+    safe_alter(conn, 'verify_stats', 'confusion_json', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'zero_pred_class', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -2868,6 +3046,19 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     c.execute('''UPDATE verify_stats SET avg_ece=?, calibration_reliable=?
                  WHERE verify_date=?''',
               (ece_val, cal_reliable, date_str))
+    # Ultra 12.0: 混淆矩阵落库 (macro/weighted F1 + 完整矩阵 JSON + 零预测类)
+    _cm = confusion_matrix_analysis(verified_matches)
+    _cm_json = json.dumps({
+        'matrix': _cm.get('matrix', {}),
+        'row_dist': _cm.get('row_dist', {}),
+        'confusion_ranking': _cm.get('confusion_ranking', []),
+    }, ensure_ascii=False)
+    _zero_pred = '/'.join(_cm.get('zero_pred_classes', []))
+    c.execute('''UPDATE verify_stats SET macro_f1=?, weighted_f1=?,
+                 confusion_json=?, zero_pred_class=?
+                 WHERE verify_date=?''',
+              (_cm.get('macro_f1'), _cm.get('weighted_f1'),
+               _cm_json, _zero_pred, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -3597,6 +3788,7 @@ def main():
     # Ultra 6.1: 高级验证模型
     cal_analysis = calibration_analysis(verified_matches)
     conf_matrix = confusion_matrix_analysis(verified_matches)
+    conf_strat = confusion_matrix_stratified(verified_matches)
     boot_ci = bootstrap_confidence_interval(had_hits, len(has_pred))
     logistic_factors = logistic_factor_analysis(verified_matches)
     bayes_overall = bayesian_hit_rate(had_hits, len(has_pred))
@@ -3606,6 +3798,12 @@ def main():
     print(f"  [Ultra6.0] 统计显著性: {sig_out.get('conclusion')}")
     print(f"  [Ultra6.1] 校准分析: {cal_analysis.get('interpretation')}")
     print(f"  [Ultra6.1] 混淆矩阵: {conf_matrix.get('interpretation')}")
+    # Ultra 12.0: 混淆结构明细 (macro/weighted F1 + 混淆对排名 + 零预测类)
+    if conf_matrix.get('zero_pred_classes'):
+        print(f"  [Ultra12.0] ⚠零预测类: {'/'.join(conf_matrix['zero_pred_classes'])} (召回率0%)")
+    for item in conf_matrix.get('confusion_ranking', []):
+        print(f"  [Ultra12.0] 混淆对 预测{item['pred']}→实际{item['actual']}: "
+              f"{item['count']}次 ({item['share_of_errors_pct']:.1f}%的错误) — {item['meaning']}")
     print(f"  [Ultra6.1] Bootstrap CI: {boot_ci.get('interpretation')}")
     print(f"  [Ultra6.1] 贝叶斯估计: {bayes_overall.get('interpretation')}")
     print(f"  [Ultra6.1] 因子分析: {logistic_factors.get('interpretation')}")
@@ -3652,7 +3850,7 @@ def main():
                                 cal_analysis=cal_analysis, conf_matrix=conf_matrix,
                                 boot_ci=boot_ci, bayes_overall=bayes_overall,
                                 logistic_factors=logistic_factors, cusum_out=cusum_out,
-                                sig_out=sig_out, rps_out=rps_out)
+                                sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat)
 
     # 在报告末尾插入回归分析部分
     regression_html = generate_regression_report(stats, hist_stats, date_str)
