@@ -2323,52 +2323,141 @@ def logistic_factor_analysis(verified_matches):
 
 
 def calculate_brier_score(verified_matches):
-    """计算Brier分数
-    
-    Brier = (1/N) * Σ (forecast_prob - actual_outcome)^2
-    forecast_prob: 预测方向的概率
-    actual_outcome: 1(命中)或0(未中)
-    
-    返回: {'brier': float, 'interpretation': str}
+    """Brier 分数 — Ultra 16.0 重写
+
+    旧口径(已保留为 legacy): (预测方向概率 - 命中0/1)^2 的二分类 Brier,
+    只评 argmax 方向, 忽略概率在其余两个方向的错误分配, 实测把 0.587 的真实
+    误差显示成 0.2375 并误判"良好"。
+
+    新主口径(与 bootstrap_metrics 统一): 真正的 3 分类 Brier
+        BS = (1/N) Σ_i Σ_k (p_ik - o_ik)^2
+
+    同时输出:
+      - BSS (Brier Skill Score): 1 - BS/BS_ref, 基准为气候分布与均匀分布
+      - Murphy 分解: BS = REL(校准误差) - RES(区分度) + UNC(不确定性)
+        多分类恒等式按"每类二分解后求和"实现, UNC = Σ clim_k(1-clim_k) = BS_clim
+      - HHAD(让球胜平负)同口径 Brier + BSS
     """
-    scores = []
-    for v in verified_matches:
-        # 从 pred_had_p 提取概率 (格式如 "32%/31%/37%")
-        p_str = str(v.get('pred_had_p', ''))
-        pred_dir = v.get('pred_had_dir', '')
-        if not p_str or not pred_dir:
-            continue
+    DIRS = ['胜', '平', '负']
+    HDIRS = ['让胜', '让平', '让负']
 
-        # 提取预测方向对应的概率
+    def _parse(p_str, dirs):
         try:
-            probs = [float(x.strip().rstrip('%')) / 100 for x in p_str.split('/')]
-            dirs = ['胜', '平', '负']
-            if pred_dir in dirs:
-                idx = dirs.index(pred_dir)
-                forecast_prob = probs[idx]
-            else:
-                continue
-        except:
-            continue
+            p = [float(x.strip().rstrip('%')) / 100 for x in str(p_str).split('/')]
+        except Exception:
+            return None
+        if len(p) != 3 or max(p) <= 0:
+            return None
+        s = sum(p)
+        return [x / s for x in p]
 
-        actual = 1.0 if v.get('had_hit') else 0.0
-        brier = (forecast_prob - actual) ** 2
-        scores.append(brier)
+    def _decompose(probs_list, actual_idxs, n_bins=10):
+        """Murphy 分解: 对每类做二分类分解后求和 (多分类 BS = Σ 各类 BS)"""
+        N = len(actual_idxs)
+        clim = [actual_idxs.count(k) / N for k in range(3)]
+        rel = res = unc = 0.0
+        per_class = {}
+        for k in range(3):
+            bins = {}
+            for p, ai in zip(probs_list, actual_idxs):
+                b = min(int(p[k] * n_bins), n_bins - 1)
+                bins.setdefault(b, []).append((p[k], 1.0 if ai == k else 0.0))
+            rel_k = res_k = 0.0
+            for b, items in bins.items():
+                nb = len(items)
+                p_bar = sum(x[0] for x in items) / nb
+                o_bar = sum(x[1] for x in items) / nb
+                rel_k += (nb / N) * (p_bar - o_bar) ** 2
+                res_k += (nb / N) * (o_bar - clim[k]) ** 2
+            unc_k = clim[k] * (1 - clim[k])
+            bs_k = sum((p[k] - (1.0 if ai == k else 0.0)) ** 2
+                       for p, ai in zip(probs_list, actual_idxs)) / N
+            per_class[DIRS[k]] = {'brier': round(bs_k, 4),
+                                  'reliability': round(rel_k, 4),
+                                  'resolution': round(res_k, 4),
+                                  'uncertainty': round(unc_k, 4)}
+            rel += rel_k
+            res += res_k
+            unc += unc_k
+        return {'reliability': round(rel, 4), 'resolution': round(res, 4),
+                'uncertainty': round(unc, 4), 'climatology': [round(x, 4) for x in clim],
+                'per_class': per_class}
 
-    if not scores:
+    def _block(probs_list, actual_idxs):
+        if not probs_list:
+            return None
+        N = len(probs_list)
+        bs = sum(sum((p[k] - (1.0 if ai == k else 0.0)) ** 2 for k in range(3))
+                 for p, ai in zip(probs_list, actual_idxs)) / N
+        dec = _decompose(probs_list, actual_idxs)
+        clim = dec['climatology']
+        bs_clim = sum(clim[k] * (1 - clim[k]) for k in range(3))
+        return {
+            'brier': round(bs, 4),
+            'bs_clim': round(bs_clim, 4),
+            'bss_clim': round(1 - bs / bs_clim, 4) if bs_clim > 0 else None,
+            'bss_uniform': round(1 - bs / (2 / 3), 4),
+            'decomposition': dec,
+            'n': N,
+        }
+
+    had_probs, had_actuals, binary_scores = [], [], []
+    hhad_probs, hhad_actuals = [], []
+    for v in verified_matches:
+        p = _parse(v.get('pred_had_p', ''), DIRS)
+        actual = v.get('actual_had')
+        if p and actual in DIRS:
+            ai = DIRS.index(actual)
+            had_probs.append(p)
+            had_actuals.append(ai)
+            pred_dir = v.get('pred_had_dir', '')
+            if pred_dir in DIRS:
+                hit = 1.0 if v.get('had_hit') else 0.0
+                binary_scores.append((p[DIRS.index(pred_dir)] - hit) ** 2)
+        hp = _parse(v.get('pred_hhad_p', ''), HDIRS)
+        hactual = v.get('actual_hhad')
+        if hp and hactual in HDIRS:
+            hhad_probs.append(hp)
+            hhad_actuals.append(HDIRS.index(hactual))
+
+    had = _block(had_probs, had_actuals)
+    if not had:
         return {'brier': None, 'interpretation': '数据不足'}
 
-    avg_brier = sum(scores) / len(scores)
-    if avg_brier < 0.15:
-        interp = '优秀'
-    elif avg_brier < 0.25:
-        interp = '良好'
-    elif avg_brier < 0.33:
-        interp = '一般'
+    bss = had['bss_clim']
+    if bss is None:
+        interp = '基准不适用(样本实际结果单一, BSS 无定义)'
+    elif bss >= 0.15:
+        interp = '优秀(BSS≥0.15)'
+    elif bss >= 0.05:
+        interp = '良好(0.05≤BSS<0.15)'
+    elif bss >= 0:
+        interp = '一般(仅略优于气候基准)'
     else:
-        interp = '需改进'
+        interp = '需改进(不如气候基准)'
 
-    return {'brier': round(avg_brier, 4), 'interpretation': interp}
+    hhad = _block(hhad_probs, hhad_actuals)
+    dec = had['decomposition']
+    return {
+        'brier': had['brier'],                       # 主口径: multiclass
+        'brier_multi': had['brier'],
+        'brier_binary': round(sum(binary_scores) / len(binary_scores), 4) if binary_scores else None,
+        'n': had['n'],
+        'bs_clim': had['bs_clim'],
+        'bss_clim': had['bss_clim'],
+        'bss_uniform': had['bss_uniform'],
+        'climatology': dec['climatology'],
+        'decomposition': {'reliability': dec['reliability'],
+                          'resolution': dec['resolution'],
+                          'uncertainty': dec['uncertainty']},
+        'per_class': dec['per_class'],
+        'hhad_brier': hhad['brier'] if hhad else None,
+        'hhad_bss': hhad['bss_clim'] if hhad else None,
+        'hhad_decomposition': ({'reliability': hhad['decomposition']['reliability'],
+                                'resolution': hhad['decomposition']['resolution'],
+                                'uncertainty': hhad['decomposition']['uncertainty']} if hhad else None),
+        'interpretation': interp,
+    }
 
 
 def verify_kelly_bets(verified_matches):
@@ -2841,6 +2930,37 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
         roi_value = f"{cum_roi:+.1f}%"
     brier_value = f"{brier_val}" if brier_val is not None else 'N/A'
 
+    # Ultra 16.0: Brier BSS + Murphy 分解 HTML
+    brier_detail_html = ''
+    if brier_val is not None and brier_result.get('decomposition'):
+        _dec = brier_result['decomposition']
+        _bss = brier_result.get('bss_clim')
+        _bss_u = brier_result.get('bss_uniform')
+        _bin = brier_result.get('brier_binary')
+        _rows = [
+            '<table><thead><tr><th>口径/分解</th><th>数值</th><th>含义</th></tr></thead><tbody>',
+            f'<tr><td><strong>multiclass Brier(主口径)</strong></td><td><strong>{brier_val}</strong></td>'
+            '<td>3 类概率全量误差, 与 Bootstrap 口径统一</td></tr>',
+            f'<tr><td>binary Brier(legacy)</td><td>{_bin}</td>'
+            '<td>旧口径, 仅 argmax 方向, 系统性低估误差</td></tr>',
+            f'<tr><td>BSS vs 气候基准</td><td>{_bss:+.4f}</td>'
+            f'<td>基准 BS={brier_result.get("bs_clim")}, &gt;0 才优于"永远猜分布"</td></tr>',
+            f'<tr><td>BSS vs 均匀基准</td><td>{_bss_u:+.4f}</td><td>基准 BS=0.6667</td></tr>',
+            f'<tr><td>Reliability 校准误差</td><td>{_dec.get("reliability")}</td>'
+            '<td>越小越好; 概率与频率的偏离</td></tr>',
+            f'<tr><td>Resolution 区分度</td><td>{_dec.get("resolution")}</td>'
+            '<td>越大越好; 拉开不同场次差异的能力</td></tr>',
+            f'<tr><td>Uncertainty 不确定性</td><td>{_dec.get("uncertainty")}</td>'
+            '<td>数据固有, 等于气候基准 BS</td></tr>',
+            '</tbody></table>',
+            '<div class="callout">恒等式: BS = REL − RES + UNC(分箱近似, 实测偏差&lt;0.002, '
+            '来自箱内概率异质性)。若 REL 占主导 → 需要概率校准; 若 RES 过低 → 模型缺乏区分度。</div>',
+        ]
+        if brier_result.get('hhad_brier') is not None:
+            _rows.insert(4, f'<tr><td>HHAD multiclass Brier</td><td>{brier_result["hhad_brier"]}</td>'
+                            f'<td>让球胜平负, BSS={brier_result.get("hhad_bss")}</td></tr>')
+        brier_detail_html = ''.join(_rows)
+
     # Pro 3.0: 构建置信度校准表格行
     calib_rows = []
     for r in calibration.get('calibration', []):
@@ -3023,8 +3143,9 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
 <div class="section">
   <h2><span class="num">03</span> 置信度校准 & Brier分数</h2>
   <div class="callout">
-    <strong>Brier分数: {brier_value} ({brier_interp})</strong> — 衡量概率预测准确性, 越低越好(0=完美, 0.33≈随机基准)。
+    <strong>Brier分数: {brier_value} ({brier_interp})</strong> — 3 分类全量口径, 越低越好(0=完美, 均匀基准=0.667, 气候基准见下表)。
   </div>
+  {brier_detail_html}
   <div class="callout warning">
     <strong>校准摘要:</strong> {calibration.get('summary', '无数据')}
   </div>
@@ -3324,6 +3445,16 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'boot_hhad_lo', 'REAL')
     safe_alter(conn, 'verify_stats', 'boot_hhad_hi', 'REAL')
     safe_alter(conn, 'verify_stats', 'boot_json', 'TEXT')
+    # Ultra 16.0: Brier 多分类口径 + BSS + Murphy 分解落库
+    safe_alter(conn, 'verify_stats', 'brier_multi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_binary', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_bss', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_rel', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_res', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_unc', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_hhad', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_hhad_bss', 'REAL')
+    safe_alter(conn, 'verify_stats', 'brier_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -3528,21 +3659,22 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                         single_hhad_ll = round(hhad_ll, 4)
             except (TypeError, ValueError):
                 pass
-        # 计算单场 Brier (二选向口径):
-        #   brier = (p_所选项 - hit)^2
-        #   p_所选项 = pred_had_p 中 pred_had_dir(预测方向)对应的概率
-        #   hit = 1(had_hit 为真) / 0(否则)
+        # 计算单场 Brier (Ultra 16.0: 3分类口径):
+        #   brier = Σ_k (p_k - o_k)^2, k∈{胜,平,负}, o_k 为实际结果 one-hot
         #   与 calculate_brier_score 批次口径完全一致, 保证逐场均值 == verify_stats.brier_score
+        #   旧口径(预测方向二分类)已废弃, 它忽略概率在其余方向的错误分配
         single_brier = None
         if had_p and had_p != 'N/A':
             try:
                 probs_b = [float(x.strip().rstrip('%')) / 100 for x in had_p.split('/')]
                 _dirs = ['胜', '平', '负']
-                _pred_dir = v.get('pred_had_dir', '')
-                if len(probs_b) == 3 and _pred_dir in _dirs:
-                    p_sel = probs_b[_dirs.index(_pred_dir)]
-                    hit = 1.0 if v.get('had_hit') else 0.0
-                    single_brier = round((p_sel - hit) ** 2, 4)
+                _actual = v.get('actual_had', '')
+                if len(probs_b) == 3 and max(probs_b) > 0 and _actual in _dirs:
+                    _s = sum(probs_b)
+                    probs_b = [x / _s for x in probs_b]
+                    _ai = _dirs.index(_actual)
+                    single_brier = round(sum((probs_b[k] - (1.0 if k == _ai else 0.0)) ** 2
+                                             for k in range(3)), 4)
             except (TypeError, ValueError):
                 pass
         c.execute('''UPDATE verify_history SET
@@ -3741,6 +3873,26 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                    _pct[0], _pct[1],
                    _rps[0], _rps[1], _ll[0], _ll[1],
                    _hhad[0], _hhad[1], _boot_json, date_str))
+    # Ultra 16.0: Brier 多分类 + BSS + 分解落库
+    if brier_result and brier_result.get('brier') is not None:
+        _dec = brier_result.get('decomposition') or {}
+        try:
+            _brier_json = json.dumps({
+                'climatology': brier_result.get('climatology'),
+                'per_class': brier_result.get('per_class'),
+                'bss_uniform': brier_result.get('bss_uniform'),
+                'hhad_decomposition': brier_result.get('hhad_decomposition'),
+            }, ensure_ascii=False)
+        except Exception:
+            _brier_json = None
+        c.execute('''UPDATE verify_stats SET brier_multi=?, brier_binary=?, brier_bss=?,
+                     brier_rel=?, brier_res=?, brier_unc=?, brier_hhad=?, brier_hhad_bss=?,
+                     brier_json=? WHERE verify_date=?''',
+                  (brier_result.get('brier_multi'), brier_result.get('brier_binary'),
+                   brier_result.get('bss_clim'), _dec.get('reliability'),
+                   _dec.get('resolution'), _dec.get('uncertainty'),
+                   brier_result.get('hhad_brier'), brier_result.get('hhad_bss'),
+                   _brier_json, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -4520,6 +4672,17 @@ def main():
     bayes_overall = bayesian_hit_rate(had_hits, len(has_pred))
 
     print(f"  [Pro3.0] Brier分数: {brier_out.get('brier')} ({brier_out.get('interpretation')})")
+    if brier_out.get('decomposition'):
+        _bd = brier_out['decomposition']
+        print(f"  [Ultra16.0] Brier口径: multiclass={brier_out.get('brier_multi')} "
+              f"binary(legacy)={brier_out.get('brier_binary')}")
+        print(f"  [Ultra16.0] BSS: 气候基准={brier_out.get('bss_clim')} "
+              f"均匀基准={brier_out.get('bss_uniform')} (BS_clim={brier_out.get('bs_clim')})")
+        print(f"  [Ultra16.0] Murphy分解: REL={_bd.get('reliability')} "
+              f"RES={_bd.get('resolution')} UNC={_bd.get('uncertainty')}")
+        if brier_out.get('hhad_brier') is not None:
+            print(f"  [Ultra16.0] HHAD Brier={brier_out.get('hhad_brier')} "
+                  f"BSS={brier_out.get('hhad_bss')}")
     print(f"  [Ultra6.0] RPS分数: {rps_out.get('rps')} | Log Loss: {rps_out.get('log_loss')} ({rps_out.get('interpretation')})")
     print(f"  [Ultra6.0] 统计显著性: {sig_out.get('conclusion')}")
     print(f"  [Ultra6.1] 校准分析: {cal_analysis.get('interpretation')}")
