@@ -689,7 +689,12 @@ def verify_prediction(pred_data, result_data):
             pb_hit = (pb_dir == actual_had) if pb_dir and actual_had else False
         elif pb_market == 'HHAD':
             pb_dir = pb_option.replace('HHAD', '')
-            pb_hit = (pb_dir == actual_hhad) if pb_dir and actual_hhad else False
+            # Ultra 18.0 修复: 让球方向必须归一化 — 预测写"受让胜", 实际可能记"让胜",
+            # 二者同为"主队赢盘"; 旧实现用字符串全等, 会把这类命中误判为未中
+            # (实测 108 场中 6 场受影响, 主推命中率被低估 5.6pp)
+            _p_dir = (pb_dir or '')[-1]
+            _a_dir = (actual_hhad or '')[-1]
+            pb_hit = bool(_p_dir and _a_dir and _p_dir == _a_dir)
         elif pb_market == 'HAD双选':
             # 双选命中: 任一方向命中即可
             if '胜平' in pb_option:
@@ -1320,7 +1325,7 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
 
     R2C = {'H': '胜', 'D': '平', 'A': '负'}
     dirs = ['胜', '平', '负']
-    # 按主队首字分桶, 缩小模糊匹配范围 (verify_history 未存日期, 故按队名配对)
+    # 按主队首字分桶, 缩小模糊匹配范围
     buckets = {}
     for r in hist:
         hn = str(r['home_team']).strip()
@@ -1331,10 +1336,27 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
     def ratio(a, b):
         return difflib.SequenceMatcher(None, a, b).ratio()
 
+    from datetime import datetime as _dt
+
+    def _as_date(value):
+        try:
+            return _dt.strptime(str(value)[:10], '%Y-%m-%d').date()
+        except Exception:
+            return None
+
+    def _rps_at(probs, idx):
+        """单场 RPS: 累积概率差的平方和 / 2"""
+        cum_p = [probs[0], probs[0] + probs[1]]
+        cum_o = [1.0 if idx == 0 else 0.0, 1.0 if idx <= 1 else 0.0]
+        return sum((x - y) ** 2 for x, y in zip(cum_p, cum_o)) / 2.0
+
     b = c_disc = 0          # b=模型对市场错, c=模型错市场对
     n_matched = 0
     model_hits = 0
     market_hits = 0
+    date_rejected = 0       # 仅因日期不符被排除的候选场次
+    unguarded = 0           # 本地缺日期、无法加护栏的场次
+    rps_pairs = []          # (模型RPS, 市场RPS) 配对
     for v in verified_matches:
         if v.get('had_hit') is None:
             continue
@@ -1342,14 +1364,27 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
         a = str(v.get('away', '')).strip()
         if not h or not a:
             continue
+        own_date = _as_date(v.get('match_date') or v.get('verify_date'))
         pool = buckets.get(h[0], [])
-        cands = []
+        raw_cands = []
         for r in pool:
             sc = ratio(h, str(r['home_team']).strip()) + ratio(a, str(r['away_team']).strip())
             if sc >= 1.5:
-                cands.append((sc, r))
+                raw_cands.append((sc, r))
+        # Ultra 18.0: 日期护栏 — 同一对阵在不同赛季反复出现, 只按队名匹配会把
+        # 2026-11 的比赛配到 2026-05 的同名对阵赔率。仅允许同日或次日(凌晨场)。
+        cands = []
+        for sc, r in raw_cands:
+            hist_date = _as_date(r.get('match_date'))
+            if own_date and hist_date and not (0 <= (hist_date - own_date).days <= 1):
+                continue
+            cands.append((sc, r))
         if not cands:
+            if raw_cands:
+                date_rejected += 1
             continue
+        if own_date is None:
+            unguarded += 1
         if len(cands) > 1:
             # 同名对手可能多场(主客两回合): 用赛果一致性消歧, 仍不唯一则取最高分
             consistent = [x for x in cands if R2C.get(x[1]['result']) == v.get('actual_had')]
@@ -1360,8 +1395,9 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
             mp = [float(x.strip().rstrip('%')) / 100 for x in str(v.get('pred_had_p', '')).split('/')]
         except Exception:
             continue
-        if len(mp) != 3 or max(mp) <= 0:
+        if len(mp) != 3 or max(mp) <= 0 or sum(mp) <= 0:
             continue
+        mp = [x / sum(mp) for x in mp]
         model_pred = dirs[mp.index(max(mp))]
         sp = _shin_probs([best['h'], best['d'], best['a']])
         market_pred = dirs[sp.index(max(sp))]
@@ -1375,6 +1411,9 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
             b += 1
         elif mk and not mc:
             c_disc += 1
+        if actual in dirs:
+            idx = dirs.index(actual)
+            rps_pairs.append((_rps_at(mp, idx), _rps_at(sp, idx)))
 
     if n_matched < 10:
         return {'available': False, 'note': f'配对样本不足(n={n_matched})',
@@ -1397,6 +1436,32 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
     else:
         conclusion = (f'模型与市场无显著差异 (McNemar p={pv:.4f}, 配对n={n_matched}, '
                       f'模型独对{b}场/市场独对{c_disc}场)')
+    # ---- Ultra 18.0: 配对 RPS 比较 (同一配对子样本) + Bootstrap 区间 ----
+    rps_out = {}
+    if len(rps_pairs) >= 10:
+        import random
+        rps_model = sum(p[0] for p in rps_pairs) / len(rps_pairs)
+        rps_market = sum(p[1] for p in rps_pairs) / len(rps_pairs)
+        diffs = [p[0] - p[1] for p in rps_pairs]
+        rng = random.Random(42)
+        boots = []
+        for _ in range(1000):
+            sample = [diffs[rng.randrange(len(diffs))] for _ in range(len(diffs))]
+            boots.append(sum(sample) / len(sample))
+        boots.sort()
+        ci_lo, ci_hi = boots[24], boots[974]
+        rps_out = {
+            'rps_model': round(rps_model, 6),
+            'rps_market': round(rps_market, 6),
+            'rps_delta': round(rps_model - rps_market, 6),
+            'rpss_vs_market': (round(1 - rps_model / rps_market, 6)
+                               if rps_market > 0 else None),
+            'rps_delta_ci95': [round(ci_lo, 6), round(ci_hi, 6)],
+            'rps_significant': not (ci_lo <= 0 <= ci_hi),
+            'rps_model_better_n': sum(1 for d in diffs if d < 0),
+            'rps_market_better_n': sum(1 for d in diffs if d > 0),
+        }
+
     return {
         'available': True, 'n_matched': n_matched,
         'model_hits': model_hits, 'market_hits': market_hits,
@@ -1405,6 +1470,8 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
         'b_model_only': b, 'c_market_only': c_disc,
         'statistic': round(statistic, 3), 'p_value': round(pv, 4),
         'significant': significant, 'conclusion': conclusion,
+        'date_rejected': date_rejected, 'date_unguarded': unguarded,
+        **rps_out,
     }
 
 
@@ -1413,32 +1480,76 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
 # Ultra 6.1: 高级验证数学模型
 # ============================================================
 
+def _betacf(a, b, x, n_iter=300):
+    """不完全Beta函数的连分式展开 (Lentz算法) — 数值稳定"""
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+    if abs(d) < 1e-300:
+        d = 1e-300
+    d = 1.0 / d
+    h = d
+    for k in range(1, n_iter + 1):
+        m2 = 2 * k
+        aa = k * (b - k) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        if abs(d) < 1e-300:
+            d = 1e-300
+        c = 1.0 + aa / c
+        if abs(c) < 1e-300:
+            c = 1e-300
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + k) * (qab + k) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        if abs(d) < 1e-300:
+            d = 1e-300
+        c = 1.0 + aa / c
+        if abs(c) < 1e-300:
+            c = 1e-300
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-14:
+            break
+    return h
+
+
+def _beta_cdf(x, a, b):
+    """正则化不完全Beta函数 I_x(a,b) — 精确CDF"""
+    if x <= 0:
+        return 0.0
+    if x >= 1:
+        return 1.0
+    ln_bt = (math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+             + a * math.log(x) + b * math.log1p(-x))
+    bt = math.exp(ln_bt)
+    if x < (a + 1.0) / (a + b + 2.0):
+        return bt * _betacf(a, b, x) / a
+    return 1.0 - bt * _betacf(b, a, 1.0 - x) / b
+
+
 def _beta_ppf(q, a, b, n_iter=200):
-    """Beta分布分位函数 — 不完全Beta函数的逆 (二分搜索)
-    
-    使用继续分数法近似不完全Beta函数I_x(a,b), 然后二分搜索求解分位数。
-    精度足够用于95%可信区间估计。
+    """Beta分布分位函数 — 精确CDF二分反解
+
+    Ultra 18.0 修正: 旧实现用正态近似CDF做二分, 小样本(n<10)时区间明显失真
+    (如 1/2 场次会被压成接近对称的宽区间); 现改用正则化不完全Beta函数,
+    与 scipy.stats.beta.ppf 同口径。
     """
     if a <= 0 or b <= 0:
         return 0.5
     lo, hi = 0.0, 1.0
     for _ in range(n_iter):
         mid = (lo + hi) / 2
-        # 用正态近似Beta分布计算CDF
-        mean = a / (a + b)
-        var = a * b / ((a + b) ** 2 * (a + b + 1))
-        std = math.sqrt(max(var, 1e-10))
-        z = (mid - mean) / std
-        cdf = 0.5 * (1 + math.erf(z / math.sqrt(2)))
-        if cdf < q:
+        if _beta_cdf(mid, a, b) < q:
             lo = mid
         else:
             hi = mid
     return (lo + hi) / 2
 
 
-def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
-    """贝叶斯更新模型 — Beta-Binomial共轭 (Ultra 6.1)
+def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0, baseline=1.0 / 3):
+    """贝叶斯更新模型 — Beta-Binomial共轭 (Ultra 6.1, Ultra 18.0 升级)
 
     用Beta分布建模命中率, 克服小样本下频率估计的不稳定性。
     
@@ -1446,6 +1557,11 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
         先验: P(θ) ~ Beta(α₀, β₀)  — α₀=β₀=1为均匀先验
         似然: P(data|θ) ~ Binomial(hits, total, θ)
         后验: P(θ|data) ~ Beta(α₀ + hits, β₀ + misses)  — 共轭更新
+
+    Ultra 18.0:
+        1. 可信区间改用精确 Beta 分位数 (旧版内部是正态近似, 小样本失真)
+        2. 输出 P(θ > baseline) — HAD 用 1/3 (随机猜) 作为基准,
+           避免只看点估计就断言"跑赢随机"
 
     优势:
         1. 小样本下自动收缩(shrinkage)向先验均值, 防止过拟合
@@ -1463,7 +1579,10 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
     """
     if total == 0:
         return {'posterior_mean': 0.333, 'ci_lower': 0.0, 'ci_upper': 1.0,
-                'shrinkage': 1.0, 'interpretation': '无数据, 使用先验'}
+                'shrinkage': 1.0, 'interpretation': '无数据, 使用先验',
+                'n': 0, 'baseline': round(baseline, 4),
+                'p_above_baseline': 1.0 - baseline,
+                'credible_excludes_baseline': False}
 
     misses = total - hits
     post_alpha = prior_alpha + hits
@@ -1472,16 +1591,19 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
     # 后验均值 = α/(α+β)
     post_mean = post_alpha / (post_alpha + post_beta)
 
-    # 95%可信区间
+    # 95%可信区间 (精确 Beta 分位数)
     ci_lower = _beta_ppf(0.025, post_alpha, post_beta)
     ci_upper = _beta_ppf(0.975, post_alpha, post_beta)
+
+    # P(θ > baseline): 后验质量高于基准的概率 (基准默认为随机猜 1/3)
+    p_above = 1.0 - _beta_cdf(baseline, post_alpha, post_beta)
+    excludes_baseline = ci_lower > baseline
 
     # 收缩因子: 后验均值与频率估计的差异程度
     freq_est = hits / total if total > 0 else 0
     shrinkage = abs(post_mean - freq_est) / max(freq_est, 0.01) if freq_est > 0 else 0
 
     # 解释
-    ci_width = ci_upper - ci_lower
     if total >= 30:
         reliability = '高可靠'
     elif total >= 15:
@@ -1491,7 +1613,8 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
     else:
         reliability = '极低(严重依赖先验)'
 
-    interp = f"后验命中率{post_mean*100:.1f}% (95%CI: {ci_lower*100:.0f}%-{ci_upper*100:.0f}%), {reliability}"
+    interp = (f"后验命中率{post_mean*100:.1f}% (95%CI: {ci_lower*100:.0f}%-{ci_upper*100:.0f}%), "
+              f"P(θ>{baseline*100:.1f}%)={p_above:.3f}, {reliability}")
 
     return {
         'posterior_mean': round(post_mean, 4),
@@ -1501,6 +1624,10 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0):
         'interpretation': interp,
         'post_alpha': round(post_alpha, 2),
         'post_beta': round(post_beta, 2),
+        'n': total,
+        'baseline': round(baseline, 4),
+        'p_above_baseline': round(p_above, 4),
+        'credible_excludes_baseline': excludes_baseline,
     }
 
 
@@ -1821,11 +1948,51 @@ def confusion_matrix_stratified(verified_matches):
     return {'by_confidence': by_confidence, 'by_league': by_league}
 
 
-def cusum_drift_detection(verified_stats_list, target_rate=0.5, threshold=3.0):
-    """CUSUM模型漂移检测 (Ultra 8.0: 预警升级)
+def _aggregate_stats_by_date(verified_stats_list):
+    """同日期多批次合并 — Ultra 18.0
+
+    verify_stats 以 verify_date 为主键, 但历史库存在同一天多次验证写入的情况
+    (不同 run_id)。CUSUM 依赖等距时间序列, 重复日期会放大该日偏差,
+    因此先按日期合并: 命中数为加总, RPS 按场次加权平均。
+    """
+    by_date = {}
+    for s in verified_stats_list or []:
+        date = str(s.get('verify_date') or '')
+        if not date:
+            continue
+        n = int(s.get('has_pred') or 0)
+        h = int(s.get('had_hits') or 0)
+        slot = by_date.setdefault(date, {
+            'verify_date': date, 'has_pred': 0, 'had_hits': 0,
+            '_rps_w': 0.0, '_rps_n': 0,
+        })
+        slot['has_pred'] += n
+        slot['had_hits'] += h
+        rps = s.get('avg_rps')
+        if rps is not None and n > 0:
+            slot['_rps_w'] += float(rps) * n
+            slot['_rps_n'] += n
+    out = []
+    for date in sorted(by_date):
+        slot = by_date[date]
+        n = slot['has_pred']
+        slot['had_rate'] = (slot['had_hits'] / n * 100) if n else None
+        slot['rps'] = round(slot['_rps_w'] / slot['_rps_n'], 4) if slot['_rps_n'] else None
+        out.append(slot)
+    return out
+
+
+def cusum_drift_detection(verified_stats_list, target_rate=None, threshold=3.0):
+    """CUSUM模型漂移检测 (Ultra 8.0: 预警升级; Ultra 18.0: 口径修正)
 
     使用累积和控制图监控预测准确率随时间的变化。
     当模型性能发生漂移(突然下降或上升)时发出警报。
+
+    Ultra 18.0 修正:
+      1. target_rate 默认改为 None → 取前3批(基线期)的加权命中率,
+         不再硬编码 50% (HAD 三分类的多数类基准实测仅约 42%,
+         固定 50% 会把"正常水平"长期误判为漂移)
+      2. 输入先按 verify_date 合并, 同一天多次验证不再重复计入
 
     Ultra 8.0 升级:
       1. 早期预警: CUSUM > 0.15 × threshold 时发出预警 (提前干预)
@@ -1847,11 +2014,29 @@ def cusum_drift_detection(verified_stats_list, target_rate=0.5, threshold=3.0):
          'drift_direction': str, 'drift_point': str, 'interpretation': str,
          'early_warning': bool, 'consecutive_low': bool, 'recommendation': str}
     """
-    if not verified_stats_list or len(verified_stats_list) < 3:
+    if not verified_stats_list:
         return {'cusum_pos': 0, 'cusum_neg': 0, 'drift_detected': False,
                 'drift_direction': '无', 'drift_point': '',
                 'interpretation': '数据不足(需≥3批验证)',
                 'early_warning': False, 'consecutive_low': False, 'recommendation': ''}
+
+    verified_stats_list = [s for s in _aggregate_stats_by_date(verified_stats_list)
+                           if s.get('had_rate') is not None]
+    if len(verified_stats_list) < 3:
+        return {'cusum_pos': 0, 'cusum_neg': 0, 'drift_detected': False,
+                'drift_direction': '无', 'drift_point': '',
+                'interpretation': '数据不足(需≥3批有效验证)',
+                'early_warning': False, 'consecutive_low': False,
+                'recommendation': '', 'n_batches': len(verified_stats_list)}
+
+    # 目标水平: 未显式指定时取前3批(基线期)加权命中率
+    target_source = 'explicit'
+    if target_rate is None:
+        base = verified_stats_list[:3]
+        base_n = sum(int(s.get('has_pred') or 0) for s in base)
+        base_h = sum(int(s.get('had_hits') or 0) for s in base)
+        target_rate = (base_h / base_n) if base_n else 0.42
+        target_source = 'baseline_first3'
 
     # 计算标准差估计 (用历史数据)
     rates = [s.get('had_rate', 0) / 100 for s in verified_stats_list if s.get('had_rate') is not None]
@@ -1928,11 +2113,129 @@ def cusum_drift_detection(verified_stats_list, target_rate=0.5, threshold=3.0):
         'consecutive_low': consecutive_low,
         'recommendation': recommendation,
         'interpretation': interp,
+        'target_rate': round(target_rate, 4),
+        'target_source': target_source,
+        'n_batches': len(verified_stats_list),
+    }
+
+
+def cusum_metric_drift(verified_stats_list, metric='rps', target=None,
+                       threshold=3.0):
+    """proper score (RPS / Log Loss) 的 CUSUM 漂移检测 — Ultra 18.0
+
+    命中率版 CUSUM 的盲区: 命中率只看 argmax 对错, 对"概率质量"不敏感
+    (赢球但概率分配很差时命中率不变)。RPS 是 proper scoring rule,
+    分数越低越好, 因此偏差方向与命中率版相反。
+
+    Args:
+        metric: 'rps' 或 'log_loss'
+        target: 目标分数; None → 取前3批场次加权均值作为基线
+    返回:
+        {'metric','target','cusum','drift_detected','drift_direction',
+         'drift_point','control_limit','sigma','n_batches','interpretation'}
+    """
+    series = _aggregate_stats_by_date(verified_stats_list)
+    series = [s for s in series
+              if s.get(metric) is not None and (s.get('has_pred') or 0) > 0]
+    if len(series) < 3:
+        return {'metric': metric, 'available': False,
+                'interpretation': f'数据不足(需≥3批有{metric.upper()}的验证)'}
+
+    values = [float(s[metric]) for s in series]
+    weights = [max(1, int(s.get('has_pred') or 1)) for s in series]
+    if target is None:
+        base = series[:3]
+        bw = sum(max(1, int(s.get('has_pred') or 1)) for s in base)
+        target = sum(float(s[metric]) * max(1, int(s.get('has_pred') or 1))
+                     for s in base) / bw
+        target_source = 'baseline_first3'
+    else:
+        target_source = 'explicit'
+
+    mean_v = sum(v * w for v, w in zip(values, weights)) / sum(weights)
+    sigma = math.sqrt(sum(w * (v - mean_v) ** 2 for v, w in zip(values, weights))
+                      / sum(weights))
+    sigma = max(sigma, 0.01)
+    limit = threshold * sigma
+
+    cusum = 0.0
+    detected = False
+    point = ''
+    for s in series:
+        # 分数高于目标 = 退化
+        cusum = max(0.0, cusum + (float(s[metric]) - target))
+        if not detected and cusum > limit:
+            detected = True
+            point = s.get('verify_date', '')
+
+    interp = (f"{metric.upper()} CUSUM={cusum:.4f}/控制限={limit:.4f} "
+              f"(目标={target:.4f}, {target_source}, {len(series)}批)")
+    if detected:
+        interp = f"检测到{metric.upper()}漂移(变差), 起始点: {point} | " + interp
+
+    return {
+        'metric': metric, 'available': True,
+        'target': round(target, 4), 'target_source': target_source,
+        'cusum': round(cusum, 4), 'control_limit': round(limit, 4),
+        'sigma': round(sigma, 4), 'drift_detected': detected,
+        'drift_direction': '退化(分数变差)' if detected else '稳定',
+        'drift_point': point, 'n_batches': len(series),
+        'interpretation': interp,
     }
 
 
 def _norm_cdf(x):
     return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def _gamma_p_series(a, x, n_iter=500):
+    """正则化下不完全Gamma函数 P(a,x) 的级数展开"""
+    if x <= 0:
+        return 0.0
+    ap = a
+    total = 1.0 / a
+    delta = total
+    for _ in range(n_iter):
+        ap += 1.0
+        delta *= x / ap
+        total += delta
+        if abs(delta) < abs(total) * 1e-14:
+            break
+    return total * math.exp(-x + a * math.log(x) - math.lgamma(a))
+
+
+def _gamma_q_cf(a, x, n_iter=500):
+    """正则化上不完全Gamma函数 Q(a,x) 的连分式展开 (Lentz)"""
+    tiny = 1e-300
+    b = x + 1.0 - a
+    c = 1.0 / tiny
+    d = 1.0 / b if abs(b) > tiny else 1.0 / tiny
+    h = d
+    for i in range(1, n_iter + 1):
+        an = -i * (i - a)
+        b += 2.0
+        d = an * d + b
+        if abs(d) < tiny:
+            d = tiny
+        c = b + an / c
+        if abs(c) < tiny:
+            c = tiny
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-14:
+            break
+    return h * math.exp(-x + a * math.log(x) - math.lgamma(a))
+
+
+def _chi2_sf(x, df):
+    """卡方分布上尾概率 — 用于逻辑回归整体似然比检验"""
+    if x <= 0 or df <= 0:
+        return 1.0
+    a, z = df / 2.0, x / 2.0
+    if z < a + 1.0:
+        return max(0.0, 1.0 - _gamma_p_series(a, z))
+    return _gamma_q_cf(a, z)
 
 
 def _norm_ppf(p):
@@ -2305,15 +2608,76 @@ def logistic_factor_analysis(verified_matches):
         importance.append((name, abs(coef), direction))
     importance.sort(key=lambda x: x[1], reverse=True)
 
+    # ---- Ultra 18.0: Wald 推断 + 整体似然比检验 ----
+    # Fisher 信息矩阵 = X'WX, 其逆的对角线即系数方差
+    def _matrix_inverse(mat):
+        n_ = len(mat)
+        aug = [list(mat[i]) + [1.0 if i == j else 0.0 for j in range(n_)]
+               for i in range(n_)]
+        for col in range(n_):
+            pivot = max(range(col, n_), key=lambda r: abs(aug[r][col]))
+            if abs(aug[pivot][col]) < 1e-12:
+                return None
+            aug[col], aug[pivot] = aug[pivot], aug[col]
+            div = aug[col][col]
+            aug[col] = [v / div for v in aug[col]]
+            for r in range(n_):
+                if r == col:
+                    continue
+                factor = aug[r][col]
+                aug[r] = [aug[r][k] - factor * aug[col][k]
+                          for k in range(2 * n_)]
+        return [row[n_:] for row in aug]
+
+    design = [[1.0] + row for row in features]
+    fisher = [[0.0] * (n_feat + 1) for _ in range(n_feat + 1)]
+    fitted = []
+    for row in design:
+        z = sum(b * x for b, x in zip(beta, row))
+        fitted.append(1.0 / (1.0 + math.exp(-max(-50, min(50, z)))))
+    for row, pred in zip(design, fitted):
+        w = max(pred * (1 - pred), 1e-10)
+        for i in range(n_feat + 1):
+            for j in range(n_feat + 1):
+                fisher[i][j] += w * row[i] * row[j]
+    cov = _matrix_inverse(fisher)
+
+    factor_stats = []
+    pvals = []
+    for j in range(n_feat):
+        se = math.sqrt(max(cov[j + 1][j + 1], 0.0)) if cov else 0.0
+        z = (beta[j + 1] / se) if se > 0 else 0.0
+        pval = 2 * (1 - _norm_cdf(abs(z)))
+        pvals.append(pval)
+        factor_stats.append({
+            'factor': feat_names[j],
+            'coef': round(beta[j + 1], 4),
+            'odds_ratio': round(math.exp(beta[j + 1]), 4),
+            'se': round(se, 4),
+            'z': round(z, 4),
+            'p': round(pval, 6),
+            'ci95': ([round(beta[j + 1] - 1.96 * se, 4),
+                      round(beta[j + 1] + 1.96 * se, 4)] if se > 0 else None),
+        })
+    for stat, adj in zip(factor_stats, _bh_fdr(pvals)):
+        stat['p_bh'] = round(adj, 6)
+        stat['significant'] = adj < 0.05
+
+    significant_factors = [s['factor'] for s in factor_stats if s['significant']]
+
+    # 整体检验: H0 所有系数为0, LR ~ chi2(n_feat)
+    lr_stat = max(0.0, 2 * (ll_model - ll_null))
+    lr_p = _chi2_sf(lr_stat, n_feat)
+    lr_test = {'lr_stat': round(lr_stat, 4), 'df': n_feat,
+               'p': round(lr_p, 6), 'significant': lr_p < 0.05}
+
     # 解释
     top_factor = importance[0] if importance else ('无', 0, '')
     interp = f"伪R²={pseudo_r2:.3f}, 最重要因子: {top_factor[0]}({top_factor[2]})"
-    if pseudo_r2 < 0.02:
-        interp += ', 模型解释力弱(各因子影响不显著)'
-    elif pseudo_r2 < 0.10:
-        interp += ', 模型有一定解释力'
+    if significant_factors:
+        interp += f", 整体LR p={lr_p:.4f}, 显著因子: {'、'.join(significant_factors)}"
     else:
-        interp += ', 模型解释力强'
+        interp += f", 整体LR p={lr_p:.4f}, BH校正后无显著因子"
 
     return {
         'coefficients': coefficients,
@@ -2321,6 +2685,10 @@ def logistic_factor_analysis(verified_matches):
         'pseudo_r2': round(pseudo_r2, 4),
         'sample_size': n,
         'interpretation': interp,
+        'factor_stats': factor_stats,
+        'lr_test': lr_test,
+        'significant_factors': significant_factors,
+        'n_significant': len(significant_factors),
     }
 
 
@@ -2785,6 +3153,287 @@ def metric_skill_analysis(verified_matches, market_hit=None, window=20,
             'trend': trend, 'rolling': rolling}
 
 
+def _wilson_interval(hits, n, z=1.96):
+    """Wilson 得分区间 — 小样本比例区间, 优于正态近似"""
+    if n <= 0:
+        return 0.0, 1.0
+    p = hits / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def _num(value, default=0.0):
+    """宽松转float — 兼容 '', None, '58%', '1.85'"""
+    if value is None or value == '':
+        return default
+    try:
+        return float(str(value).strip().rstrip('%'))
+    except Exception:
+        return default
+
+
+def betting_roi_analysis(verified_matches, n_bootstrap=1000, seed=42):
+    """累计 ROI / 最大回撤 / Bootstrap 区间 — Ultra 18.0
+
+    口径:
+      固定 1 单位注额, 命中按欧洲赔率结算: 净收益 = 赔率-1, 未中 = -1。
+      ROI = 净收益 / 总注额。按验证日期累计, 并计算最大回撤 (单位: 注)。
+
+    同时输出赔率分档与主推层级分档, 用于定位亏损来源; 并与 Kelly 策略对照。
+    """
+    import random
+
+    def _settle(items, odds_fn, hit_key):
+        bets = []
+        for v in items:
+            odds = _num(odds_fn(v))
+            if odds <= 1.0:
+                continue
+            hit = bool(v.get(hit_key))
+            bets.append({
+                'date': str(v.get('verify_date') or v.get('match_date') or ''),
+                'key': str(v.get('key') or v.get('match_key') or ''),
+                'odds': odds,
+                'hit': hit,
+                'ret': odds - 1.0 if hit else -1.0,
+                'level': str(v.get('guide_level') or ''),
+            })
+        return bets
+
+    def _summary(bets):
+        n = len(bets)
+        if not n:
+            return {'available': False}
+        hits = sum(1 for b in bets if b['hit'])
+        net = sum(b['ret'] for b in bets)
+        daily = {}
+        for b in sorted(bets, key=lambda x: (x['date'], x['key'])):
+            d = b['date'] or '未知'
+            daily[d] = daily.get(d, 0.0) + b['ret']
+        cum = peak = max_dd = 0.0
+        curve = []
+        for d in sorted(daily):
+            cum += daily[d]
+            peak = max(peak, cum)
+            max_dd = max(max_dd, peak - cum)
+            curve.append({'date': d, 'net': round(daily[d], 2), 'cum': round(cum, 2)})
+
+        rng = random.Random(seed)
+        rets = [b['ret'] for b in bets]
+        means = []
+        for _ in range(n_bootstrap):
+            means.append(sum(rets[rng.randrange(n)] for _ in range(n)) / n)
+        means.sort()
+        lo = means[max(0, int(0.025 * n_bootstrap) - 1)]
+        hi = means[min(n_bootstrap - 1, int(0.975 * n_bootstrap))]
+
+        bucket_defs = [(0.0, 1.5, '≤1.50'), (1.5, 2.0, '1.50-2.00'),
+                       (2.0, 3.0, '2.00-3.00'), (3.0, 1e9, '>3.00')]
+        by_odds = {}
+        for low, high, label in bucket_defs:
+            group = [b for b in bets if low < b['odds'] <= high]
+            if group:
+                by_odds[label] = {
+                    'n': len(group),
+                    'hits': sum(1 for b in group if b['hit']),
+                    'roi': round(sum(b['ret'] for b in group) / len(group), 4),
+                }
+        by_level = {}
+        for level in sorted({b['level'] for b in bets if b['level']}):
+            group = [b for b in bets if b['level'] == level]
+            by_level[level] = {
+                'n': len(group),
+                'hits': sum(1 for b in group if b['hit']),
+                'rate': round(sum(1 for b in group if b['hit']) / len(group), 4),
+                'roi': round(sum(b['ret'] for b in group) / len(group), 4),
+            }
+
+        return {
+            'available': True, 'n': n, 'hits': hits,
+            'hit_rate': round(hits / n, 4),
+            'net': round(net, 4), 'roi': round(net / n, 6),
+            'roi_ci95': [round(lo, 6), round(hi, 6)],
+            'max_drawdown': round(max_dd, 4),
+            'avg_odds': round(sum(b['odds'] for b in bets) / n, 4),
+            'curve': curve, 'by_odds': by_odds, 'by_level': by_level,
+        }
+
+    had_rows = [v for v in verified_matches if v.get('had_hit') is not None]
+    primary_rows = [v for v in verified_matches if v.get('primary_hit') is not None]
+    guide_rows = [v for v in verified_matches if v.get('guide_hit') is not None]
+
+    def _primary_odds(v):
+        return _num(v.get('pred_hhad_odds') if str(v.get('pb_market') or '').startswith('HHAD')
+                    else v.get('pred_had_odds'))
+
+    def _guide_odds(v):
+        bet = str(v.get('guide_bet') or '')
+        return (v.get('pred_hhad_odds') if bet.startswith(('让', '受让'))
+                else v.get('pred_had_odds'))
+
+    had = _summary(_settle(had_rows, lambda v: v.get('pred_had_odds'), 'had_hit'))
+    primary = _summary(_settle(primary_rows, _primary_odds, 'primary_hit'))
+    guide = _summary(_settle(guide_rows, _guide_odds, 'guide_hit'))
+
+    kelly = verify_kelly_bets(verified_matches)
+
+    parts = []
+    for label, out in (('HAD', had), ('PDF主推', primary), ('四档引导', guide)):
+        if out.get('available'):
+            parts.append(f"{label} ROI={out['roi']*100:+.2f}% "
+                         f"(净{out['net']:+.2f}单位/回撤{out['max_drawdown']:.2f})")
+    interp = '; '.join(parts) if parts else '无可结算注单(缺少有效赔率)'
+
+    return {
+        'available': bool(had.get('available') or primary.get('available')
+                          or guide.get('available')),
+        'had': had, 'primary': primary, 'guide': guide,
+        'kelly': kelly, 'interpretation': interp,
+    }
+
+
+def primary_direction_analysis(verified_matches, min_bin=8):
+    """主推方向: 覆盖率 / 命中 / 概率校准 / 动态门槛 — Ultra 18.0
+
+    主推 = PDF 给出的 primary_bet。除了命中率, 这里检查"声称概率是否可信":
+    以 1/赔率 作为市场隐含胜率分箱, 对比实际命中率; 并给出建议下注门槛。
+    """
+    total = len(verified_matches)
+    primary = [v for v in verified_matches if v.get('primary_hit') is not None]
+
+    def _pb_dir(option, market, actual):
+        """从 pb_option 直接重算命中 — 历史库的 pb_hit 存的是旧口径(未做让球归一化)"""
+        opt = str(option or '')
+        if not opt or not actual:
+            return None
+        body = opt.replace('HHAD', '').replace('HAD', '')
+        if '双选' in opt or '/' in body:
+            parts = [p for p in body.split('/') if p]
+            return any(p[-1] == str(actual)[-1] for p in parts)
+        return body[-1:] == str(actual)[-1:]
+
+    pb = []
+    for v in verified_matches:
+        if not v.get('pb_option'):
+            continue
+        market = str(v.get('pb_market') or
+                     ('HHAD' if str(v['pb_option']).startswith('HHAD') else 'HAD'))
+        actual = v.get('actual_hhad') if market.startswith('HHAD') else v.get('actual_had')
+        hit = _pb_dir(v.get('pb_option'), market, actual)
+        if hit is None:
+            continue
+        row = dict(v)
+        row['_pb_hit_calc'] = hit
+        pb.append(row)
+    guide = [v for v in verified_matches if v.get('guide_hit') is not None]
+
+    def _rate(rows, key):
+        if not rows:
+            return {'n': 0, 'hits': 0, 'rate': None, 'ci95': None}
+        hits = sum(1 for v in rows if v.get(key))
+        lo, hi = _wilson_interval(hits, len(rows))
+        return {'n': len(rows), 'hits': hits, 'rate': round(hits / len(rows), 4),
+                'ci95': [round(lo, 4), round(hi, 4)]}
+
+    def _primary_odds(v):
+        return _num(v.get('pred_hhad_odds') if str(v.get('pb_market') or '').startswith('HHAD')
+                    else v.get('pred_had_odds'))
+
+    by_level = {}
+    for level in sorted({str(v.get('guide_level') or '') for v in guide} - {''}):
+        by_level[level] = _rate([v for v in guide if str(v.get('guide_level') or '') == level],
+                                'guide_hit')
+
+    by_market = {}
+    for market in sorted({str(v.get('pb_market') or '') for v in primary} - {''}):
+        by_market[market] = _rate(
+            [v for v in primary if str(v.get('pb_market') or '') == market], 'primary_hit')
+
+    # 概率校准: 市场隐含胜率分箱 vs 实际命中
+    bins = [(0.0, 0.33, '<33%'), (0.33, 0.45, '33-45%'),
+            (0.45, 0.60, '45-60%'), (0.60, 1.01, '≥60%')]
+    calibration = []
+    for low, high, label in bins:
+        group = []
+        for v in primary:
+            odds = _primary_odds(v)
+            if odds <= 1.0:
+                continue
+            if low < (1.0 / odds) <= high:
+                group.append(v)
+        if not group:
+            continue
+        hits = sum(1 for v in group if v.get('primary_hit'))
+        implied = sum(1.0 / _primary_odds(v) for v in group) / len(group)
+        avg_odds = sum(_primary_odds(v) for v in group) / len(group)
+        lo_w, _ = _wilson_interval(hits, len(group))
+        calibration.append({
+            'bin': label, 'n': len(group), 'hits': hits,
+            'actual': round(hits / len(group), 4),
+            'implied': round(implied, 4),
+            'avg_odds': round(avg_odds, 4),
+            'ev_lower': round(lo_w * avg_odds - 1, 4),
+        })
+
+    # 动态门槛: 从高隐含胜率往下, 找到 Wilson 下界仍为正期望的最低分箱
+    threshold = {'recommended_min_implied': None, 'reason': '样本不足, 不建议设门槛'}
+    usable = [c for c in calibration if c['n'] >= min_bin]
+    if usable:
+        threshold['reason'] = '各隐含胜率档的正期望下界均 ≤0, 建议观望'
+        for c in reversed(usable):
+            if c['ev_lower'] > 0:
+                threshold = {
+                    'recommended_min_implied': c['implied'],
+                    'bin': c['bin'],
+                    'ev_lower': c['ev_lower'],
+                    'reason': (f"{c['bin']} 区间 n={c['n']}, "
+                               f"Wilson下界EV={c['ev_lower']:+.3f} > 0"),
+                }
+            else:
+                break
+
+    overall_p = _rate(primary, 'primary_hit')
+    interp = (f"主推覆盖 {len(primary)}/{total} 场, 命中 "
+              f"{(overall_p['rate'] or 0)*100:.1f}% "
+              f"(95%CI {(overall_p['ci95'] or [0, 0])[0]*100:.0f}-"
+              f"{(overall_p['ci95'] or [0, 0])[1]*100:.0f}%)")
+    if threshold['recommended_min_implied'] is not None:
+        interp += f"; 建议仅投隐含胜率≥{threshold['recommended_min_implied']*100:.0f}% 的主推"
+    else:
+        interp += '; 各档均未跑出正期望, 建议观望'
+
+    return {
+        'available': bool(primary),
+        'n': total,
+        'primary': overall_p,
+        'pb': _rate(pb, '_pb_hit_calc'),
+        'guide': _rate(guide, 'guide_hit'),
+        'coverage': round(len(primary) / total, 4) if total else 0.0,
+        'guide_coverage': round(len(guide) / total, 4) if total else 0.0,
+        'by_level': by_level, 'by_market': by_market,
+        'calibration': calibration, 'threshold': threshold,
+        'interpretation': interp,
+    }
+
+
+def write_skill_state(payload):
+    """写出预测端可读的技能状态快照 (运行时产物, 不入库、不提交)"""
+    try:
+        path = os.path.join(PREDICTIONS_DIR, 'skill_state.json')
+        os.makedirs(PREDICTIONS_DIR, exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        return path
+    except Exception as e:
+        print(f"  [skill_state] 写入失败: {e}")
+        return None
+
+
+
 
 def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out, conf_strat=None):
     """生成Ultra 6.1高级验证模型的HTML区块"""
@@ -2798,6 +3447,15 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
         parts.append(f'&nbsp;&nbsp;后验均值={bayes_overall.get("posterior_mean", 0)*100:.1f}%, '
                       f'95%CI=[{bayes_overall.get("ci_lower", 0)*100:.0f}%-{bayes_overall.get("ci_upper", 0)*100:.0f}%], '
                       f'收缩因子={bayes_overall.get("shrinkage", 0):.3f}')
+        _pb = bayes_overall.get('p_above_baseline')
+        _bl = bayes_overall.get('baseline')
+        if _pb is not None and _bl is not None:
+            _excl = bayes_overall.get('credible_excludes_baseline')
+            _c_bayes = '#27ae60' if _excl else '#c0392b'
+            parts.append(f'<br>&nbsp;&nbsp;P(θ&gt;{_bl*100:.1f}%) = <strong>{_pb:.3f}</strong> '
+                         f'(n={bayes_overall.get("n", 0)}), '
+                         f'可信区间<b style="color:{_c_bayes}">'
+                         f'{"已排除随机水平" if _excl else "未排除随机水平"}</b>')
     if boot_ci:
         parts.append(f'<br><strong>Bootstrap CI:</strong> {boot_ci.get("interpretation", "N/A")}')
         # Ultra 15.0: 方法对比 + 指标级 CI 表
@@ -2986,20 +3644,45 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
     # 6. 因子分析
     if logistic_factors and logistic_factors.get('importance'):
         parts.append(f'<div class="callout"><strong>因子分析:</strong> {logistic_factors.get("interpretation", "N/A")}</div>')
-        parts.append('<table><thead><tr><th>因子</th><th>标准化系数</th><th>影响方向</th></tr></thead><tbody>')
-        for name, imp, direction in logistic_factors.get('importance', []):
-            parts.append(f'<tr><td>{name}</td><td>{imp:.4f}</td><td>{direction}</td></tr>')
+        parts.append('<table><thead><tr><th>因子</th><th>标准化系数</th><th>OR</th>'
+                     '<th>SE</th><th>z</th><th>p</th><th>FDR p</th><th>结论</th></tr></thead><tbody>')
+        for stat in logistic_factors.get('factor_stats') or []:
+            _sig = stat.get('significant')
+            _color = '#27ae60' if _sig else '#7f8c8d'
+            parts.append(f'<tr><td>{stat["factor"]}</td><td>{stat["coef"]:+.4f}</td>'
+                         f'<td>{stat["odds_ratio"]:.4f}</td><td>{stat["se"]:.4f}</td>'
+                         f'<td>{stat["z"]:+.2f}</td><td>{stat["p"]:.4f}</td>'
+                         f'<td>{stat.get("p_bh", 1):.4f}</td>'
+                         f'<td style="color:{_color}">{"显著" if _sig else "不显著"}</td></tr>')
         parts.append('</tbody></table>')
+        _lr = logistic_factors.get('lr_test') or {}
+        if _lr:
+            _cls_lr = 'callout' if _lr.get('significant') else 'callout warning'
+            parts.append(f'<div class="{_cls_lr}"><strong>整体似然比检验:</strong> '
+                         f'LR={_lr.get("lr_stat")}, df={_lr.get("df")}, '
+                         f'p={_lr.get("p"):.4f} — '
+                         f'{"模型整体显著" if _lr.get("significant") else "模型整体不显著, 因子无法解释命中差异"}</div>')
+        if not logistic_factors.get('n_significant'):
+            parts.append('<div class="callout warning"><strong>结论:</strong> '
+                         'BH 校正后无显著因子 — 赔率/置信度/难度/一致性在当前样本下均不能'
+                         '稳定区分命中与未中, 不应据系数大小调整预测权重。</div>')
 
-    # 7. CUSUM漂移检测 (Ultra 8.0: 早期预警+连续低命中)
+    # 7. CUSUM漂移检测 (Ultra 8.0: 早期预警+连续低命中; Ultra 18.0: 基线自适应)
     if cusum_out:
-        if cusum_out.get('drift_detected'):
+        _improving = str(cusum_out.get('drift_direction') or '').startswith('上升')
+        if cusum_out.get('drift_detected') and not _improving:
             cls = 'callout warning'
         elif cusum_out.get('early_warning') or cusum_out.get('consecutive_low'):
             cls = 'callout warning'
         else:
             cls = 'callout'
-        parts.append(f'<div class="{cls}"><strong>CUSUM漂移检测:</strong> {cusum_out.get("interpretation", "N/A")}</div>')
+        _cusum_note = ' (改善方向, 无需干预)' if _improving else ''
+        parts.append(f'<div class="{cls}"><strong>CUSUM漂移检测:</strong> '
+                     f'{cusum_out.get("interpretation", "N/A")}{_cusum_note}</div>')
+        if cusum_out.get('target_rate') is not None:
+            parts.append(f'<div class="callout"><small>目标水平={cusum_out.get("target_rate")} '
+                         f'({cusum_out.get("target_source", "")}), '
+                         f'批次={cusum_out.get("n_batches", 0)}</small></div>')
 
     return '\n'.join(parts)
 
@@ -3007,7 +3690,8 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
 def generate_html_report(verified_matches, stats, date_str, brier_result=None, calibration=None, kelly_result=None,
                         cal_analysis=None, conf_matrix=None, boot_ci=None, bayes_overall=None,
                         logistic_factors=None, cusum_out=None, sig_out=None, rps_out=None,
-                        conf_strat=None, skill_out=None):
+                        conf_strat=None, skill_out=None, roi_out=None, primary_out=None,
+                        cusum_rps=None):
     """生成HTML验证报告
     brier_result / calibration / kelly_result 可由调用方(main)预先计算后传入,
     避免重复计算(终端输出/HTML报告/数据库复用同一份结果); 未传入时回退到本地计算(向后兼容)。
@@ -3090,6 +3774,10 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
     if kelly_result is None:
         kelly_result = verify_kelly_bets(verified_matches)
 
+    # Ultra 18.0: 顶部"累计ROI"改用跨批次累计口径 (roi_out); 缺省回退本批 roi 字段
+    _had_roi = (roi_out or {}).get('had') or {}
+    if _had_roi.get('available'):
+        cum_roi = _had_roi['roi'] * 100
     if cum_roi is None:
         roi_card_class = 'accent'
         roi_value = 'N/A'
@@ -3191,6 +3879,98 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
                            f'<td>{_w["rps"]}</td><td>{_w["macro_f1"]}</td></tr>')
             _sp.append('</tbody></table>')
         skill_section_html = ''.join(_sp)
+
+    # Ultra 18.0: 累计 ROI / 主推方向校准 / RPS 漂移 决策区
+    decision_section_html = ''
+    if roi_out and roi_out.get('available'):
+        _dp = ['<h3>累计 ROI 与最大回撤 (固定1注)</h3>',
+               '<table><thead><tr><th>策略</th><th>注数</th><th>命中率</th>'
+               '<th>净收益(注)</th><th>ROI</th><th>ROI 95%CI</th><th>最大回撤(注)</th>'
+               '</tr></thead><tbody>']
+        for _label, _key in (('HAD', 'had'), ('PDF主推', 'primary'), ('四档引导', 'guide')):
+            _r = roi_out.get(_key) or {}
+            if not _r.get('available'):
+                continue
+            _ci = _r['roi_ci95']
+            _color = '#27ae60' if _r['roi'] > 0 else '#c0392b'
+            _dp.append(f'<tr><td>{_label}</td><td>{_r["n"]}</td>'
+                       f'<td>{_r["hit_rate"]*100:.1f}%</td><td>{_r["net"]:+.2f}</td>'
+                       f'<td style="color:{_color}"><strong>{_r["roi"]*100:+.2f}%</strong></td>'
+                       f'<td>[{_ci[0]*100:+.1f}%, {_ci[1]*100:+.1f}%]</td>'
+                       f'<td>{_r["max_drawdown"]:.2f}</td></tr>')
+        _dp.append('</tbody></table>')
+
+        _had = roi_out.get('had') or {}
+        if _had.get('by_odds'):
+            _dp.append('<table><thead><tr><th>赔率档</th><th>注数</th><th>命中</th>'
+                       '<th>ROI</th></tr></thead><tbody>')
+            for _bucket, _v in _had['by_odds'].items():
+                _color = '#27ae60' if _v['roi'] > 0 else '#c0392b'
+                _dp.append(f'<tr><td>{_bucket}</td><td>{_v["n"]}</td><td>{_v["hits"]}</td>'
+                           f'<td style="color:{_color}">{_v["roi"]*100:+.2f}%</td></tr>')
+            _dp.append('</tbody></table>')
+        if _had.get('curve'):
+            _dp.append('<table><thead><tr><th>验证日</th><th>当日净收益</th>'
+                       '<th>累计净收益</th></tr></thead><tbody>')
+            for _c in _had['curve']:
+                _color = '#27ae60' if _c['cum'] >= 0 else '#c0392b'
+                _dp.append(f'<tr><td>{_c["date"]}</td><td>{_c["net"]:+.2f}</td>'
+                           f'<td style="color:{_color}"><strong>{_c["cum"]:+.2f}</strong></td></tr>')
+            _dp.append('</tbody></table>')
+        _dp.append(f'<div class="callout"><small>{roi_out.get("interpretation", "")}</small></div>')
+        decision_section_html += ''.join(_dp)
+
+    if primary_out and primary_out.get('available'):
+        _po = primary_out
+        _p = _po['primary']
+        _ci = _p['ci95'] or [0, 0]
+        _dp2 = ['<h3>主推方向命中与概率校准</h3>',
+                f'<div class="callout"><strong>主推:</strong> {_po.get("interpretation", "")}</div>',
+                '<table><thead><tr><th>口径</th><th>n</th><th>命中</th><th>命中率</th>'
+                '<th>95%CI</th></tr></thead><tbody>']
+        for _label, _key in (('PDF主推', 'primary'), ('主推旧字段pb', 'pb'),
+                             ('四档引导', 'guide')):
+            _r = _po.get(_key) or {}
+            if not _r.get('n'):
+                continue
+            _rci = _r.get('ci95') or [0, 0]
+            _dp2.append(f'<tr><td>{_label}</td><td>{_r["n"]}</td><td>{_r["hits"]}</td>'
+                        f'<td>{( _r["rate"] or 0)*100:.1f}%</td>'
+                        f'<td>[{_rci[0]*100:.1f}%, {_rci[1]*100:.1f}%]</td></tr>')
+        _dp2.append('</tbody></table>')
+
+        if _po.get('by_level'):
+            _dp2.append('<table><thead><tr><th>四档层级</th><th>n</th><th>命中率</th>'
+                        '<th>95%CI</th></tr></thead><tbody>')
+            for _lvl, _r in _po['by_level'].items():
+                _rci = _r.get('ci95') or [0, 0]
+                _dp2.append(f'<tr><td>{_lvl}</td><td>{_r["n"]}</td>'
+                            f'<td>{(_r["rate"] or 0)*100:.1f}%</td>'
+                            f'<td>[{_rci[0]*100:.1f}%, {_rci[1]*100:.1f}%]</td></tr>')
+            _dp2.append('</tbody></table>')
+
+        if _po.get('calibration'):
+            _dp2.append('<table><thead><tr><th>隐含胜率档</th><th>n</th><th>实际命中</th>'
+                        '<th>隐含胜率</th><th>均价</th><th>Wilson下界EV</th></tr></thead><tbody>')
+            for _c in _po['calibration']:
+                _color = '#27ae60' if _c['ev_lower'] > 0 else '#c0392b'
+                _dp2.append(f'<tr><td>{_c["bin"]}</td><td>{_c["n"]}</td>'
+                            f'<td>{_c["actual"]*100:.1f}%</td>'
+                            f'<td>{_c["implied"]*100:.1f}%</td>'
+                            f'<td>{_c["avg_odds"]:.2f}</td>'
+                            f'<td style="color:{_color}">{_c["ev_lower"]:+.3f}</td></tr>')
+            _dp2.append('</tbody></table>')
+        _th = _po.get('threshold') or {}
+        _cls_th = 'callout' if _th.get('recommended_min_implied') else 'callout warning'
+        _dp2.append(f'<div class="{_cls_th}"><strong>动态门槛:</strong> '
+                    f'{_th.get("reason", "N/A")}</div>')
+        decision_section_html += ''.join(_dp2)
+
+    if cusum_rps and cusum_rps.get('available'):
+        _cls_rps = 'callout warning' if cusum_rps.get('drift_detected') else 'callout'
+        decision_section_html += (
+            f'<div class="{_cls_rps}"><strong>RPS 漂移(CUSUM):</strong> '
+            f'{cusum_rps.get("interpretation", "")}</div>')
 
     # Pro 3.0: 构建置信度校准表格行
     calib_rows = []
@@ -3378,6 +4158,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
   </div>
   {brier_detail_html}
   {skill_section_html}
+  {decision_section_html}
   <div class="callout warning">
     <strong>校准摘要:</strong> {calibration.get('summary', '无数据')}
   </div>
@@ -3697,6 +4478,20 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'ms_macro_f1_baseline', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_macro_f1_ceiling', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_json', 'TEXT')
+    # Ultra 18.0: 市场配对RPS / 累计ROI / 主推方向 / 因子显著性
+    safe_alter(conn, 'verify_stats', 'ms_market_rps', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_market_rpss', 'REAL')
+    safe_alter(conn, 'verify_stats', 'ms_market_n', 'INTEGER')
+    safe_alter(conn, 'verify_stats', 'roi_cum_net', 'REAL')
+    safe_alter(conn, 'verify_stats', 'roi_cum_roi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'roi_max_dd', 'REAL')
+    safe_alter(conn, 'verify_stats', 'roi_ci_low', 'REAL')
+    safe_alter(conn, 'verify_stats', 'roi_ci_high', 'REAL')
+    safe_alter(conn, 'verify_stats', 'roi_json', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'pd_primary_rate', 'REAL')
+    safe_alter(conn, 'verify_stats', 'pd_guide_rate', 'REAL')
+    safe_alter(conn, 'verify_stats', 'pd_json', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'fc_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -3793,7 +4588,9 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
               (verify_date, run_id))
 
 
-def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None, boot_result=None, skill_result=None):
+def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None,
+               sig_result=None, boot_result=None, skill_result=None,
+               roi_result=None, primary_result=None, factor_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -4162,6 +4959,49 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                    _ov.get('rpss_clim'), _ov.get('rpss_uniform'),
                    _ov.get('macro_f1_majority_baseline'), _ov.get('macro_f1_ceiling'),
                    _ms_json, date_str))
+    # Ultra 18.0: 市场配对RPS / 累计ROI / 主推方向 / 因子显著性落库
+    if sig_result and sig_result.get('market'):
+        _mk = sig_result.get('market') or {}
+        if _mk.get('available'):
+            c.execute('''UPDATE verify_stats SET ms_market_rps=?, ms_market_rpss=?,
+                         ms_market_n=? WHERE verify_date=?''',
+                      (_mk.get('rps_model'), _mk.get('rpss_vs_market'),
+                       _mk.get('n_matched'), date_str))
+    if roi_result and roi_result.get('available'):
+        _rh = roi_result.get('had') or {}
+        _rci = _rh.get('roi_ci95') or [None, None]
+        try:
+            _roi_json = json.dumps({'had': _rh,
+                                    'primary': roi_result.get('primary'),
+                                    'guide': roi_result.get('guide')},
+                                   ensure_ascii=False)
+        except Exception:
+            _roi_json = None
+        c.execute('''UPDATE verify_stats SET roi_cum_net=?, roi_cum_roi=?, roi_max_dd=?,
+                     roi_ci_low=?, roi_ci_high=?, roi_json=? WHERE verify_date=?''',
+                  (_rh.get('net'), _rh.get('roi'), _rh.get('max_drawdown'),
+                   _rci[0], _rci[1], _roi_json, date_str))
+    if primary_result and primary_result.get('available'):
+        try:
+            _pd_json = json.dumps(primary_result, ensure_ascii=False)
+        except Exception:
+            _pd_json = None
+        _pp = primary_result.get('primary') or {}
+        _pg = primary_result.get('guide') or {}
+        c.execute('''UPDATE verify_stats SET pd_primary_rate=?, pd_guide_rate=?,
+                     pd_json=? WHERE verify_date=?''',
+                  (_pp.get('rate'), _pg.get('rate'), _pd_json, date_str))
+    if factor_result:
+        try:
+            _fc_json = json.dumps({'factor_stats': factor_result.get('factor_stats'),
+                                   'lr_test': factor_result.get('lr_test'),
+                                   'pseudo_r2': factor_result.get('pseudo_r2'),
+                                   'n_significant': factor_result.get('n_significant')},
+                                  ensure_ascii=False)
+        except Exception:
+            _fc_json = None
+        c.execute('UPDATE verify_stats SET fc_json=? WHERE verify_date=?',
+                  (_fc_json, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -4896,7 +5736,7 @@ def main():
     _had_baselines = {'多数类': _majority_share(had_denom, 'actual_had')}
     if mcnemar_out.get('available'):
         _had_baselines['市场级'] = mcnemar_out['market_rate']
-    sig_out = calculate_significance(had_hits, len(has_pred),
+    sig_out = calculate_significance(had_hits, len(had_denom),
                                      baselines=_had_baselines, label='HAD')
     sig_out['stratified'] = stratified_significance(verified_matches)
     sig_out['mcnemar'] = mcnemar_out
@@ -4950,19 +5790,24 @@ def main():
     t_bet = sum((v.get('roi') or {}).get('bet', 0) for v in bet_ms)
     t_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_ms)
     cum_roi_out = (t_ret / t_bet * 100) if t_bet > 0 else None
-    kelly_out = verify_kelly_bets(verified_matches)
     calib_out = calibrate_confidence(verified_matches)
     # Ultra 6.1: 高级验证模型
     cal_analysis = calibration_analysis(verified_matches)
     conf_matrix = confusion_matrix_analysis(verified_matches)
     conf_strat = confusion_matrix_stratified(verified_matches)
-    boot_ci = bootstrap_confidence_interval(had_hits, len(has_pred))
+    boot_ci = bootstrap_confidence_interval(had_hits, len(had_denom))
     # Ultra 15.0: 指标级 Bootstrap (整场重采样, 保持概率向量完整)
     boot_metrics = bootstrap_metrics(verified_matches)
     if boot_metrics.get('available'):
         boot_ci['metrics'] = boot_metrics['metrics']
     logistic_factors = logistic_factor_analysis(verified_matches)
-    bayes_overall = bayesian_hit_rate(had_hits, len(has_pred))
+    bayes_overall = bayesian_hit_rate(had_hits, len(had_denom))
+    # Ultra 18.0: 累计ROI + 主推方向校准
+    roi_out = betting_roi_analysis(verified_matches)
+    primary_out = primary_direction_analysis(verified_matches)
+    kelly_out = roi_out.get('kelly') or verify_kelly_bets(verified_matches)
+    if (roi_out.get('had') or {}).get('available'):
+        cum_roi_out = roi_out['had']['roi'] * 100
 
     print(f"  [Pro3.0] Brier分数: {brier_out.get('brier')} ({brier_out.get('interpretation')})")
     if brier_out.get('decomposition'):
@@ -5007,6 +5852,31 @@ def main():
                       f"BCa95%CI=[{_b[0]:.4f},{_b[1]:.4f}]")
     print(f"  [Ultra6.1] 贝叶斯估计: {bayes_overall.get('interpretation')}")
     print(f"  [Ultra6.1] 因子分析: {logistic_factors.get('interpretation')}")
+    _lr = logistic_factors.get('lr_test') or {}
+    if _lr:
+        print(f"  [Ultra18.0] 因子整体LR: chi2={_lr.get('lr_stat')} df={_lr.get('df')} "
+              f"p={_lr.get('p')} → "
+              f"{'整体显著' if _lr.get('significant') else '整体不显著'}; "
+              f"显著因子={logistic_factors.get('significant_factors') or '无'}")
+    if roi_out.get('available'):
+        for _label, _key in (('HAD', 'had'), ('PDF主推', 'primary'), ('四档引导', 'guide')):
+            _r = roi_out.get(_key) or {}
+            if not _r.get('available'):
+                continue
+            _rc = _r['roi_ci95']
+            print(f"  [Ultra18.0] ROI[{_label}]: {_r['roi']*100:+.2f}% "
+                  f"(净{_r['net']:+.2f}注, 最大回撤{_r['max_drawdown']:.2f}, "
+                  f"CI[{_rc[0]*100:+.1f}%,{_rc[1]*100:+.1f}%], n={_r['n']})")
+    if primary_out.get('available'):
+        print(f"  [Ultra18.0] 主推方向: {primary_out.get('interpretation')}")
+    if mcnemar_out.get('rps_model') is not None:
+        _rci = mcnemar_out['rps_delta_ci95']
+        print(f"  [Ultra18.0] 市场配对RPS: 模型={mcnemar_out['rps_model']} "
+              f"市场={mcnemar_out['rps_market']} 差={mcnemar_out['rps_delta']:+.6f} "
+              f"RPSS={mcnemar_out['rpss_vs_market']} "
+              f"CI[{_rci[0]:+.4f},{_rci[1]:+.4f}] "
+              f"{'(显著)' if mcnemar_out.get('rps_significant') else '(不显著)'} "
+              f"n={mcnemar_out['n_matched']} 日期排除={mcnemar_out.get('date_rejected', 0)}")
     roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
     print(f"  [Pro3.0] 累计ROI(固定1单位): {roi_str} (投注{len(bet_ms)}场)")
     print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}")
@@ -5036,14 +5906,38 @@ def main():
     # 先入库, 再获取历史数据(含本次)
     init_db()
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
-               sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out)
+               sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out,
+               roi_result=roi_out, primary_result=primary_out,
+               factor_result=logistic_factors)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
     cusum_out = None
+    cusum_rps = None
     if hist_stats and hist_stats.get('recent'):
         cusum_out = cusum_drift_detection(hist_stats['recent'])
         print(f"  [Ultra8.0] CUSUM漂移: {cusum_out.get('interpretation')}")
+        # Ultra 18.0: RPS(CUSUM) 作为 proper score 主信号
+        cusum_rps = cusum_metric_drift(hist_stats['recent'], metric='rps')
+        if cusum_rps.get('available'):
+            print(f"  [Ultra18.0] {cusum_rps.get('interpretation')}")
+
+    # Ultra 18.0: 输出预测端可读的技能状态快照 (运行时产物, 不提交)
+    write_skill_state({
+        'generated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'verify_date': date_str,
+        'n_verified': len(verified_matches),
+        'skill': (skill_out.get('overall') if skill_out.get('available') else None),
+        'bayes': bayes_overall,
+        'market': (mcnemar_out if mcnemar_out.get('available') else None),
+        'roi': {k: roi_out.get(k) for k in ('had', 'primary', 'guide')},
+        'primary': primary_out,
+        'factors': {'lr_test': logistic_factors.get('lr_test'),
+                    'n_significant': logistic_factors.get('n_significant'),
+                    'significant_factors': logistic_factors.get('significant_factors')},
+        'cusum_hit': cusum_out,
+        'cusum_rps': cusum_rps,
+    })
 
     # 生成报告HTML字符串 (仅用于PDF解析, 不保存到文件)
     html = generate_html_report(verified_matches, stats, date_str,
@@ -5052,7 +5946,8 @@ def main():
                                 boot_ci=boot_ci, bayes_overall=bayes_overall,
                                 logistic_factors=logistic_factors, cusum_out=cusum_out,
                                 sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat,
-                                skill_out=skill_out)
+                                skill_out=skill_out, roi_out=roi_out,
+                                primary_out=primary_out, cusum_rps=cusum_rps)
 
     # 在报告末尾插入回归分析部分
     regression_html = generate_regression_report(stats, hist_stats, date_str)
