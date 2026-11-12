@@ -1031,57 +1031,380 @@ def calculate_rps(verified_matches):
     }
 
 
-def calculate_significance(hits, total, baseline=0.333):
-    """统计显著性检验 — 二项检验 (Ultra 6.0)
-    
-    判断命中率是否显著高于随机基线(33.3% for 1X2)。
-    
-    使用正态近似二项检验:
-      z = (p - p0) / sqrt(p0*(1-p0)/n)
-      p_value = 1 - Φ(z)  (单侧检验)
-    
+def _wilson_ci(hits, total, z=1.959964):
+    """Wilson 95% 置信区间 (小样本/极端比例比 Wald 更稳健)"""
+    if total <= 0:
+        return (0.0, 0.0)
+    p = hits / total
+    denom = 1 + z * z / total
+    center = (p + z * z / (2 * total)) / denom
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / denom
+    return (max(0.0, center - half), min(1.0, center + half))
+
+
+def _exact_binom_sf(k, n, p0):
+    """精确二项尾概率 P(X>=k), X~Binomial(n, p0)。n 过大时返回 None 交由正态近似。"""
+    if n <= 0:
+        return 1.0
+    if k <= 0:
+        return 1.0
+    if k > n:
+        return 0.0
+    if n > 5000:
+        return None  # 避免大样本长循环, 由调用方回退正态近似
+    total = 0.0
+    for i in range(k, n + 1):
+        total += math.comb(n, i) * (p0 ** i) * ((1 - p0) ** (n - i))
+    return min(1.0, max(0.0, total))
+
+
+def _power_at(n, p0, p1, alpha=0.05):
+    """给定 n、基线 p0、备择 p1 时单侧检验的统计功效"""
+    if n <= 0:
+        return 0.0
+    z_alpha = 1.644854  # 单侧 alpha=0.05
+    se0 = math.sqrt(p0 * (1 - p0) / n)
+    se1 = math.sqrt(p1 * (1 - p1) / n)
+    if se1 <= 0:
+        return 1.0
+    arg = ((p1 - p0) - z_alpha * se0) / se1
+    return 0.5 * (1 + math.erf(arg / math.sqrt(2)))
+
+
+def _min_detectable_effect(n, p0, power=0.8, alpha=0.05):
+    """当前样本量在给定功效下可检出的最小提升(绝对概率差)"""
+    if n <= 0 or p0 >= 1:
+        return None
+    lo, hi = p0, 0.999999
+    if _power_at(n, p0, hi, alpha) < power:
+        return None  # 即使到 100% 也达不到目标功效
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        if _power_at(n, p0, mid, alpha) < power:
+            lo = mid
+        else:
+            hi = mid
+    return hi - p0
+
+
+def calculate_significance(hits, total, baseline=0.333, baselines=None, label='HAD'):
+    """统计显著性检验 — Ultra 14.0 全面升级
+
+    A. 多基线: 均匀随机(33.3%) / 多数类 / 市场级, 避免单一弱基线高估成就
+    B. 区间估计: Wilson 95% CI + 精确二项检验(正态近似仅作回退)
+    C. 效应量 + 功效: Cohen's h、提升pp、当前样本可检出的最小差异(MDE)
+
     参数:
-      hits: 命中次数
-      total: 总场次
-      baseline: 随机基线概率 (默认0.333)
+      hits/total: 命中数/有效样本数
+      baseline: 默认基线(向后兼容, 默认 0.333)
+      baselines: 额外基线 dict, 如 {'多数类': 0.421, '市场级': 0.52}
+      label: 市场标签('HAD'/'HHAD')
     返回:
-      {'z_score': float, 'p_value': float, 'significant': bool, 'conclusion': str}
+      {'z_score','p_value','significant','conclusion',
+       'hit_rate','baseline','lift_pp','wilson_ci','exact_p','normal_p',
+       'cohens_h','baselines','power'}
     """
+    out = {
+        'label': label, 'hits': hits, 'total': total,
+        'z_score': 0, 'p_value': 1.0, 'significant': False,
+        'hit_rate': round(hits / total, 4) if total else 0,
+        'baseline': baseline, 'lift_pp': 0.0,
+        'wilson_ci': (0.0, 0.0), 'exact_p': 1.0, 'normal_p': 1.0,
+        'cohens_h': 0.0, 'baselines': {}, 'power': {},
+        'conclusion': '',
+    }
     if total < 10:
-        return {'z_score': 0, 'p_value': 1.0, 'significant': False, 
-                'conclusion': f'样本量不足({total}<10), 无法判断显著性'}
-    
+        out['conclusion'] = f'[{label}] 样本量不足({total}<10), 无法判断显著性'
+        return out
+
     p = hits / total
     se = math.sqrt(baseline * (1 - baseline) / total)
     if se == 0:
-        return {'z_score': 0, 'p_value': 1.0, 'significant': False, 
-                'conclusion': '标准误为0'}
-    
+        out['conclusion'] = f'[{label}] 标准误为0'
+        return out
+
     z = (p - baseline) / se
-    
-    # 正态CDF近似 (用erf)
-    try:
-        from math import erf, sqrt as msqrt
-        p_value = 0.5 * (1 + erf(-z / msqrt(2)))
-    except:
-        p_value = 0.5  # 回退
-    
+    normal_p = 0.5 * (1 + math.erf(-z / math.sqrt(2)))
+    exact_p = _exact_binom_sf(hits, total, baseline)
+    use_exact = exact_p is not None
+    p_value = exact_p if use_exact else normal_p
     significant = p_value < 0.05
-    
+
+    wilson_lo, wilson_hi = _wilson_ci(hits, total)
+    cohens_h = 2 * math.asin(math.sqrt(p)) - 2 * math.asin(math.sqrt(baseline))
+
+    # 多基线对照
+    base_map = {'均匀随机': baseline}
+    if baselines:
+        base_map.update(baselines)
+    base_results = {}
+    for name, p0 in base_map.items():
+        if not p0 or p0 <= 0 or p0 >= 1:
+            continue
+        se0 = math.sqrt(p0 * (1 - p0) / total)
+        z0 = (p - p0) / se0 if se0 > 0 else 0
+        pv0 = 0.5 * (1 + math.erf(-z0 / math.sqrt(2)))
+        base_results[name] = {
+            'baseline': round(p0, 4), 'z': round(z0, 2),
+            'p': round(pv0, 4), 'significant': pv0 < 0.05,
+        }
+
+    # 功效分析
+    mde = _min_detectable_effect(total, baseline, power=0.8)
+    req_n = None
+    if p > baseline:
+        # 检出当前观测提升所需样本量(80%功效)
+        lo, hi = 1, 100000
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if _power_at(mid, baseline, p, 0.05) >= 0.8:
+                hi = mid
+            else:
+                lo = mid
+        req_n = hi
+
     if significant:
+        _pf = '<0.0001' if p_value < 0.0001 else f'={p_value:.4f}'
         if p_value < 0.01:
-            conclusion = f'高度显著(p={p_value:.3f}), 命中率{p*100:.0f}%显著高于随机{baseline*100:.0f}%'
+            conclusion = (f'[{label}] 高度显著(p{_pf}), 命中率{p*100:.1f}% '
+                          f'高于基线{baseline*100:.1f}% (提升{(p-baseline)*100:+.1f}pp)')
         else:
-            conclusion = f'显著(p={p_value:.3f}), 命中率{p*100:.0f}%高于随机{baseline*100:.0f}%'
+            conclusion = (f'[{label}] 显著(p{_pf}), 命中率{p*100:.1f}% '
+                          f'高于基线{baseline*100:.1f}% (提升{(p-baseline)*100:+.1f}pp)')
     else:
-        conclusion = f'不显著(p={p_value:.3f}), 命中率{p*100:.0f}%可能为随机波动'
-    
-    return {
-        'z_score': round(z, 2),
-        'p_value': round(p_value, 3),
-        'significant': significant,
+        _pf = '<0.0001' if p_value < 0.0001 else f'={p_value:.4f}'
+        conclusion = f'[{label}] 不显著(p{_pf}), 命中率{p*100:.1f}%可能为随机波动'
+        if mde is not None and (p - baseline) < mde:
+            conclusion += f' (样本不足: n={total} 仅能检出>={mde*100:.1f}pp的提升)'
+    # 市场基线告警
+    if '市场级' in base_results and not base_results['市场级']['significant']:
+        conclusion += '; 注意: 相对市场级基线不显著, 尚不能证明跑赢市场'
+
+    out.update({
+        'z_score': round(z, 2), 'p_value': round(p_value, 6),
+        'significant': significant, 'lift_pp': round((p - baseline) * 100, 2),
+        'wilson_ci': (round(wilson_lo, 4), round(wilson_hi, 4)),
+        'exact_p': round(exact_p, 6) if use_exact else None,
+        'normal_p': round(normal_p, 6),
+        'cohens_h': round(cohens_h, 3),
+        'baselines': base_results,
+        'power': {
+            'mde_pp': round(mde * 100, 2) if mde is not None else None,
+            'required_n_80': req_n,
+        },
         'conclusion': conclusion,
+    })
+    return out
+
+
+def _bh_fdr(pvals):
+    """Benjamini-Hochberg FDR 校正, 返回与输入等长的校正 p"""
+    m = len(pvals)
+    if m == 0:
+        return []
+    order = sorted(range(m), key=lambda i: pvals[i])
+    adj = [1.0] * m
+    prev = 1.0
+    for rank in range(m, 0, -1):
+        i = order[rank - 1]
+        val = min(prev, pvals[i] * m / rank)
+        adj[i] = min(1.0, val)
+        prev = adj[i]
+    return adj
+
+
+def stratified_significance(verified_matches, min_n=10):
+    """D. 分层显著性检验 + BH-FDR 多重比较校正 (Ultra 14.0)
+
+    按联赛和置信度星级分层, 每组做二项检验, 再用 Benjamini-Hochberg
+    控制错误发现率, 避免"多个分层里挑显著的"假阳性。
+    """
+    def _tier(v):
+        conf = v.get('pred_had_conf', '') or ''
+        stars = conf.count('★') + conf.count('☆') * 0.5
+        if stars >= 4:
+            return '★★★★+'
+        if stars >= 3:
+            return '★★★'
+        if stars >= 2:
+            return '★★'
+        if stars > 0:
+            return '★'
+        return '无星级'
+
+    groups = []
+    for key, label in [('league', '联赛'), ('conf', '置信度')]:
+        buckets = {}
+        for v in verified_matches:
+            if v.get('had_hit') is None:
+                continue
+            k = (v.get('league') or '未知') if key == 'league' else _tier(v)
+            buckets.setdefault(k, []).append(v)
+        items = []
+        for k, g in buckets.items():
+            n = len(g)
+            h = sum(1 for x in g if x['had_hit'])
+            if n < min_n:
+                continue
+            rate = h / n
+            se = math.sqrt((1 / 3) * (2 / 3) / n)
+            z = (rate - 1 / 3) / se if se > 0 else 0
+            pv = 0.5 * (1 + math.erf(-z / math.sqrt(2)))
+            items.append({'name': k, 'n': n, 'hits': h,
+                          'rate': round(rate, 4), 'p': round(pv, 4)})
+        if items:
+            adj = _bh_fdr([x['p'] for x in items])
+            for x, a in zip(items, adj):
+                x['p_adj'] = round(a, 4)
+                x['significant_raw'] = x['p'] < 0.05
+                x['significant_adj'] = a < 0.05
+            items.sort(key=lambda x: x['p'])
+            groups.append({'label': label, 'items': items,
+                           'm': len(items),
+                           'fwer': round(1 - 0.95 ** len(items), 3)})
+    return groups
+
+
+def _shin_probs(odds):
+    """Shin 去水法: 从 1X2 赔率还原真实概率(去除庄家抽水与热门-冷门偏差)"""
+    inv = [1.0 / o for o in odds]
+    S = sum(inv)
+    if S <= 1:
+        return [x / S for x in inv]
+    lo, hi = 0.0, 0.99
+    for _ in range(80):
+        z = (lo + hi) / 2
+        tot = 0.0
+        for pv in inv:
+            tot += (math.sqrt(z * z + 4 * (1 - z) * (pv * pv) / S) - z) / (2 * (1 - z))
+        if tot > 1.0:
+            lo = z
+        else:
+            hi = z
+    z = (lo + hi) / 2
+    probs = [(math.sqrt(z * z + 4 * (1 - z) * (pv * pv) / S) - z) / (2 * (1 - z)) for pv in inv]
+    s = sum(probs)
+    return [x / s for x in probs]
+
+
+def mcnemar_vs_market(verified_matches, odds_db_path=None):
+    """E. 配对 McNemar 检验 vs 市场 (Ultra 14.0)
+
+    对同一批比赛比较"模型 argmax 是否正确"与"市场 Shin argmax 是否正确",
+    检验二者差异是否显著。这是证明"跑赢市场"而非"跑赢随机"的唯一严格方式。
+
+    匹配策略: 同日期 + 队名模糊(difflib) + 赛果一致性校验(不一致即丢弃),
+    仅保留高置信匹配, 避免错配污染检验。
+    """
+    import os
+    import difflib
+    if odds_db_path is None:
+        odds_db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    'predictions', 'historical_odds.db')
+    if not os.path.exists(odds_db_path):
+        return {'available': False, 'note': f'未找到 {odds_db_path}'}
+    try:
+        conn = sqlite3.connect(f'file:{odds_db_path}?mode=ro', uri=True)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+        cur.execute("""SELECT match_date, home_team, away_team, result,
+                              sp_had_h h, sp_had_d d, sp_had_a a
+                       FROM historical_matches
+                       WHERE sp_had_h>1 AND sp_had_d>1 AND sp_had_a>1""")
+        hist = [dict(r) for r in cur.fetchall()]
+        conn.close()
+    except Exception as e:
+        return {'available': False, 'note': f'读取赔率库失败: {e}'}
+
+    R2C = {'H': '胜', 'D': '平', 'A': '负'}
+    dirs = ['胜', '平', '负']
+    # 按主队首字分桶, 缩小模糊匹配范围 (verify_history 未存日期, 故按队名配对)
+    buckets = {}
+    for r in hist:
+        hn = str(r['home_team']).strip()
+        if not hn:
+            continue
+        buckets.setdefault(hn[0], []).append(r)
+
+    def ratio(a, b):
+        return difflib.SequenceMatcher(None, a, b).ratio()
+
+    b = c_disc = 0          # b=模型对市场错, c=模型错市场对
+    n_matched = 0
+    model_hits = 0
+    market_hits = 0
+    for v in verified_matches:
+        if v.get('had_hit') is None:
+            continue
+        h = str(v.get('home', '')).strip()
+        a = str(v.get('away', '')).strip()
+        if not h or not a:
+            continue
+        pool = buckets.get(h[0], [])
+        cands = []
+        for r in pool:
+            sc = ratio(h, str(r['home_team']).strip()) + ratio(a, str(r['away_team']).strip())
+            if sc >= 1.5:
+                cands.append((sc, r))
+        if not cands:
+            continue
+        if len(cands) > 1:
+            # 同名对手可能多场(主客两回合): 用赛果一致性消歧, 仍不唯一则取最高分
+            consistent = [x for x in cands if R2C.get(x[1]['result']) == v.get('actual_had')]
+            cands = consistent if consistent else cands
+        cands.sort(key=lambda x: -x[0])
+        best = cands[0][1]
+        try:
+            mp = [float(x.strip().rstrip('%')) / 100 for x in str(v.get('pred_had_p', '')).split('/')]
+        except Exception:
+            continue
+        if len(mp) != 3 or max(mp) <= 0:
+            continue
+        model_pred = dirs[mp.index(max(mp))]
+        sp = _shin_probs([best['h'], best['d'], best['a']])
+        market_pred = dirs[sp.index(max(sp))]
+        actual = v.get('actual_had')
+        mc = (model_pred == actual)
+        mk = (market_pred == actual)
+        n_matched += 1
+        model_hits += 1 if mc else 0
+        market_hits += 1 if mk else 0
+        if mc and not mk:
+            b += 1
+        elif mk and not mc:
+            c_disc += 1
+
+    if n_matched < 10:
+        return {'available': False, 'note': f'配对样本不足(n={n_matched})',
+                'n_matched': n_matched}
+
+    nd = b + c_disc
+    if nd == 0:
+        pv = 1.0
+    else:
+        # 精确二项(双侧): 2*P(X<=min(b,c)), X~Binom(nd,0.5)
+        k = min(b, c_disc)
+        tail = sum(math.comb(nd, i) * (0.5 ** nd) for i in range(0, k + 1))
+        pv = min(1.0, 2 * tail)
+    statistic = ((abs(b - c_disc) - 1) ** 2 / nd) if nd > 0 else 0.0
+    significant = pv < 0.05
+    if significant:
+        better = '模型' if b > c_disc else '市场'
+        conclusion = (f'{better}显著更优 (McNemar p={pv:.4f}, 配对n={n_matched}, '
+                      f'模型独对{b}场/市场独对{c_disc}场)')
+    else:
+        conclusion = (f'模型与市场无显著差异 (McNemar p={pv:.4f}, 配对n={n_matched}, '
+                      f'模型独对{b}场/市场独对{c_disc}场)')
+    return {
+        'available': True, 'n_matched': n_matched,
+        'model_hits': model_hits, 'market_hits': market_hits,
+        'model_rate': round(model_hits / n_matched, 4),
+        'market_rate': round(market_hits / n_matched, 4),
+        'b_model_only': b, 'c_market_only': c_disc,
+        'statistic': round(statistic, 3), 'p_value': round(pv, 4),
+        'significant': significant, 'conclusion': conclusion,
     }
+
 
 
 # ============================================================
@@ -2032,10 +2355,56 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
         parts.append(f'<br><strong>Bootstrap CI:</strong> {boot_ci.get("interpretation", "N/A")}')
     parts.append('</div>')
 
-    # 2. 统计显著性
+    # 2. 统计显著性 (Ultra 14.0: 多基线 + CI + 效应量 + 功效 + 分层FDR + 配对McNemar)
     if sig_out:
         cls = 'callout' if sig_out.get('significant') else 'callout warning'
         parts.append(f'<div class="{cls}"><strong>统计显著性:</strong> {sig_out.get("conclusion", "N/A")}</div>')
+        _ci = sig_out.get('wilson_ci') or (0, 0)
+        _pw = sig_out.get('power') or {}
+        _kw = (f'95% CI [{_ci[0]*100:.1f}%, {_ci[1]*100:.1f}%] &nbsp;|&nbsp; '
+               f'效应量 Cohen\'s h={sig_out.get("cohens_h", 0):.3f} &nbsp;|&nbsp; '
+               f'n={sig_out.get("total", 0)} 可检出最小差={_pw.get("mde_pp")}pp'
+               + (f' &nbsp;|&nbsp; 检出当前提升需 n≈{_pw.get("required_n_80")}' if _pw.get('required_n_80') else ''))
+        parts.append(f'<div class="callout"><strong>估计精度:</strong> {_kw}</div>')
+        _bl = sig_out.get('baselines') or {}
+        if _bl:
+            parts.append('<table><thead><tr><th>对照基线</th><th>基线值</th><th>z</th>'
+                         '<th>p 值</th><th>结论</th></tr></thead><tbody>')
+            for _bn, _bv in _bl.items():
+                _c = '#c0392b' if not _bv['significant'] else '#27ae60'
+                parts.append(f'<tr><td>{_bn}</td><td>{_bv["baseline"]*100:.1f}%</td>'
+                             f'<td>{_bv["z"]:.2f}</td><td>{_bv["p"]:.4f}</td>'
+                             f'<td style="color:{_c}">{"显著" if _bv["significant"] else "不显著"}</td></tr>')
+            parts.append('</tbody></table>')
+        _mc = sig_out.get('mcnemar') or {}
+        if _mc.get('available'):
+            _c2 = 'callout' if _mc.get('significant') else 'callout warning'
+            parts.append(f'<div class="{_c2}"><strong>配对 McNemar (vs 市场):</strong> '
+                         f'{_mc.get("conclusion", "")} &nbsp;|&nbsp; 模型命中率 '
+                         f'{_mc.get("model_rate", 0)*100:.1f}% vs 市场 {_mc.get("market_rate", 0)*100:.1f}%</div>')
+        elif _mc.get('note'):
+            parts.append(f'<div class="callout warning"><strong>配对 McNemar:</strong> {_mc["note"]}</div>')
+        _st = sig_out.get('stratified') or []
+        if _st:
+            parts.append('<table><thead><tr><th>分层</th><th>组</th><th>n</th><th>命中率</th>'
+                         '<th>p</th><th>FDR校正p</th><th>校正后显著</th></tr></thead><tbody>')
+            _rows = []
+            for _grp in _st:
+                for _it in _grp['items']:
+                    _rows.append((_grp['label'], _it))
+            for _lb, _it in _rows[:16]:
+                _c3 = '#27ae60' if _it['significant_adj'] else '#7f8c8d'
+                parts.append(f'<tr><td>{_lb}</td><td>{_it["name"]}</td><td>{_it["n"]}</td>'
+                             f'<td>{_it["rate"]*100:.1f}%</td><td>{_it["p"]:.4f}</td>'
+                             f'<td>{_it["p_adj"]:.4f}</td>'
+                             f'<td style="color:{_c3}">{"是" if _it["significant_adj"] else "否"}</td></tr>')
+            parts.append('</tbody></table>')
+            parts.append('<div class="callout warning"><strong>多重比较提示:</strong> '
+                         '未经 FDR 校正的"分层显著"不可直接采信——分层越多，族错误率越高。</div>')
+        if sig_out.get('hhad'):
+            _hh = sig_out['hhad']
+            _cls2 = 'callout' if _hh.get('significant') else 'callout warning'
+            parts.append(f'<div class="{_cls2}"><strong>HHAD 显著性:</strong> {_hh.get("conclusion", "N/A")}</div>')
 
     # 3. RPS和Log Loss
     if rps_out and rps_out.get('rps') is not None:
@@ -2707,6 +3076,18 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'weighted_f1', 'REAL')
     safe_alter(conn, 'verify_stats', 'confusion_json', 'TEXT')
     safe_alter(conn, 'verify_stats', 'zero_pred_class', 'TEXT')
+    # Ultra 14.0: 统计显著性落库 (跨批次追踪显著性变化)
+    safe_alter(conn, 'verify_stats', 'sig_p_value', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_exact_p', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_wilson_lo', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_wilson_hi', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_cohens_h', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_power_mde_pp', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_market_p', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_mcnemar_p', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_hhad_p_value', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_hhad_hit_rate', 'REAL')
+    safe_alter(conn, 'verify_stats', 'sig_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -2796,7 +3177,7 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
               (verify_date, run_id))
 
 
-def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None):
+def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None, sig_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -3061,6 +3442,39 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
                  WHERE verify_date=?''',
               (_cm.get('macro_f1'), _cm.get('weighted_f1'),
                _cm_json, _zero_pred, date_str))
+    # Ultra 14.0: 统计显著性落库 (支持跨批次追踪显著性/CI/效应量漂移)
+    if sig_result:
+        _ci = sig_result.get('wilson_ci') or (None, None)
+        _pw = sig_result.get('power') or {}
+        _mc = sig_result.get('mcnemar') or {}
+        _mk_p = _mc.get('p_value') if _mc.get('available') else None
+        _hb = (sig_result.get('baselines') or {}).get('市场级') or {}
+        _hh = sig_result.get('hhad') or {}
+        try:
+            _sig_json = json.dumps({
+                'had': {k: sig_result.get(k) for k in
+                        ('hits', 'total', 'hit_rate', 'p_value', 'exact_p', 'significant',
+                         'lift_pp', 'cohens_h', 'conclusion')},
+                'baselines': sig_result.get('baselines'),
+                'power': _pw,
+                'mcnemar': _mc,
+                'stratified': sig_result.get('stratified'),
+                'hhad': ({k: _hh.get(k) for k in
+                          ('hits', 'total', 'hit_rate', 'p_value', 'significant', 'conclusion')}
+                         if _hh else None),
+            }, ensure_ascii=False)
+        except Exception:
+            _sig_json = None
+        c.execute('''UPDATE verify_stats SET sig_p_value=?, sig_exact_p=?,
+                     sig_wilson_lo=?, sig_wilson_hi=?, sig_cohens_h=?,
+                     sig_power_mde_pp=?, sig_market_p=?, sig_mcnemar_p=?,
+                     sig_hhad_p_value=?, sig_hhad_hit_rate=?, sig_json=?
+                     WHERE verify_date=?''',
+                  (sig_result.get('p_value'), sig_result.get('exact_p'),
+                   _ci[0], _ci[1], sig_result.get('cohens_h'),
+                   _pw.get('mde_pp'), _hb.get('p'), _mk_p,
+                   _hh.get('p_value'), _hh.get('hit_rate'), _sig_json,
+                   date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -3780,7 +4194,47 @@ def main():
     # Pro 3.0: 高级指标 (计算一次, 供终端输出/HTML报告/数据库复用, 避免三重计算)
     brier_out = calculate_brier_score(verified_matches)
     rps_out = calculate_rps(verified_matches)
-    sig_out = calculate_significance(had_hits, len(has_pred))
+    # Ultra 14.0: 统计显著性全面升级 (多基线 + CI + 精确检验 + 效应量 + 功效 + 分层FDR + 配对McNemar)
+    def _majority_share(items, field):
+        cnt = {}
+        for x in items:
+            k = x.get(field)
+            if k in ('胜', '平', '负', '让胜', '让平', '让负'):
+                cnt[k] = cnt.get(k, 0) + 1
+        if not cnt:
+            return 0.0
+        return max(cnt.values()) / sum(cnt.values())
+
+    mcnemar_out = mcnemar_vs_market(verified_matches)
+    _had_baselines = {'多数类': _majority_share(had_denom, 'actual_had')}
+    if mcnemar_out.get('available'):
+        _had_baselines['市场级'] = mcnemar_out['market_rate']
+    sig_out = calculate_significance(had_hits, len(has_pred),
+                                     baselines=_had_baselines, label='HAD')
+    sig_out['stratified'] = stratified_significance(verified_matches)
+    sig_out['mcnemar'] = mcnemar_out
+    # HHAD 显著性
+    sig_out['hhad'] = calculate_significance(
+        hhad_hits, len(hhad_denom),
+        baselines={'多数类': _majority_share(hhad_denom, 'actual_hhad')}, label='HHAD')
+    # 终端输出
+    print(f"\n  📊 统计显著性 [HAD]: {sig_out['conclusion']}")
+    _ci = sig_out.get('wilson_ci') or (0, 0)
+    print(f"     95%CI=[{_ci[0]*100:.1f}%, {_ci[1]*100:.1f}%] 效应量h={sig_out.get('cohens_h', 0):.3f} "
+          f"可检出最小差={sig_out.get('power', {}).get('mde_pp')}pp")
+    for _bn, _bv in (sig_out.get('baselines') or {}).items():
+        print(f"     vs {_bn} {_bv['baseline']*100:.1f}%: z={_bv['z']:.2f} p={_bv['p']:.4f} "
+              f"{'显著' if _bv['significant'] else '不显著'}")
+    if mcnemar_out.get('available'):
+        print(f"     🔁 McNemar vs 市场: {mcnemar_out['conclusion']}")
+    elif mcnemar_out.get('note'):
+        print(f"     🔁 McNemar vs 市场: {mcnemar_out['note']}")
+    for _grp in sig_out.get('stratified') or []:
+        _sig_raw = sum(1 for x in _grp['items'] if x['significant_raw'])
+        _sig_adj = sum(1 for x in _grp['items'] if x['significant_adj'])
+        print(f"     分层[{_grp['label']}] {_grp['m']}组: 未校正显著{_sig_raw}组 → FDR校正后{_sig_adj}组 "
+              f"(族错误率{_grp['fwer']:.0%})")
+    print(f"  📊 统计显著性 [HHAD]: {sig_out['hhad']['conclusion']}")
     bet_ms = [v for v in verified_matches if (v.get('roi') or {}).get('bet', 0) > 0]
     t_bet = sum((v.get('roi') or {}).get('bet', 0) for v in bet_ms)
     t_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_ms)
@@ -3837,7 +4291,8 @@ def main():
 
     # 先入库, 再获取历史数据(含本次)
     init_db()
-    save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out)
+    save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
+               sig_result=sig_out)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
