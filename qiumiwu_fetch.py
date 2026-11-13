@@ -1075,24 +1075,36 @@ def compute_h2h_time_decay(h2h_matches: list[dict],
 
 
 def compute_schedule_density(preview: dict) -> dict:
-    """赛程密度 → 仅统计, 不改 λ (信息字段)
-
-    从 recent_* 的最近一场日期推算休息天数与近14天场次, 供展示/复盘使用。
+    """赛程密度 → 短休对"本方失球"的压制因子 (作用于对手 λ)
 
     标定口径见 scripts/calibrate_schedule_density.py (滚动近 10 场攻防期望作基准取残差,
-    再做队内去均值)。六大联赛 4,745 队次: 休息≤3天 失球 -0.125±0.049、≥7天 失球
-    +0.148±0.027、14天≥3场 -0.117±0.046/-0.117±0.048, 效应集中在失球侧, 按乘法落到 λ
-    约 ±10%。目前 λ 未接入该因子, 仅输出展示字段 (待确定作用方式后再启用)。
+    再做队内去均值)。2025 拟合、2026 样本外验证 (n=2,636 队次) 的结论:
+
+      分桶        2025  2026   处置
+      休息<=3天   0.933 0.979  0.955 (两年均 <1, 方向一致)
+      休息4-5天   0.910 0.925  0.920 (两年高度一致)
+      休息6-7天   1.025 0.948  不采用 (方向反转)
+      休息8-10天  1.036 0.985  不采用 (方向反转)
+      休息11-14天 1.030 1.061  不采用 (量级不稳定)
+      休息15-30天 0.968 1.060  不采用 (方向反转)
+
+    6 桶全量方案样本外 NLL 反而 +0.0007; 仅短休方案失球 NLL -0.0007、
+    总进球 NLL -0.0010, 且期望失球由 1.443 校准到 1.413 (实际 1.412)。
+    因此只对 rest<=5 天启用, 且因子只作用到对手 λ (本方短休 → 本方失球更少)。
 
     休息天数由 recent_* 最近一场日期推算; 杯赛/未被库覆盖的赛事会虚估间隔,
-    因此间隔 > 30 天视为数据缺口, 不计入。
+    因此间隔 > 30 天视为数据缺口, 不参与。
 
     返回:
       {"home_rest": int|None, "away_rest": int|None,
-       "home_density": int|None, "away_density": int|None, "note": str}
+       "home_density": int|None, "away_density": int|None,
+       "home_def_factor": float,  # 作用于 lam_a (主队短休 → 客队进球下调)
+       "away_def_factor": float,  # 作用于 lam_h
+       "note": str}
     """
     out = {"home_rest": None, "away_rest": None,
-           "home_density": None, "away_density": None, "note": ""}
+           "home_density": None, "away_density": None,
+           "home_def_factor": 1.0, "away_def_factor": 1.0, "note": ""}
     try:
         cur = date.fromisoformat(preview.get("match_date", ""))
     except (ValueError, TypeError):
@@ -1114,18 +1126,35 @@ def compute_schedule_density(preview: dict) -> dict:
             return None, None
         return rest, sum(1 for d in ds if (cur - d).days <= 14)
 
+    def def_factor(rest):
+        if rest is None:
+            return 1.0
+        if rest <= 3:
+            return 0.955
+        if rest <= 5:
+            return 0.920
+        return 1.0
+
     h_rest, h_dens = side_metrics(preview.get("recent_home"))
     a_rest, a_dens = side_metrics(preview.get("recent_away"))
     out.update(home_rest=h_rest, away_rest=a_rest,
                home_density=h_dens, away_density=a_dens)
+    out["home_def_factor"] = def_factor(h_rest)
+    out["away_def_factor"] = def_factor(a_rest)
     if h_rest is None and a_rest is None:
         return out
 
     def fmt(v):
         return "-" if v is None else str(v)
 
-    out["note"] = (f"赛程密度(仅展示): 主休{fmt(h_rest)}天/近14天{fmt(h_dens)}场, "
-                   f"客休{fmt(a_rest)}天/近14天{fmt(a_dens)}场")
+    parts = []
+    if out["home_def_factor"] < 1.0:
+        parts.append(f"主短休{h_rest}天→客λ×{out['home_def_factor']:.3f}")
+    if out["away_def_factor"] < 1.0:
+        parts.append(f"客短休{a_rest}天→主λ×{out['away_def_factor']:.3f}")
+    head = (f"赛程密度: 主休{fmt(h_rest)}天/近14天{fmt(h_dens)}场, "
+            f"客休{fmt(a_rest)}天/近14天{fmt(a_dens)}场")
+    out["note"] = head + ("; " + ", ".join(parts) if parts else " (未触发短休修正)")
     return out
 
 
@@ -1284,7 +1313,7 @@ def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
         "form_enhanced": dict,    # 加权状态分
         "h2h_decayed": dict,      # H2H 时间衰减
         "injury_impact": dict,    # 伤停量化
-        "schedule_density": dict, # 赛程密度 (仅展示, 不改 λ)
+        "schedule_density": dict, # 赛程密度 (短休方失球修正, 作用于对手 λ)
         "ppg_strength": dict,     # PPG 强度
         "combined_lam_factor": float,  # 综合 λ 修正因子
         "notes": [str],           # 所有修正说明

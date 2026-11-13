@@ -117,10 +117,17 @@ def apply_scenario_corrections(lam_h, lam_a, home_form, away_form, shuju, away_s
         if injury_impact.get('note'):
             notes.append(injury_impact['note'])
 
-        # 说明: schedule_density 目前仅作展示字段, 不参与 λ。标定见
-        # scripts/calibrate_schedule_density.py: 六大联赛 4,745 队次下休息≤3天失球
-        # -0.125±0.049、≥7天失球 +0.148±0.027, 效应集中在失球侧(应作用于对手 λ),
-        # 按乘法约 ±10%, 尚未实现该作用方式, 因此暂不启用。
+        # 6d. 赛程密度 → 短休方失球更少, 因子作用到对手 λ
+        # 标定: scripts/calibrate_schedule_density.py, 2025 拟合 / 2026 样本外 (n=2636):
+        # 仅 rest<=3(0.955) 与 4-5(0.920) 两年方向一致, 其余桶方向反转不采用。
+        # 仅短休方案样本外 失球NLL -0.0007、总进球NLL -0.0010。
+        sched = qe.get('schedule_density', {})
+        h_def = sched.get('home_def_factor', 1.0)
+        a_def = sched.get('away_def_factor', 1.0)
+        if h_def < 1.0 or a_def < 1.0:
+            lam_a *= h_def   # 主队短休 → 主队失球更少 → 客队 λ 下调
+            lam_h *= a_def   # 客队短休 → 主队 λ 下调
+            flags['qiumiwu_schedule'] = True
 
     # --- 修正3: 跨盘口矛盾 — 实证否决(backtest_v611b, 4222场) ---
     # "大球升盘+平赔降=诱大"不成立: 触发组实际/期望=1.011(不低于对照), 原λ×0.85惩罚移除
