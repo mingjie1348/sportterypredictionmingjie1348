@@ -8,6 +8,15 @@
   用户输入 → sporttery比分直播API(zqbfzb,优先) → sporttery赛果API(补充赔率)
   → 500.com(fallback,zqbfzb无比分时) → 加载预测文件 → 自动验证 → PDF报告(手机优化) → 回归分析入库
 
+Ultra 19.0 校准分析升级:
+  - 每箱 Wilson 95%CI, 标记偏差是否显著
+  - 整体检验: 校准斜率/截距 + Spiegelhalter Z + Hosmer-Lemeshow χ²
+  - 三类 one-vs-rest 校准 (暴露平局概率系统性偏差)
+  - 置信度分档 / 四档层级 / HHAD 分层校准 + 等频分箱对照
+  - Platt 重校准 + 分块交叉验证, 明确是否值得上线
+  - 预测端 isotonic 置信度校准器样本外校验
+  - 可靠性图(SVG) + 累计校准(含历史) + skill_state 输出
+
 Ultra 7.11 升级:
   - zqbfzb API(getMatchDataPageListV1)作为主数据源: 比赛结束后立即更新比分
   - 500.com降级为末位fallback: 仅当zqbfzb无比分时才调用
@@ -929,10 +938,24 @@ def calibrate_confidence(verified_matches):
             status = 'good' if rate < 50 else 'warn'
         else:
             status = 'good' if rate >= threshold else 'warn'
+        # Ultra 19.0: 小样本区间 + 与实际预测概率的偏差
+        lo, hi = _wilson_interval(hits, len(matches))
+        pred_probs = []
+        for v in matches:
+            probs = _cal_parse_probs(v.get('pred_had_p', ''))
+            d = str(v.get('pred_had_dir') or '')
+            if probs and d in _CAL_DIRS:
+                pred_probs.append(probs[_CAL_DIRS.index(d)])
+        mean_pred = (sum(pred_probs) / len(pred_probs)) if pred_probs else None
+        gap = (rate / 100 - mean_pred) if mean_pred is not None else None
         results.append({
             'level': label_map[level], 'total': len(matches), 'hits': hits,
             'rate': round(rate, 1), 'expected': f'>={threshold}%' if threshold > 0 else '<50%',
             'status': status,
+            'ci95': [round(lo, 4), round(hi, 4)],
+            'mean_pred': round(mean_pred, 4) if mean_pred is not None else None,
+            'gap': round(gap, 4) if gap is not None else None,
+            'significant': bool(mean_pred is not None and (hi < mean_pred or lo > mean_pred)),
         })
 
     # 生成摘要
@@ -945,7 +968,16 @@ def calibrate_confidence(verified_matches):
             parts.append(f"{r['level']} {r['hits']}/{r['total']}={r['rate']}%({tag})")
         summary = '；'.join(parts)
 
-    return {'calibration': results, 'summary': summary}
+    # Ultra 19.0: 分档加权校准误差 (只统计有预测概率的档)
+    _num_ece = _den_ece = 0.0
+    for r in results:
+        if r.get('gap') is None:
+            continue
+        _num_ece += r['total'] * abs(r['gap'])
+        _den_ece += r['total']
+    tier_ece = round(_num_ece / _den_ece, 4) if _den_ece else None
+
+    return {'calibration': results, 'summary': summary, 'tier_ece': tier_ece}
 
 
 def calculate_rps(verified_matches):
@@ -1631,103 +1663,419 @@ def bayesian_hit_rate(hits, total, prior_alpha=1.0, prior_beta=1.0, baseline=1.0
     }
 
 
-def calibration_analysis(verified_matches, n_bins=5):
-    """概率校准分析 (Ultra 6.1)
+# ============================================================
+# Ultra 19.0: 校准分析基础设施
+#   分箱(Wilson CI) / 校准斜率 / Spiegelhalter Z / Hosmer-Lemeshow
+#   / Platt 重校准 + 分块交叉验证 / 预测端 isotonic 校准器校验
+# ============================================================
+_CAL_DIRS = ['胜', '平', '负']
+_CAL_HDIRS = ['让胜', '让平', '让负']
 
-    将预测按概率分箱, 对比每箱的"预测概率"与"实际命中率"。
-    这是验证模型可靠性的核心方法 — 校准良好的模型, 
-    "预测70%"的比赛应该真的有约70%的命中率。
 
-    指标:
-        1. ECE (Expected Calibration Error): 加权平均校准误差
-        2. MCE (Maximum Calibration Error): 最大箱校准误差
-        3. 可靠性判定: ECE<0.05=优秀, <0.10=良好, <0.15=一般, ≥0.15=需校准
+def _logit(p):
+    p = min(max(float(p), 1e-6), 1 - 1e-6)
+    return math.log(p / (1 - p))
 
-    应用:
-        若系统性地高估概率(ECE高, 预测>实际), 应在预测端做Platt校准
-        若特定概率区间偏差大, 可针对该区间调整
 
-    参数:
-        verified_matches: 验证结果列表
-        n_bins: 概率分箱数 (默认5: 0-20%, 20-40%, 40-60%, 60-80%, 80-100%)
-    返回:
-        {'bins': [{bin_range, mean_pred, actual_rate, count, gap}],
-         'ece': float, 'mce': float, 'reliable': bool, 'bias': str,
-         'interpretation': str}
+def _sigmoid(x):
+    if x >= 0:
+        return 1.0 / (1.0 + math.exp(-x))
+    z = math.exp(x)
+    return z / (1.0 + z)
+
+
+def _cal_parse_probs(raw):
+    """'45%/28%/27%' → 归一化概率列表; 非法返回 None"""
+    try:
+        vals = [float(x.strip().rstrip('%')) for x in str(raw).split('/')]
+    except Exception:
+        return None
+    if len(vals) != 3 or any(v < 0 for v in vals):
+        return None
+    total = sum(vals)
+    if total <= 0:
+        return None
+    return [v / total for v in vals]
+
+
+def _cal_bin_stats(pairs, n_bins=5, adaptive=False, min_per_bin=5):
+    """(预测概率, 命中) 分箱统计 — 每箱带 Wilson 95%CI
+
+    adaptive=True 时按等频分箱(每箱至少 min_per_bin 场), 避免等宽分箱在
+    小样本下出现 1 场或 60 场的极端不均衡。
     """
-    bins_data = {i: {'preds': [], 'hits': []} for i in range(n_bins)}
+    if not pairs:
+        return [], 0.0, 0.0, 0
 
-    for v in verified_matches:
-        p_str = str(v.get('pred_had_p', ''))
-        if not p_str or p_str == 'N/A':
-            continue
-        try:
-            probs = [float(x.strip().rstrip('%')) / 100 for x in p_str.split('/')]
-            if len(probs) != 3:
-                continue
-        except:
-            continue
-
-        pred_dir = v.get('pred_had_dir', '')
-        if pred_dir not in ['胜', '平', '负']:
-            continue
-
-        idx = ['胜', '平', '负'].index(pred_dir)
-        pred_prob = probs[idx]
-
-        bin_idx = min(int(pred_prob * n_bins), n_bins - 1)
-        bins_data[bin_idx]['preds'].append(pred_prob)
-        bins_data[bin_idx]['hits'].append(1 if v.get('had_hit') else 0)
-
-    bins_result = []
-    total_n = 0
-    ece_sum = 0.0
-    mce = 0.0
-
-    for i in range(n_bins):
-        preds = bins_data[i]['preds']
-        hits_list = bins_data[i]['hits']
-        n = len(preds)
-        if n == 0:
-            continue
-
-        mean_pred = sum(preds) / n
-        actual_rate = sum(hits_list) / n
-        gap = actual_rate - mean_pred
-        abs_gap = abs(gap)
-
-        lo = i / n_bins
-        hi = (i + 1) / n_bins
-        bins_result.append({
-            'bin_range': f"{int(lo*100)}%-{int(hi*100)}%",
-            'mean_pred': round(mean_pred, 4),
-            'actual_rate': round(actual_rate, 4),
-            'gap': round(gap, 4),
-            'count': n,
-        })
-
-        total_n += n
-        ece_sum += n * abs_gap
-        mce = max(mce, abs_gap)
-
-    ece = ece_sum / total_n if total_n > 0 else 0
-
-    if ece < 0.05:
-        reliability = '优秀'
-        reliable = True
-    elif ece < 0.10:
-        reliability = '良好'
-        reliable = True
-    elif ece < 0.15:
-        reliability = '一般'
-        reliable = False
+    groups = []
+    if adaptive:
+        srt = sorted(pairs, key=lambda x: x[0])
+        k = max(1, min(n_bins, len(srt) // max(1, min_per_bin)))
+        size = len(srt) / k
+        for i in range(k):
+            lo = int(round(i * size))
+            hi = int(round((i + 1) * size)) if i < k - 1 else len(srt)
+            part = srt[lo:hi]
+            if part:
+                groups.append((f"{part[0][0]*100:.0f}%-{part[-1][0]*100:.0f}%", part))
     else:
-        reliability = '需校准'
-        reliable = False
+        buckets = {}
+        for pr, hit in pairs:
+            b = min(int(pr * n_bins), n_bins - 1)
+            buckets.setdefault(b, []).append((pr, hit))
+        for b in sorted(buckets):
+            groups.append((f"{int(b * 100 / n_bins)}%-{int((b + 1) * 100 / n_bins)}%",
+                           buckets[b]))
+
+    bins, ece_sum, mce, total = [], 0.0, 0.0, 0
+    for label, arr in groups:
+        n = len(arr)
+        mean_pred = sum(x[0] for x in arr) / n
+        hits = sum(x[1] for x in arr)
+        actual = hits / n
+        gap = actual - mean_pred
+        lo, hi = _wilson_interval(hits, n)
+        bins.append({
+            'bin_range': label,
+            'count': n,
+            'mean_pred': round(mean_pred, 4),
+            'actual_rate': round(actual, 4),
+            'gap': round(gap, 4),
+            'ci95': [round(lo, 4), round(hi, 4)],
+            'ci_excludes_pred': bool(hi < mean_pred or lo > mean_pred),
+        })
+        ece_sum += n * abs(gap)
+        mce = max(mce, abs(gap))
+        total += n
+    return bins, (ece_sum / total if total else 0.0), mce, total
+
+
+def _hosmer_lemeshow(pairs, n_bins=10):
+    """Hosmer-Lemeshow 拟合优度检验 — 校准偏差的整体显著性"""
+    bins, _, _, _ = _cal_bin_stats(pairs, n_bins=n_bins)
+    if len(bins) < 3:
+        return None, None, None
+    chi2 = 0.0
+    for b in bins:
+        n = b['count']
+        obs = b['actual_rate'] * n
+        exp = b['mean_pred'] * n
+        if exp > 1e-9 and (n - exp) > 1e-9:
+            chi2 += (obs - exp) ** 2 / exp + ((n - obs) - (n - exp)) ** 2 / (n - exp)
+    df = len(bins) - 2
+    return round(chi2, 4), df, round(_chi2_sf(chi2, df), 4)
+
+
+def _calibration_slope_intercept(pairs):
+    """校准斜率/截距 (logistic: y ~ logit(p))
+
+    完美校准时 slope=1, intercept=0。斜率<1 表示预测过于极端(过度自信),
+    斜率>1 表示预测过于保守。用 Wald z 检验 slope=1。
+    """
+    if len(pairs) < 10:
+        return None
+    xs = [_logit(p) for p, _ in pairs]
+    ys = [y for _, y in pairs]
+    b0, b1 = 0.0, 1.0
+    det = h00 = 0.0
+    converged = False
+    for _ in range(50):
+        g0 = g1 = h00 = h01 = h11 = 0.0
+        for x, y in zip(xs, ys):
+            pr = _sigmoid(b0 + b1 * x)
+            w = pr * (1 - pr)
+            g0 += y - pr
+            g1 += (y - pr) * x
+            h00 += w
+            h01 += w * x
+            h11 += w * x * x
+        det = h00 * h11 - h01 * h01
+        if abs(det) < 1e-12:
+            break
+        d0 = (h11 * g0 - h01 * g1) / det
+        d1 = (-h01 * g0 + h00 * g1) / det
+        b0 += d0
+        b1 += d1
+        if abs(d0) < 1e-10 and abs(d1) < 1e-10:
+            converged = True
+            break
+    se1 = math.sqrt(h00 / det) if det > 0 else None
+    z = (b1 - 1.0) / se1 if se1 else None
+    return {
+        'intercept': round(b0, 4),
+        'slope': round(b1, 4),
+        'slope_se': round(se1, 4) if se1 else None,
+        'slope_z': round(z, 3) if z is not None else None,
+        'significant': bool(z is not None and abs(z) > 1.96),
+        'converged': converged,
+    }
+
+
+def _spiegelhalter_z(pairs):
+    """Spiegelhalter Z — 校准偏差的总体检验 (|Z|>1.96 显著)"""
+    num = den = 0.0
+    for p, y in pairs:
+        pr = min(max(p, 1e-6), 1 - 1e-6)
+        num += (y - pr) * (1 - 2 * pr)
+        den += (1 - 2 * pr) ** 2 * pr * (1 - pr)
+    if den <= 0:
+        return None
+    return round(num / math.sqrt(den), 4)
+
+
+def _fit_platt(pairs):
+    """Platt 缩放 y ~ sigmoid(a*logit(p)+b), Newton-Raphson"""
+    a, b = 1.0, 0.0
+    for _ in range(100):
+        g0 = g1 = h00 = h01 = h11 = 0.0
+        for p, y in pairs:
+            x = _logit(p)
+            pr = _sigmoid(a * x + b)
+            w = pr * (1 - pr)
+            g0 += (y - pr) * x
+            g1 += (y - pr)
+            h00 += w * x * x
+            h01 += w * x
+            h11 += w
+        det = h00 * h11 - h01 * h01
+        if abs(det) < 1e-14:
+            break
+        a += (h11 * g0 - h01 * g1) / det
+        b += (-h01 * g0 + h00 * g1) / det
+    return a, b
+
+
+def _platt_logloss(pairs, a, b):
+    if not pairs:
+        return None
+    s = 0.0
+    for p, y in pairs:
+        pr = min(max(_sigmoid(a * _logit(p) + b), 1e-9), 1 - 1e-9)
+        s += -(y * math.log(pr) + (1 - y) * math.log(1 - pr))
+    return s / len(pairs)
+
+
+def _recalibration_check(pairs, folds=5, min_n=30):
+    """重校准可行性: 拟合 Platt 并用分块交叉验证判断是否值得上线
+
+    只有交叉验证同时改善 ECE 与 Log Loss 才建议上线, 否则明确输出"维持现状"。
+    """
+    if len(pairs) < min_n:
+        return {'available': False,
+                'reason': f'样本不足(n={len(pairs)}<{min_n}), 不做重校准拟合'}
+    a, b = _fit_platt(pairs)
+    ll_raw = _platt_logloss(pairs, 1.0, 0.0)
+    ll_re = _platt_logloss(pairs, a, b)
+
+    # 分块交叉验证: 按记录顺序切块(验证通常按日期排序), 避免随机泄漏
+    order = list(pairs)
+    size = max(1, len(order) // folds)
+    cv_raw, cv_re = [], []
+    for i in range(folds):
+        lo = i * size
+        hi = (i + 1) * size if i < folds - 1 else len(order)
+        te = order[lo:hi]
+        tr = order[:lo] + order[hi:]
+        if not te or len(tr) < 10:
+            continue
+        aa, bb = _fit_platt(tr)
+        for p, y in te:
+            cv_raw.append((p, y))
+            cv_re.append((min(max(_sigmoid(aa * _logit(p) + bb), 1e-6), 1 - 1e-6), y))
+
+    ece_raw = _cal_bin_stats(cv_raw, n_bins=10)[1] if cv_raw else None
+    ece_re = _cal_bin_stats(cv_re, n_bins=10)[1] if cv_re else None
+    ece_delta = (ece_re - ece_raw) if (ece_raw is not None and ece_re is not None) else None
+    ll_delta = (ll_re - ll_raw) if (ll_re is not None and ll_raw is not None) else None
+    deploy = bool(ece_delta is not None and ece_delta < -0.005
+                  and ll_delta is not None and ll_delta < 0)
+
+    if deploy:
+        reason = '交叉验证同时改善 ECE 与 Log Loss, 建议在预测端启用 Platt 概率校准'
+    else:
+        reason = '交叉验证未改善(或样本不足), 维持现状 — 不建议改动预测端概率'
+    return {
+        'available': True,
+        'a': round(a, 4), 'b': round(b, 4),
+        'logloss_raw': round(ll_raw, 4) if ll_raw is not None else None,
+        'logloss_recal': round(ll_re, 4) if ll_re is not None else None,
+        'logloss_delta': round(ll_delta, 4) if ll_delta is not None else None,
+        'cv_ece_raw': round(ece_raw, 4) if ece_raw is not None else None,
+        'cv_ece_recal': round(ece_re, 4) if ece_re is not None else None,
+        'cv_ece_delta': round(ece_delta, 4) if ece_delta is not None else None,
+        'deploy': deploy,
+        'reason': reason,
+    }
+
+
+def _iso_predict(x, xs, ys):
+    """isotonic 分段线性插值"""
+    if not xs or not ys:
+        return None
+    if x <= xs[0]:
+        return ys[0]
+    if x >= xs[-1]:
+        return ys[-1]
+    for i in range(1, len(xs)):
+        if x <= xs[i]:
+            x0, x1, y0, y1 = xs[i - 1], xs[i], ys[i - 1], ys[i]
+            if x1 == x0:
+                return y1
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
+def evaluate_conf_calibrator(samples):
+    """校验预测端 isotonic 置信度校准器的样本外表现
+
+    预测端用 Δ=第一概率-第二概率 映射到期望命中率 (model_upgrades_params.json
+    的 conf_calibrator)。此处把该映射应用到已验证样本, 检查"期望命中率"
+    是否等于实际命中率。
+    """
+    path = os.path.join(PREDICTIONS_DIR, 'model_upgrades_params.json')
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            params = json.load(f)
+        calib = params.get('conf_calibrator') or {}
+        xs, ys = calib.get('xs'), calib.get('ys')
+        if not xs or not ys:
+            return {'available': False, 'reason': '未训练置信度校准器'}
+    except Exception as e:
+        return {'available': False, 'reason': f'读取失败: {str(e)[:60]}'}
+
+    pairs = []
+    for s in samples:
+        sp = sorted(s['p'], reverse=True)
+        exp = _iso_predict(sp[0] - sp[1], xs, ys)
+        if exp is None:
+            continue
+        pairs.append((min(max(exp, 0.0), 1.0), s['hit']))
+    if len(pairs) < 10:
+        return {'available': False, 'reason': f'可校验样本不足(n={len(pairs)})'}
+
+    bins, ece, mce, n = _cal_bin_stats(pairs, n_bins=5)
+    return {
+        'available': True, 'n': n, 'ece': round(ece, 4), 'mce': round(mce, 4),
+        'bins': bins, 'trained_n': calib.get('n'),
+        'interpretation': f"置信度校准器样本外 ECE={ece:.3f} (n={n}, 训练n={calib.get('n')})",
+    }
+
+
+def _calibration_samples(verified_matches):
+    """抽取校准样本 (方向缺失时用最大概率作为 top-label)"""
+    samples = []
+    for v in verified_matches:
+        probs = _cal_parse_probs(v.get('pred_had_p', ''))
+        actual = str(v.get('actual_had') or '').strip()
+        if not probs or actual not in _CAL_DIRS:
+            continue
+        y = _CAL_DIRS.index(actual)
+        pred_dir = str(v.get('pred_had_dir') or '').strip()
+        idx = _CAL_DIRS.index(pred_dir) if pred_dir in _CAL_DIRS else probs.index(max(probs))
+        try:
+            score = stars_to_score(str(v.get('pred_had_conf') or ''))
+        except Exception:
+            score = 0.0
+        samples.append({
+            'p': probs, 'y': y, 'idx': idx, 'top': probs[idx],
+            'hit': 1 if idx == y else 0, 'conf_score': score,
+            'level': str(v.get('guide_level') or '').strip(),
+            'hhad_p': _cal_parse_probs(v.get('pred_hhad_p', '')),
+            'actual_hhad': str(v.get('actual_hhad') or '').strip(),
+        })
+    return samples
+
+
+def _calibration_core(samples, n_bins=5):
+    """校准核心计算 (供当前批次与累计口径复用)"""
+    if not samples:
+        return {'available': False, 'reason': '无有效概率样本', 'bins': [],
+                'ece': 0.0, 'mce': 0.0, 'n': 0, 'tiers': [], 'by_level': {},
+                'per_class': {}, 'hhad': None, 'draw': None, 'alerts': []}
+
+    pairs = [(s['top'], s['hit']) for s in samples]
+    bins, ece, mce, n = _cal_bin_stats(pairs, n_bins)
+    ad_bins, ad_ece, ad_mce, _ = _cal_bin_stats(pairs, n_bins, adaptive=True)
+    slope = _calibration_slope_intercept(pairs)
+    z_sp = _spiegelhalter_z(pairs)
+    hl_chi2, hl_df, hl_p = _hosmer_lemeshow(pairs)
+
+    # 类别校准 (one-vs-rest): 暴露"平局概率"等单类系统性偏差
+    per_class = {}
+    for ci, cname in enumerate(_CAL_DIRS):
+        cpairs = [(s['p'][ci], 1 if s['y'] == ci else 0) for s in samples]
+        cbins, cece, cmce, cn = _cal_bin_stats(cpairs, n_bins=5)
+        mean_pred = sum(x[0] for x in cpairs) / cn
+        actual_rate = sum(x[1] for x in cpairs) / cn
+        per_class[cname] = {
+            'n': cn, 'ece': round(cece, 4), 'mce': round(cmce, 4),
+            'mean_pred': round(mean_pred, 4), 'actual_rate': round(actual_rate, 4),
+            'gap': round(actual_rate - mean_pred, 4), 'bins': cbins,
+        }
+
+    # 置信度分档
+    tier_defs = (('高(4.0+)', lambda s: s['conf_score'] >= 4.0),
+                 ('中(2.5-3.5)', lambda s: 2.5 <= s['conf_score'] < 4.0),
+                 ('低(1.0-2.0)', lambda s: s['conf_score'] < 2.5))
+    tiers, tier_ece_num, tier_ece_den = [], 0.0, 0
+    for label, fn in tier_defs:
+        arr = [s for s in samples if fn(s)]
+        if not arr:
+            continue
+        tn = len(arr)
+        mean_pred = sum(s['top'] for s in arr) / tn
+        hits = sum(s['hit'] for s in arr)
+        actual = hits / tn
+        gap = actual - mean_pred
+        lo, hi = _wilson_interval(hits, tn)
+        tiers.append({
+            'level': label, 'n': tn, 'hits': hits,
+            'mean_pred': round(mean_pred, 4), 'actual_rate': round(actual, 4),
+            'gap': round(gap, 4),
+            'ci95': [round(lo, 4), round(hi, 4)],
+            'significant': bool(hi < mean_pred or lo > mean_pred),
+        })
+        tier_ece_num += tn * abs(gap)
+        tier_ece_den += tn
+    tier_ece = tier_ece_num / tier_ece_den if tier_ece_den else 0.0
+
+    # 四档引导层级
+    by_level = {}
+    for s in samples:
+        key = s['level'] or '(未标注)'
+        by_level.setdefault(key, []).append(s)
+    for key, arr in by_level.items():
+        ln = len(arr)
+        mean_pred = sum(s['top'] for s in arr) / ln
+        actual = sum(s['hit'] for s in arr) / ln
+        by_level[key] = {'n': ln, 'mean_pred': round(mean_pred, 4),
+                         'actual_rate': round(actual, 4),
+                         'gap': round(actual - mean_pred, 4)}
+
+    # HHAD 校准
+    hhad = None
+    hpairs = []
+    for s in samples:
+        if not s['hhad_p'] or s['actual_hhad'] not in _CAL_HDIRS:
+            continue
+        hidx = s['hhad_p'].index(max(s['hhad_p']))
+        hpairs.append((s['hhad_p'][hidx], 1 if hidx == _CAL_HDIRS.index(s['actual_hhad']) else 0))
+    if hpairs:
+        hbins, hece, hmce, hn = _cal_bin_stats(hpairs, n_bins=5)
+        hhad = {'n': hn, 'ece': round(hece, 4), 'mce': round(hmce, 4), 'bins': hbins}
+
+    # 平局概率校准 (模型从不预测平局, 但平局概率本身必须校准)
+    dp = [(s['p'][1], 1 if s['y'] == 1 else 0) for s in samples]
+    dmean = sum(x[0] for x in dp) / len(dp)
+    dactual = sum(x[1] for x in dp) / len(dp)
+    dlo, dhi = _wilson_interval(int(round(dactual * len(dp))), len(dp))
+    draw = {'n': len(dp), 'mean_pred': round(dmean, 4),
+            'actual_rate': round(dactual, 4), 'gap': round(dactual - dmean, 4),
+            'ci95': [round(dlo, 4), round(dhi, 4)]}
 
     # 偏差方向
-    overall_pred = sum(b['mean_pred'] * b['count'] for b in bins_result) / total_n if total_n > 0 else 0
-    overall_actual = sum(b['actual_rate'] * b['count'] for b in bins_result) / total_n if total_n > 0 else 0
+    overall_pred = sum(b['mean_pred'] * b['count'] for b in bins) / n
+    overall_actual = sum(b['actual_rate'] * b['count'] for b in bins) / n
     if overall_actual - overall_pred > 0.05:
         bias = '低估概率(保守)'
     elif overall_actual - overall_pred < -0.05:
@@ -1735,16 +2083,134 @@ def calibration_analysis(verified_matches, n_bins=5):
     else:
         bias = '无系统性偏差'
 
-    interp = f"校准{reliability}(ECE={ece:.3f}), {bias}, 样本{total_n}场"
+    # 严谨判定: ECE 好还必须整体显著性检验通过
+    calibration_significant = bool(
+        (slope or {}).get('significant')
+        or (z_sp is not None and abs(z_sp) > 1.96)
+        or (hl_p is not None and hl_p < 0.05))
+    if ece < 0.05:
+        grade = '优秀'
+    elif ece < 0.10:
+        grade = '良好'
+    elif ece < 0.15:
+        grade = '一般'
+    else:
+        grade = '需校准'
+    reliable = bool(ece < 0.10 and not calibration_significant)
+
+    recal = _recalibration_check(pairs)
+    conf_cal = evaluate_conf_calibrator(samples)
+
+    alerts = []
+    for t in tiers:
+        if t['n'] >= 10 and t['gap'] <= -0.10:
+            alerts.append({
+                'level': 'warning' if t['significant'] else 'info',
+                'message': f"{t['level']}档{'显著' if t['significant'] else ''}高估 "
+                           f"{-t['gap']*100:.1f}pp (预测{t['mean_pred']*100:.1f}% vs "
+                           f"实际{t['actual_rate']*100:.1f}%, n={t['n']})"})
+    if draw['gap'] <= -0.03:
+        alerts.append({'level': 'warning',
+                       'message': f"平局概率高估 {-draw['gap']*100:.1f}pp "
+                                  f"(预测{draw['mean_pred']*100:.1f}% vs "
+                                  f"实际{draw['actual_rate']*100:.1f}%)"})
+    sig_bins = [b for b in bins if b['ci_excludes_pred']]
+    if sig_bins:
+        alerts.append({'level': 'warning',
+                       'message': '概率箱 %s 的 95%%CI 未覆盖预测值, 存在显著局部偏差'
+                                  % '/'.join(b['bin_range'] for b in sig_bins)})
+    if recal.get('available') and not recal.get('deploy'):
+        alerts.append({'level': 'info',
+                       'message': '重校准交叉验证未改善, 维持现状(不改预测端概率)'})
+
+    interp = (f"校准{grade}(ECE={ece:.3f}, 等频ECE={ad_ece:.3f}), {bias}, "
+              f"样本{n}场, 置信度分档ECE={tier_ece:.3f}")
+    if calibration_significant:
+        interp += ', ⚠整体校准检验显著偏离'
 
     return {
-        'bins': bins_result,
+        'available': True,
+        'n': n,
+        'n_bins': n_bins,
+        'bins': bins,
         'ece': round(ece, 4),
         'mce': round(mce, 4),
+        'adaptive_bins': ad_bins,
+        'ece_adaptive': round(ad_ece, 4),
+        'mce_adaptive': round(ad_mce, 4),
+        'slope': slope,
+        'spiegelhalter_z': z_sp,
+        'hl': {'chi2': hl_chi2, 'df': hl_df, 'p': hl_p},
+        'tiers': tiers,
+        'tier_ece': round(tier_ece, 4),
+        'by_level': by_level,
+        'per_class': per_class,
+        'hhad': hhad,
+        'draw': draw,
+        'recalibration': recal,
+        'conf_calibrator': conf_cal,
+        'alerts': alerts,
         'reliable': reliable,
         'bias': bias,
+        'calibration_significant': calibration_significant,
         'interpretation': interp,
     }
+
+
+def load_calibration_history(exclude_date=None, limit=500):
+    """从 regression.db 只读加载历史验证记录, 供累计校准分析"""
+    if not os.path.exists(DB_PATH):
+        return []
+    try:
+        uri = 'file:%s?mode=ro' % DB_PATH.replace('\\', '/')
+        conn = sqlite3.connect(uri, uri=True)
+        conn.row_factory = sqlite3.Row
+        sql = ('SELECT verify_date, pred_had_dir, pred_had_p, pred_had_conf, '
+               'pred_hhad_p, actual_had, actual_hhad, guide_level '
+               'FROM verify_history WHERE actual_had IN (?,?,?)')
+        params = list(_CAL_DIRS)
+        if exclude_date:
+            sql += ' AND verify_date != ?'
+            params.append(exclude_date)
+        sql += ' ORDER BY verify_date DESC, match_key DESC LIMIT ?'
+        params.append(limit)
+        rows = [dict(r) for r in conn.execute(sql, params)]
+        conn.close()
+        rows.reverse()  # 恢复时间正序, 供分块交叉验证使用
+        return rows
+    except Exception:
+        return []
+
+
+def calibration_analysis(verified_matches, n_bins=5, history=None):
+    """概率校准分析 (Ultra 19.0)
+
+    将预测按概率分箱, 对比"预测概率"与"实际命中率"。校准良好的模型,
+    "预测70%"的比赛应该真的有约70%的命中率。
+
+    升级点:
+        1. 每箱 Wilson 95%CI, 标记偏差是否显著
+        2. 整体检验: 校准斜率/截距 + Spiegelhalter Z + Hosmer-Lemeshow χ²
+        3. 三类 one-vs-rest 校准 (暴露平局概率系统性高估)
+        4. 置信度三星档 / 四档层级 / HHAD 分层校准
+        5. 等频分箱对照 (小样本更稳健)
+        6. Platt 重校准 + 分块交叉验证, 明确"是否值得上线"
+        7. 预测端 isotonic 置信度校准器样本外校验
+        8. history 传入时输出累计口径 (current + history)
+
+    参数:
+        verified_matches: 验证结果列表
+        n_bins: 等宽分箱数 (默认5)
+        history: 历史记录列表 (可选, 用于累计校准)
+    返回: dict (见 _calibration_core) + 可选 cumulative
+    """
+    result = _calibration_core(_calibration_samples(verified_matches), n_bins)
+    if history:
+        hist_samples = _calibration_samples(history)
+        if hist_samples:
+            result['cumulative'] = _calibration_core(
+                hist_samples + _calibration_samples(verified_matches), n_bins)
+    return result
 
 
 def confusion_matrix_analysis(verified_matches):
@@ -3435,6 +3901,44 @@ def write_skill_state(payload):
 
 
 
+def _reliability_svg(bins, size=300):
+    """可靠性图 (SVG): 45°完全校准线 + 实际点, 点径随样本量"""
+    if not bins:
+        return ''
+    pad = 34
+    inner = size - 2 * pad
+
+    def _x(v):
+        return pad + v * inner
+
+    def _y(v):
+        return size - pad - v * inner
+
+    out = [f'<svg viewBox="0 0 {size} {size}" width="100%" style="max-width:340px" '
+           f'xmlns="http://www.w3.org/2000/svg">']
+    out.append(f'<rect x="{pad}" y="{pad}" width="{inner}" height="{inner}" '
+               f'fill="#fafbfc" stroke="#dfe4ea"/>')
+    for t in (0.25, 0.5, 0.75):
+        out.append(f'<line x1="{_x(t):.1f}" y1="{pad}" x2="{_x(t):.1f}" y2="{size-pad}" stroke="#eef1f4"/>')
+        out.append(f'<line x1="{pad}" y1="{_y(t):.1f}" x2="{size-pad}" y2="{_y(t):.1f}" stroke="#eef1f4"/>')
+    out.append(f'<line x1="{_x(0):.1f}" y1="{_y(0):.1f}" x2="{_x(1):.1f}" y2="{_y(1):.1f}" '
+               f'stroke="#95a5a6" stroke-dasharray="5,4"/>')
+    mx = max(b['count'] for b in bins) or 1
+    for b in bins:
+        r = 4 + 7 * math.sqrt(b['count'] / mx)
+        color = '#27ae60' if abs(b['gap']) < 0.05 else ('#e67e22' if abs(b['gap']) < 0.10 else '#c0392b')
+        cx, cy = _x(b['mean_pred']), _y(b['actual_rate'])
+        out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{color}" '
+                   f'fill-opacity="0.55" stroke="{color}"/>')
+        out.append(f'<text x="{cx:.1f}" y="{cy - r - 4:.1f}" font-size="10" fill="#555" '
+                   f'text-anchor="middle">n={b["count"]}</text>')
+    out.append(f'<text x="{size/2:.0f}" y="{size-8}" font-size="11" fill="#666" text-anchor="middle">预测概率 →</text>')
+    out.append(f'<text x="12" y="{size/2:.0f}" font-size="11" fill="#666" '
+               f'transform="rotate(-90 12 {size/2:.0f})" text-anchor="middle">实际命中率 →</text>')
+    out.append('</svg>')
+    return ''.join(out)
+
+
 def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_factors, cusum_out, sig_out, rps_out, conf_strat=None):
     """生成Ultra 6.1高级验证模型的HTML区块"""
 
@@ -3553,20 +4057,145 @@ def _ultra61_html(cal_analysis, conf_matrix, boot_ci, bayes_overall, logistic_fa
         parts.append(f'<div class="callout"><strong>RPS分数:</strong> {rps_out.get("rps")} | '
                       f'<strong>Log Loss:</strong> {rps_out.get("log_loss")} | {rps_out.get("interpretation", "")}</div>')
 
-    # 4. 校准分析
+    # 4. 校准分析 (Ultra 19.0: 显著性 + 分层 + 可靠性图 + 重校准)
     if cal_analysis:
-        cls = 'callout' if cal_analysis.get('reliable') else 'callout warning'
-        parts.append(f'<div class="{cls}"><strong>校准分析:</strong> {cal_analysis.get("interpretation", "N/A")}</div>')
-        bins = cal_analysis.get('bins', [])
-        if bins:
-            parts.append('<table><thead><tr><th>概率区间</th><th>样本数</th><th>预测概率</th>'
-                         '<th>实际命中率</th><th>偏差</th></tr></thead><tbody>')
-            for b in bins:
-                gap_color = 'green' if abs(b['gap']) < 0.05 else ('orange' if abs(b['gap']) < 0.10 else 'red')
-                parts.append(f'<tr><td>{b["bin_range"]}</td><td>{b["count"]}</td>'
-                             f'<td>{b["mean_pred"]*100:.0f}%</td><td>{b["actual_rate"]*100:.0f}%</td>'
-                             f'<td style="color:{gap_color}">{b["gap"]*100:+.0f}%</td></tr>')
+        if cal_analysis.get('available') is False:
+            parts.append(f'<div class="callout warning"><strong>校准分析:</strong> '
+                         f'{cal_analysis.get("reason", "无有效概率样本")}</div>')
+        else:
+            cls = 'callout' if cal_analysis.get('reliable') else 'callout warning'
+            parts.append(f'<div class="{cls}"><strong>校准分析:</strong> '
+                         f'{cal_analysis.get("interpretation", "N/A")}</div>')
+            for a in cal_analysis.get('alerts') or []:
+                ac = 'callout warning' if a.get('level') == 'warning' else 'callout'
+                icon = '⚠' if a.get('level') == 'warning' else 'ℹ'
+                parts.append(f'<div class="{ac}"><small>{icon} {a.get("message")}</small></div>')
+
+            bins = cal_analysis.get('bins') or []
+            if bins:
+                parts.append(_reliability_svg(bins))
+
+            # 整体校准检验
+            sl = cal_analysis.get('slope') or {}
+            hl = cal_analysis.get('hl') or {}
+            _ece = cal_analysis.get('ece') or 0
+            _grade = '优秀' if _ece < 0.05 else ('良好' if _ece < 0.10 else '需关注')
+            parts.append('<table><thead><tr><th>整体校准检验</th><th>统计量</th>'
+                         '<th>判定</th></tr></thead><tbody>')
+            parts.append(f'<tr><td>ECE 等宽 / 等频</td><td>{cal_analysis.get("ece")} / '
+                         f'{cal_analysis.get("ece_adaptive")}</td><td>{_grade}</td></tr>')
+            if sl:
+                parts.append(f'<tr><td>校准斜率 (理想=1)</td><td>{sl.get("slope")} '
+                             f'(z={sl.get("slope_z")})</td>'
+                             f'<td>{"显著偏离" if sl.get("significant") else "无显著偏离"}</td></tr>')
+            _z = cal_analysis.get('spiegelhalter_z')
+            if _z is not None:
+                parts.append(f'<tr><td>Spiegelhalter Z</td><td>{_z}</td>'
+                             f'<td>{"显著" if abs(_z) > 1.96 else "不显著"}</td></tr>')
+            if hl.get('chi2') is not None:
+                _hl_tag = '显著偏离' if (hl.get('p') or 1) < 0.05 else '校准良好'
+                parts.append(f'<tr><td>Hosmer-Lemeshow χ²</td><td>{hl.get("chi2")} '
+                             f'(df={hl.get("df")})</td><td>p={hl.get("p")} → {_hl_tag}</td></tr>')
             parts.append('</tbody></table>')
+
+            # 等宽分箱表 (含 Wilson CI)
+            if bins:
+                parts.append('<table><thead><tr><th>概率区间</th><th>n</th><th>预测</th>'
+                             '<th>实际</th><th>偏差</th><th>实际95%CI</th><th>偏差显著</th>'
+                             '</tr></thead><tbody>')
+                for b in bins:
+                    gap_color = 'green' if abs(b['gap']) < 0.05 else ('orange' if abs(b['gap']) < 0.10 else 'red')
+                    _ci = b.get('ci95') or [0, 0]
+                    parts.append(f'<tr><td>{b["bin_range"]}</td><td>{b["count"]}</td>'
+                                 f'<td>{b["mean_pred"]*100:.0f}%</td><td>{b["actual_rate"]*100:.0f}%</td>'
+                                 f'<td style="color:{gap_color}">{b["gap"]*100:+.0f}%</td>'
+                                 f'<td>[{_ci[0]*100:.0f}%,{_ci[1]*100:.0f}%]</td>'
+                                 f'<td>{"是" if b.get("ci_excludes_pred") else "否"}</td></tr>')
+                parts.append('</tbody></table>')
+
+            # 类别校准 (one-vs-rest)
+            pc = cal_analysis.get('per_class') or {}
+            if pc:
+                parts.append('<table><thead><tr><th>类别</th><th>n</th><th>平均预测</th>'
+                             '<th>实际频率</th><th>偏差</th><th>类别ECE</th></tr></thead><tbody>')
+                for cname in _CAL_DIRS:
+                    c = pc.get(cname)
+                    if not c:
+                        continue
+                    color = 'green' if abs(c['gap']) < 0.03 else ('orange' if abs(c['gap']) < 0.06 else 'red')
+                    parts.append(f'<tr><td>{cname}</td><td>{c["n"]}</td>'
+                                 f'<td>{c["mean_pred"]*100:.1f}%</td><td>{c["actual_rate"]*100:.1f}%</td>'
+                                 f'<td style="color:{color}">{c["gap"]*100:+.1f}pp</td>'
+                                 f'<td>{c["ece"]}</td></tr>')
+                parts.append('</tbody></table>')
+
+            # 置信度分档
+            tiers = cal_analysis.get('tiers') or []
+            if tiers:
+                parts.append('<table><thead><tr><th>置信度档</th><th>n</th><th>预测</th>'
+                             '<th>实际</th><th>偏差</th><th>95%CI</th><th>显著</th>'
+                             '</tr></thead><tbody>')
+                for t in tiers:
+                    color = 'green' if abs(t['gap']) < 0.05 else ('orange' if abs(t['gap']) < 0.10 else 'red')
+                    _ci = t.get('ci95') or [0, 0]
+                    parts.append(f'<tr><td>{t["level"]}</td><td>{t["n"]}</td>'
+                                 f'<td>{t["mean_pred"]*100:.1f}%</td><td>{t["actual_rate"]*100:.1f}%</td>'
+                                 f'<td style="color:{color}">{t["gap"]*100:+.1f}pp</td>'
+                                 f'<td>[{_ci[0]*100:.0f}%,{_ci[1]*100:.0f}%]</td>'
+                                 f'<td>{"是" if t.get("significant") else "否"}</td></tr>')
+                parts.append('</tbody></table>')
+
+            # 四档引导层级
+            levels = cal_analysis.get('by_level') or {}
+            if levels:
+                parts.append('<table><thead><tr><th>四档层级</th><th>n</th><th>预测</th>'
+                             '<th>实际</th><th>偏差</th></tr></thead><tbody>')
+                for lv, d in sorted(levels.items()):
+                    color = 'green' if abs(d['gap']) < 0.05 else ('orange' if abs(d['gap']) < 0.10 else 'red')
+                    parts.append(f'<tr><td>{lv}</td><td>{d["n"]}</td>'
+                                 f'<td>{d["mean_pred"]*100:.1f}%</td><td>{d["actual_rate"]*100:.1f}%</td>'
+                                 f'<td style="color:{color}">{d["gap"]*100:+.1f}pp</td></tr>')
+                parts.append('</tbody></table>')
+
+            # HHAD 校准
+            hhad = cal_analysis.get('hhad')
+            if hhad:
+                parts.append(f'<div class="callout"><small><strong>HHAD 校准:</strong> '
+                             f'ECE={hhad.get("ece")}, MCE={hhad.get("mce")}, '
+                             f'n={hhad.get("n")}</small></div>')
+
+            # 重校准可行性
+            rec = cal_analysis.get('recalibration') or {}
+            if rec.get('available'):
+                rcls = 'callout warning' if rec.get('deploy') else 'callout'
+                _ld = rec.get('logloss_delta')
+                _cd = rec.get('cv_ece_delta')
+                _lds = f'{_ld:+.4f}' if _ld is not None else 'N/A'
+                _cds = f'{_cd:+.4f}' if _cd is not None else 'N/A'
+                parts.append(f'<div class="{rcls}"><strong>重校准验证:</strong> '
+                             f'{rec.get("reason")}<br><small>样本内LogLoss '
+                             f'{rec.get("logloss_raw")}→{rec.get("logloss_recal")} ({_lds}); '
+                             f'交叉验证ECE {rec.get("cv_ece_raw")}→{rec.get("cv_ece_recal")} '
+                             f'({_cds})</small></div>')
+            elif rec.get('reason'):
+                parts.append(f'<div class="callout"><small><strong>重校准验证:</strong> '
+                             f'{rec.get("reason")}</small></div>')
+
+            # 预测端 isotonic 置信度校准器
+            cc = cal_analysis.get('conf_calibrator') or {}
+            if cc.get('available'):
+                _cc_ece = cc.get('ece') or 0
+                _ccls = 'callout' if _cc_ece < 0.10 else 'callout warning'
+                parts.append(f'<div class="{_ccls}"><small><strong>预测端置信度校准器:</strong> '
+                             f'{cc.get("interpretation")}</small></div>')
+
+            # 累计口径
+            cum = cal_analysis.get('cumulative') or {}
+            if cum.get('available'):
+                parts.append(f'<div class="callout"><small><strong>累计校准 (含历史):</strong> '
+                             f'n={cum.get("n")}, ECE={cum.get("ece")}, '
+                             f'置信度分档ECE={cum.get("tier_ece")}, 平局偏差='
+                             f'{(cum.get("draw") or {}).get("gap")}</small></div>')
 
     # 5. 混淆矩阵
     if conf_matrix:
@@ -3972,17 +4601,28 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
             f'<div class="{_cls_rps}"><strong>RPS 漂移(CUSUM):</strong> '
             f'{cusum_rps.get("interpretation", "")}</div>')
 
-    # Pro 3.0: 构建置信度校准表格行
+    # Pro 3.0: 构建置信度校准表格行 (Ultra 19.0: 补预测概率/CI/偏差)
     calib_rows = []
     for r in calibration.get('calibration', []):
         status_cls = 'hit' if r['status'] == 'good' else 'miss'
         status_text = '达标' if r['status'] == 'good' else '未达标'
+        _mp = r.get('mean_pred')
+        _gap = r.get('gap')
+        _ci = r.get('ci95') or [0, 0]
+        _mp_s = f'{_mp*100:.1f}%' if _mp is not None else '—'
+        if _gap is None:
+            _gap_s = '—'
+        else:
+            _gc = 'green' if abs(_gap) < 0.05 else ('orange' if abs(_gap) < 0.10 else 'red')
+            _gap_s = f'<span style="color:{_gc}">{_gap*100:+.1f}pp</span>'
         calib_rows.append(
             f"<tr><td>{r['level']}</td><td>{r['total']}</td><td>{r['hits']}</td>"
             f"<td>{r['rate']}%</td><td>{r['expected']}</td>"
+            f"<td>{_mp_s}</td><td>[{_ci[0]*100:.0f}%,{_ci[1]*100:.0f}%]</td>"
+            f"<td>{_gap_s}</td>"
             f"<td class=\"{status_cls}\">{status_text}</td></tr>"
         )
-    calib_rows_html = ''.join(calib_rows) if calib_rows else '<tr><td colspan="6">无置信度数据</td></tr>'
+    calib_rows_html = ''.join(calib_rows) if calib_rows else '<tr><td colspan="9">无置信度数据</td></tr>'
 
     # Pro 3.0: 构建Kelly验证表格行
     if kelly_result:
@@ -4163,7 +4803,8 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
     <strong>校准摘要:</strong> {calibration.get('summary', '无数据')}
   </div>
   <table>
-    <thead><tr><th>置信度</th><th>场次</th><th>命中</th><th>命中率</th><th>预期</th><th>状态</th></tr></thead>
+    <thead><tr><th>置信度</th><th>场次</th><th>命中</th><th>命中率</th><th>预期</th>
+    <th>预测概率</th><th>95%CI</th><th>偏差</th><th>状态</th></tr></thead>
     <tbody>{calib_rows_html}</tbody>
   </table>
 </div>
@@ -4492,6 +5133,15 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'pd_guide_rate', 'REAL')
     safe_alter(conn, 'verify_stats', 'pd_json', 'TEXT')
     safe_alter(conn, 'verify_stats', 'fc_json', 'TEXT')
+    # Ultra 19.0: 校准分析显著性 / 分层 / 重校准落库
+    safe_alter(conn, 'verify_stats', 'cal_json', 'TEXT')
+    safe_alter(conn, 'verify_stats', 'cal_slope', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_z', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_hl_p', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_tier_ece', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_high_gap', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_draw_gap', 'REAL')
+    safe_alter(conn, 'verify_stats', 'cal_ece_adaptive', 'REAL')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -4590,7 +5240,8 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
 
 def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None,
                sig_result=None, boot_result=None, skill_result=None,
-               roi_result=None, primary_result=None, factor_result=None):
+               roi_result=None, primary_result=None, factor_result=None,
+               calibration_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -4838,13 +5489,43 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
     c.execute('''UPDATE verify_stats SET avg_hhad_rps=?, avg_hhad_log_loss=?
                  WHERE verify_date=?''',
               (_avg_hhad_rps, _avg_hhad_ll, date_str))
-    # Ultra 6.1: 校准分析数据
-    cal_data = calibration_analysis(verified_matches)
+    # Ultra 6.1 / Ultra 19.0: 校准分析数据 (显著性 + 分层 + 重校准)
+    cal_data = calibration_result if calibration_result is not None \
+        else calibration_analysis(verified_matches)
     ece_val = cal_data.get('ece', 0)
     cal_reliable = 1 if cal_data.get('reliable', False) else 0
-    c.execute('''UPDATE verify_stats SET avg_ece=?, calibration_reliable=?
+    _cal_json = json.dumps({
+        'n': cal_data.get('n'),
+        'ece': cal_data.get('ece'), 'mce': cal_data.get('mce'),
+        'ece_adaptive': cal_data.get('ece_adaptive'),
+        'bins': cal_data.get('bins'),
+        'adaptive_bins': cal_data.get('adaptive_bins'),
+        'slope': cal_data.get('slope'),
+        'spiegelhalter_z': cal_data.get('spiegelhalter_z'),
+        'hl': cal_data.get('hl'),
+        'tiers': cal_data.get('tiers'),
+        'tier_ece': cal_data.get('tier_ece'),
+        'by_level': cal_data.get('by_level'),
+        'per_class': cal_data.get('per_class'),
+        'hhad': cal_data.get('hhad'),
+        'draw': cal_data.get('draw'),
+        'recalibration': cal_data.get('recalibration'),
+        'conf_calibrator': cal_data.get('conf_calibrator'),
+        'alerts': cal_data.get('alerts'),
+        'cumulative': cal_data.get('cumulative'),
+    }, ensure_ascii=False)
+    _cal_slope = cal_data.get('slope') or {}
+    _cal_hl = cal_data.get('hl') or {}
+    _cal_high = {t['level']: t for t in (cal_data.get('tiers') or [])}.get('高(4.0+)') or {}
+    _cal_draw = cal_data.get('draw') or {}
+    c.execute('''UPDATE verify_stats SET avg_ece=?, calibration_reliable=?,
+                 cal_json=?, cal_slope=?, cal_z=?, cal_hl_p=?, cal_tier_ece=?,
+                 cal_high_gap=?, cal_draw_gap=?, cal_ece_adaptive=?
                  WHERE verify_date=?''',
-              (ece_val, cal_reliable, date_str))
+              (ece_val, cal_reliable, _cal_json, _cal_slope.get('slope'),
+               cal_data.get('spiegelhalter_z'), _cal_hl.get('p'),
+               cal_data.get('tier_ece'), _cal_high.get('gap'),
+               _cal_draw.get('gap'), cal_data.get('ece_adaptive'), date_str))
     # Ultra 12.0: 混淆矩阵落库 (macro/weighted F1 + 完整矩阵 JSON + 零预测类)
     _cm = confusion_matrix_analysis(verified_matches)
     _cm_json = json.dumps({
@@ -5791,8 +6472,13 @@ def main():
     t_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_ms)
     cum_roi_out = (t_ret / t_bet * 100) if t_bet > 0 else None
     calib_out = calibrate_confidence(verified_matches)
-    # Ultra 6.1: 高级验证模型
-    cal_analysis = calibration_analysis(verified_matches)
+    # Ultra 6.1 / 19.0: 高级验证模型 (校准含累计口径)
+    _cal_exclude = None
+    _m_cal = re.match(r'(\d{4}-\d{2}-\d{2})', INPUT)
+    if _m_cal:
+        _cal_exclude = _m_cal.group(1)
+    _cal_hist = load_calibration_history(exclude_date=_cal_exclude)
+    cal_analysis = calibration_analysis(verified_matches, history=_cal_hist)
     conf_matrix = confusion_matrix_analysis(verified_matches)
     conf_strat = confusion_matrix_stratified(verified_matches)
     boot_ci = bootstrap_confidence_interval(had_hits, len(had_denom))
@@ -5880,6 +6566,39 @@ def main():
     roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
     print(f"  [Pro3.0] 累计ROI(固定1单位): {roi_str} (投注{len(bet_ms)}场)")
     print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}")
+    # Ultra 19.0: 校准显著性 / 分层 / 重校准
+    if cal_analysis.get('available'):
+        _csl = cal_analysis.get('slope') or {}
+        _chl = cal_analysis.get('hl') or {}
+        print(f"  [Ultra19.0] 校准检验: ECE={cal_analysis.get('ece')} "
+              f"等频ECE={cal_analysis.get('ece_adaptive')} "
+              f"斜率={_csl.get('slope')}(z={_csl.get('slope_z')}) "
+              f"SpiegelhalterZ={cal_analysis.get('spiegelhalter_z')} "
+              f"HL p={_chl.get('p')} "
+              f"{'⚠整体显著偏离' if cal_analysis.get('calibration_significant') else '整体校准良好'}")
+        for _t in cal_analysis.get('tiers') or []:
+            print(f"  [Ultra19.0] 置信度档 {_t['level']}: 预测{_t['mean_pred']*100:.1f}% "
+                  f"实际{_t['actual_rate']*100:.1f}% 偏差{_t['gap']*100:+.1f}pp "
+                  f"CI[{_t['ci95'][0]*100:.0f}%,{_t['ci95'][1]*100:.0f}%] "
+                  f"n={_t['n']} {'(显著)' if _t.get('significant') else ''}")
+        _pc = (cal_analysis.get('per_class') or {}).get('平') or {}
+        if _pc:
+            print(f"  [Ultra19.0] 平局概率校准: 预测{_pc.get('mean_pred',0)*100:.1f}% "
+                  f"实际{_pc.get('actual_rate',0)*100:.1f}% "
+                  f"偏差{_pc.get('gap',0)*100:+.1f}pp (类别ECE={_pc.get('ece')})")
+        _rec = cal_analysis.get('recalibration') or {}
+        if _rec.get('available'):
+            print(f"  [Ultra19.0] 重校准: {_rec.get('reason')} "
+                  f"(CV ECE {_rec.get('cv_ece_raw')}→{_rec.get('cv_ece_recal')})")
+        _cc = cal_analysis.get('conf_calibrator') or {}
+        if _cc.get('available'):
+            print(f"  [Ultra19.0] 预测端校准器校验: {_cc.get('interpretation')}")
+        _cum = cal_analysis.get('cumulative') or {}
+        if _cum.get('available'):
+            print(f"  [Ultra19.0] 累计校准(含历史): n={_cum.get('n')} "
+                  f"ECE={_cum.get('ece')} 分档ECE={_cum.get('tier_ece')}")
+        for _a in cal_analysis.get('alerts') or []:
+            print(f"  [Ultra19.0] {'⚠' if _a.get('level') == 'warning' else 'ℹ'} {_a.get('message')}")
     if kelly_out:
         print(f"  [Pro3.0] Kelly验证: 投注{kelly_out.get('total_stake')}% 收益{kelly_out.get('total_return')}% ROI={kelly_out.get('roi')}%")
     else:
@@ -5908,7 +6627,7 @@ def main():
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
                sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out,
                roi_result=roi_out, primary_result=primary_out,
-               factor_result=logistic_factors)
+               factor_result=logistic_factors, calibration_result=cal_analysis)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
@@ -5935,6 +6654,21 @@ def main():
         'factors': {'lr_test': logistic_factors.get('lr_test'),
                     'n_significant': logistic_factors.get('n_significant'),
                     'significant_factors': logistic_factors.get('significant_factors')},
+        'calibration': {
+            'n': cal_analysis.get('n'),
+            'ece': cal_analysis.get('ece'),
+            'ece_adaptive': cal_analysis.get('ece_adaptive'),
+            'reliable': cal_analysis.get('reliable'),
+            'signal': cal_analysis.get('calibration_significant'),
+            'tier_ece': cal_analysis.get('tier_ece'),
+            'high_conf_gap': ({t['level']: t for t in (cal_analysis.get('tiers') or [])}
+                              .get('高(4.0+)') or {}).get('gap'),
+            'draw_gap': (cal_analysis.get('draw') or {}).get('gap'),
+            'slope': (cal_analysis.get('slope') or {}).get('slope'),
+            'hl_p': (cal_analysis.get('hl') or {}).get('p'),
+            'recal_deploy': (cal_analysis.get('recalibration') or {}).get('deploy'),
+            'alerts': cal_analysis.get('alerts'),
+        },
         'cusum_hit': cusum_out,
         'cusum_rps': cusum_rps,
     })
