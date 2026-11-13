@@ -3884,6 +3884,175 @@ def primary_direction_analysis(verified_matches, min_bin=8):
     }
 
 
+def _poisson_pmf(lam, k):
+    if lam <= 0:
+        return 1.0 if k == 0 else 0.0
+    return math.exp(-lam) * (lam ** k) / math.factorial(k)
+
+
+def _poisson_nll(lam, y):
+    """Poisson 负对数似然 (省略 log(y!) 常数项, 各口径可比)"""
+    lam = max(0.05, lam)
+    return lam - y * math.log(lam)
+
+
+def xg_lambda_analysis(verified_matches, max_goal=8):
+    """xG/λ 质量评估 — Ultra 20.1
+
+    对每场已验证比赛, 用赛前滚动统计 (fetch_xg_rolling_stats) 重算
+    xG 口径 λ, 与真实比分比较, 输出 proper scoring 指标:
+      nll  — Poisson 负对数似然 (越低越好)
+      mae  — 场均 |λ-实际进球|
+      bias — 场均 (λ-实际进球), 正=高估; 等于"水平偏差/2", 会掩盖主客倾斜
+      rps  — 由 λ 推出的 1X2 概率与实际赛果的 Ranked Probability Score
+
+    Ultra 20.1 口径修正 (对齐生产链路):
+      λ = 中性λ × 主场优势 (engine/lambda_model.py 的 home_adv 乘除法)。
+      旧口径只用中性 λ, 会稳定报出"主队低估/客队高估"的假缺口。
+      同时把 bias 拆成两项:
+        level_bias — 水平偏差 (总λ-总进球), 反映进球总量口径
+        tilt_bias  — 倾角偏差 ((λ主-λ客)-(实际主-实际客)), 反映主客分配
+      恒等式: bias_home = level/2 + tilt/2, bias_away = level/2 - tilt/2。
+
+    同时统计 xG 数据来源: real(team_xg) vs proxy(实际进球代理), 用于
+    判断"真实 xG 是否已落地"。全部计算只读, 不写库。
+    """
+    from v215_e2e import fetch_xg_rolling_stats
+    from engine.lambda_model import opponent_adjusted_lambdas
+    try:
+        from v215_e2e import LEAGUE_AVG_GF_MAP, LEAGUE_HOME_ADV
+    except Exception:
+        LEAGUE_AVG_GF_MAP, LEAGUE_HOME_ADV = {}, {}
+
+    acc = {'n': 0, 'nll': 0.0, 'ae': 0.0, 'bias': 0.0, 'rps': 0.0,
+           'lam_h': 0.0, 'lam_a': 0.0, 'goals_h': 0, 'goals_a': 0,
+           'lam_h0': 0.0, 'lam_a0': 0.0, 'bias_neutral': 0.0,
+           'bias_h': 0.0, 'bias_a': 0.0, 'ha': 0.0}
+    by_league = {}
+    real_n = proxy_n = missing = 0
+    for v in verified_matches or []:
+        score = str(v.get('actual_score') or '')
+        m = re.match(r'^\s*(\d+)\s*[:：-]\s*(\d+)\s*$', score)
+        if not m:
+            continue
+        hs, as_ = int(m.group(1)), int(m.group(2))
+        date = str(v.get('match_date') or v.get('verify_date') or '')
+        league = str(v.get('league') or '')
+        home = str(v.get('home') or '')
+        away = str(v.get('away') or '')
+        if not (date and home and away):
+            continue
+        xg_h = fetch_xg_rolling_stats(home, date, league)
+        xg_a = fetch_xg_rolling_stats(away, date, league)
+        if not xg_h or not xg_a:
+            missing += 1
+            continue
+        base = LEAGUE_AVG_GF_MAP.get(league, 1.3)
+        lam_h0, lam_a0, _ = opponent_adjusted_lambdas(xg_h, xg_a, base)
+        lam_h0 = max(0.05, min(lam_h0, 5.0))
+        lam_a0 = max(0.05, min(lam_a0, 5.0))
+        # Ultra 20.1 (口径对齐生产): 生产链路在 engine/lambda_model.py 才乘主场优势,
+        # 评估若只用中性 λ, 会稳定报出"主队低估/客队高估"的假缺口 —
+        # 大样本实测(1,456 场): 中性口径 bias 主 -0.175(5.2 SE)/客 +0.132,
+        # 乘 HA 后收敛到 主 -0.038(1.1 SE)/客 +0.008, 即 HA 本身是校准的。
+        _ha = LEAGUE_HOME_ADV.get(league, 1.15)
+        lam_h = max(0.05, min(lam_h0 * _ha, 5.0))
+        lam_a = max(0.05, min(lam_a0 / _ha, 5.0))
+        # 1X2 概率 (独立 Poisson)
+        ph = [_poisson_pmf(lam_h, k) for k in range(max_goal + 1)]
+        pa = [_poisson_pmf(lam_a, k) for k in range(max_goal + 1)]
+        p_h = p_d = p_a = 0.0
+        for i in range(max_goal + 1):
+            for j in range(max_goal + 1):
+                p = ph[i] * pa[j]
+                if i > j:
+                    p_h += p
+                elif i == j:
+                    p_d += p
+                else:
+                    p_a += p
+        tot = p_h + p_d + p_a
+        p_h, p_d, p_a = p_h / tot, p_d / tot, p_a / tot
+        outcome = 0 if hs > as_ else (1 if hs == as_ else 2)
+        o1 = 1.0 if outcome <= 0 else 0.0
+        o2 = 1.0 if outcome <= 1 else 0.0
+        rps_v = ((p_h - o1) ** 2 + (p_h + p_d - o2) ** 2) / 2.0
+
+        is_real = bool(xg_h.get('has_xg') and xg_a.get('has_xg'))
+        if is_real:
+            real_n += 1
+        else:
+            proxy_n += 1
+
+        acc['n'] += 1
+        acc['nll'] += _poisson_nll(lam_h, hs) + _poisson_nll(lam_a, as_)
+        acc['ae'] += abs(lam_h - hs) + abs(lam_a - as_)
+        acc['bias'] += (lam_h - hs) + (lam_a - as_)
+        acc['rps'] += rps_v
+        acc['lam_h'] += lam_h
+        acc['lam_a'] += lam_a
+        acc['lam_h0'] += lam_h0
+        acc['lam_a0'] += lam_a0
+        acc['bias_neutral'] += (lam_h0 - hs) + (lam_a0 - as_)
+        acc['bias_h'] += lam_h - hs
+        acc['bias_a'] += lam_a - as_
+        acc['ha'] += _ha
+        acc['goals_h'] += hs
+        acc['goals_a'] += as_
+
+        lb = by_league.setdefault(league or '未知', {'n': 0, 'nll': 0.0, 'ae': 0.0, 'rps': 0.0})
+        lb['n'] += 1
+        lb['nll'] += _poisson_nll(lam_h, hs) + _poisson_nll(lam_a, as_)
+        lb['ae'] += abs(lam_h - hs) + abs(lam_a - as_)
+        lb['rps'] += rps_v
+
+    n = acc['n']
+    if not n:
+        return {'available': False, 'n': 0, 'missing': missing,
+                'real_n': real_n, 'proxy_n': proxy_n,
+                'note': '无可评估场次 (缺赛前球队统计或比分)'}
+    out = {
+        'available': True,
+        'n': n,
+        'nll': round(acc['nll'] / (2 * n), 6),
+        'mae': round(acc['ae'] / (2 * n), 6),
+        # bias = 两侧均值 = 水平偏差/2 (含主场优势的生产口径)
+        'bias': round(acc['bias'] / (2 * n), 6),
+        'bias_neutral': round(acc['bias_neutral'] / (2 * n), 6),
+        'bias_home': round(acc['bias_h'] / n, 6),
+        'bias_away': round(acc['bias_a'] / n, 6),
+        'level_bias': round((acc['lam_h'] + acc['lam_a']
+                             - acc['goals_h'] - acc['goals_a']) / n, 6),
+        'tilt_bias': round((acc['lam_h'] - acc['lam_a']
+                            - acc['goals_h'] + acc['goals_a']) / n, 6),
+        'home_adv_mean': round(acc['ha'] / n, 4),
+        'rps': round(acc['rps'] / n, 6),
+        'lam_mean_home': round(acc['lam_h'] / n, 4),
+        'lam_mean_away': round(acc['lam_a'] / n, 4),
+        'lam_mean_home_neutral': round(acc['lam_h0'] / n, 4),
+        'lam_mean_away_neutral': round(acc['lam_a0'] / n, 4),
+        'goals_mean_home': round(acc['goals_h'] / n, 4),
+        'goals_mean_away': round(acc['goals_a'] / n, 4),
+        'real_n': real_n, 'proxy_n': proxy_n,
+        'real_share': round(real_n / n, 4),
+        'missing': missing,
+        'by_league': {},
+    }
+    for lg, d in sorted(by_league.items(), key=lambda kv: -kv[1]['n'])[:8]:
+        out['by_league'][lg] = {
+            'n': d['n'],
+            'nll': round(d['nll'] / (2 * d['n']), 4),
+            'mae': round(d['ae'] / (2 * d['n']), 4),
+            'rps': round(d['rps'] / d['n'], 4),
+        }
+    if real_n:
+        out['note'] = f"xG 来源: 真实 {real_n} 场 / 代理 {proxy_n} 场"
+    else:
+        out['note'] = ('xG 全为实际进球代理 (team_xg 无数据): '
+                       'overperformance/PPDA 两段修正未生效, 结果仅反映攻防口径')
+    return out
+
+
 def write_skill_state(payload):
     """写出预测端可读的技能状态快照 (运行时产物, 不入库、不提交)"""
     try:
@@ -4320,7 +4489,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
                         cal_analysis=None, conf_matrix=None, boot_ci=None, bayes_overall=None,
                         logistic_factors=None, cusum_out=None, sig_out=None, rps_out=None,
                         conf_strat=None, skill_out=None, roi_out=None, primary_out=None,
-                        cusum_rps=None):
+                        cusum_rps=None, xg_out=None):
     """生成HTML验证报告
     brier_result / calibration / kelly_result 可由调用方(main)预先计算后传入,
     避免重复计算(终端输出/HTML报告/数据库复用同一份结果); 未传入时回退到本地计算(向后兼容)。
@@ -4600,6 +4769,52 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
         decision_section_html += (
             f'<div class="{_cls_rps}"><strong>RPS 漂移(CUSUM):</strong> '
             f'{cusum_rps.get("interpretation", "")}</div>')
+
+    # Ultra 20.1: xG/λ 质量 — 赛前滚动统计重算 λ, 与真实进球对比
+    if xg_out and xg_out.get('available'):
+        _xg = ['<h3>xG / λ 质量 (赛前滚动统计)</h3>']
+        _cls_xg = 'callout' if xg_out.get('real_n') else 'callout warning'
+        _xg.append(f'<div class="{_cls_xg}"><strong>数据来源:</strong> '
+                   f'{xg_out.get("note", "")}</div>')
+        _xg.append('<table><thead><tr><th>指标</th><th>值</th><th>说明</th></tr></thead><tbody>')
+        _xg.append(f'<tr><td>Poisson NLL</td><td>{xg_out["nll"]:.4f}</td>'
+                   f'<td>每队次负对数似然, 越低越好</td></tr>')
+        _xg.append(f'<tr><td>MAE</td><td>{xg_out["mae"]:.4f}</td>'
+                   f'<td>场均 |λ-实际进球|</td></tr>')
+        _bias_color = '#c0392b' if max(abs(xg_out['bias_home']),
+                                       abs(xg_out['bias_away'])) > 0.10 else '#27ae60'
+        _xg.append(f'<tr><td>bias 主 / 客</td>'
+                   f'<td style="color:{_bias_color}">{xg_out["bias_home"]:+.3f} / '
+                   f'{xg_out["bias_away"]:+.3f}</td>'
+                   f'<td>正=高估, 负=低估 (已乘主场优势, 对齐生产口径)</td></tr>')
+        _lb_color = '#c0392b' if abs(xg_out['level_bias']) > 0.15 else '#27ae60'
+        _tb_color = '#c0392b' if abs(xg_out['tilt_bias']) > 0.15 else '#27ae60'
+        _xg.append(f'<tr><td>水平 / 倾角偏差</td>'
+                   f'<td><span style="color:{_lb_color}">{xg_out["level_bias"]:+.3f}</span> / '
+                   f'<span style="color:{_tb_color}">{xg_out["tilt_bias"]:+.3f}</span></td>'
+                   f'<td>水平=总λ-总进球; 倾角=(λ主-λ客)-(实际主-实际客); '
+                   f'bias主=水平/2+倾角/2</td></tr>')
+        _xg.append(f'<tr><td>RPS</td><td>{xg_out["rps"]:.4f}</td>'
+                   f'<td>由 λ 推出的 1X2 概率与实际赛果</td></tr>')
+        _xg.append(f'<tr><td>λ vs 实际</td><td>主 {xg_out["lam_mean_home"]:.2f} / '
+                   f'{xg_out["goals_mean_home"]:.2f} · 客 {xg_out["lam_mean_away"]:.2f} / '
+                   f'{xg_out["goals_mean_away"]:.2f}</td>'
+                   f'<td>含主场优势 (HA均值 {xg_out.get("home_adv_mean", 1.15):.3f}); '
+                   f'中性口径 λ主 {xg_out.get("lam_mean_home_neutral", 0):.2f} / '
+                   f'λ客 {xg_out.get("lam_mean_away_neutral", 0):.2f}</td></tr>')
+        _xg.append(f'<tr><td>样本</td><td>{xg_out["n"]}</td>'
+                   f'<td>真实xG {xg_out["real_n"]} / 代理 {xg_out["proxy_n"]}, '
+                   f'缺统计 {xg_out.get("missing", 0)}</td></tr>')
+        _xg.append('</tbody></table>')
+        if xg_out.get('by_league'):
+            _xg.append('<table><thead><tr><th>联赛</th><th>n</th><th>NLL</th>'
+                       '<th>MAE</th><th>RPS</th></tr></thead><tbody>')
+            for _lg, _d in xg_out['by_league'].items():
+                _xg.append(f'<tr><td>{html.escape(str(_lg))}</td><td>{_d["n"]}</td>'
+                           f'<td>{_d["nll"]:.4f}</td><td>{_d["mae"]:.4f}</td>'
+                           f'<td>{_d["rps"]:.4f}</td></tr>')
+            _xg.append('</tbody></table>')
+        decision_section_html += ''.join(_xg)
 
     # Pro 3.0: 构建置信度校准表格行 (Ultra 19.0: 补预测概率/CI/偏差)
     calib_rows = []
@@ -5142,6 +5357,14 @@ def init_db():
     safe_alter(conn, 'verify_stats', 'cal_high_gap', 'REAL')
     safe_alter(conn, 'verify_stats', 'cal_draw_gap', 'REAL')
     safe_alter(conn, 'verify_stats', 'cal_ece_adaptive', 'REAL')
+    # Ultra 20.0: xG/λ 质量落库
+    safe_alter(conn, 'verify_stats', 'xg_n', 'INTEGER')
+    safe_alter(conn, 'verify_stats', 'xg_nll', 'REAL')
+    safe_alter(conn, 'verify_stats', 'xg_mae', 'REAL')
+    safe_alter(conn, 'verify_stats', 'xg_bias', 'REAL')
+    safe_alter(conn, 'verify_stats', 'xg_rps', 'REAL')
+    safe_alter(conn, 'verify_stats', 'xg_real_n', 'INTEGER')
+    safe_alter(conn, 'verify_stats', 'xg_json', 'TEXT')
     # Ultra 12.x: 投注指南验证列
     safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
     safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
@@ -5241,7 +5464,7 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
 def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None,
                sig_result=None, boot_result=None, skill_result=None,
                roi_result=None, primary_result=None, factor_result=None,
-               calibration_result=None):
+               calibration_result=None, xg_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
     未传入时回退到本地计算(向后兼容)。
@@ -5683,6 +5906,16 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
             _fc_json = None
         c.execute('UPDATE verify_stats SET fc_json=? WHERE verify_date=?',
                   (_fc_json, date_str))
+    if xg_result and xg_result.get('available'):
+        try:
+            _xg_json = json.dumps(xg_result, ensure_ascii=False)
+        except Exception:
+            _xg_json = None
+        c.execute('''UPDATE verify_stats SET xg_n=?, xg_nll=?, xg_mae=?, xg_bias=?,
+                     xg_rps=?, xg_real_n=?, xg_json=? WHERE verify_date=?''',
+                  (xg_result.get('n'), xg_result.get('nll'), xg_result.get('mae'),
+                   xg_result.get('bias'), xg_result.get('rps'),
+                   xg_result.get('real_n'), _xg_json, date_str))
     # Ultra 12.x: 投注指南统计
     guide_bets_val = stats.get('guide_bets', 0)
     guide_hits_val = stats.get('guide_hits', 0)
@@ -6491,6 +6724,8 @@ def main():
     # Ultra 18.0: 累计ROI + 主推方向校准
     roi_out = betting_roi_analysis(verified_matches)
     primary_out = primary_direction_analysis(verified_matches)
+    # Ultra 20.0: xG/λ 质量评估 (赛前滚动统计重算 λ, 与真实进球对比)
+    xg_out = xg_lambda_analysis(verified_matches)
     kelly_out = roi_out.get('kelly') or verify_kelly_bets(verified_matches)
     if (roi_out.get('had') or {}).get('available'):
         cum_roi_out = roi_out['had']['roi'] * 100
@@ -6563,6 +6798,18 @@ def main():
               f"CI[{_rci[0]:+.4f},{_rci[1]:+.4f}] "
               f"{'(显著)' if mcnemar_out.get('rps_significant') else '(不显著)'} "
               f"n={mcnemar_out['n_matched']} 日期排除={mcnemar_out.get('date_rejected', 0)}")
+    if xg_out.get('available'):
+        print(f"  [Ultra20.1] xG/λ质量: NLL={xg_out['nll']:.4f} MAE={xg_out['mae']:.4f} "
+              f"bias={xg_out['bias']:+.4f} RPS={xg_out['rps']:.4f} n={xg_out['n']} "
+              f"(真实xG {xg_out['real_n']} / 代理 {xg_out['proxy_n']})")
+        print(f"  [Ultra20.1] bias 主{xg_out['bias_home']:+.3f} / 客{xg_out['bias_away']:+.3f} | "
+              f"水平{xg_out['level_bias']:+.3f} 倾角{xg_out['tilt_bias']:+.3f} | "
+              f"HA均值{xg_out['home_adv_mean']:.3f} (中性口径 bias={xg_out['bias_neutral']:+.4f})")
+        print(f"  [Ultra20.1] λ均值: 主{xg_out['lam_mean_home']:.2f} vs 实际{xg_out['goals_mean_home']:.2f} | "
+              f"客{xg_out['lam_mean_away']:.2f} vs 实际{xg_out['goals_mean_away']:.2f}")
+        print(f"  [Ultra20.1] {xg_out.get('note')}")
+    else:
+        print(f"  [Ultra20.1] xG/λ质量: {xg_out.get('note')}")
     roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
     print(f"  [Pro3.0] 累计ROI(固定1单位): {roi_str} (投注{len(bet_ms)}场)")
     print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}")
@@ -6627,7 +6874,8 @@ def main():
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
                sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out,
                roi_result=roi_out, primary_result=primary_out,
-               factor_result=logistic_factors, calibration_result=cal_analysis)
+               factor_result=logistic_factors, calibration_result=cal_analysis,
+               xg_result=xg_out)
     hist_stats = get_historical_stats()
 
     # Ultra 6.1: CUSUM模型漂移检测 (使用历史统计)
@@ -6671,6 +6919,7 @@ def main():
         },
         'cusum_hit': cusum_out,
         'cusum_rps': cusum_rps,
+        'xg': xg_out,
     })
 
     # 生成报告HTML字符串 (仅用于PDF解析, 不保存到文件)
@@ -6681,7 +6930,8 @@ def main():
                                 logistic_factors=logistic_factors, cusum_out=cusum_out,
                                 sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat,
                                 skill_out=skill_out, roi_out=roi_out,
-                                primary_out=primary_out, cusum_rps=cusum_rps)
+                                primary_out=primary_out, cusum_rps=cusum_rps,
+                                xg_out=xg_out)
 
     # 在报告末尾插入回归分析部分
     regression_html = generate_regression_report(stats, hist_stats, date_str)

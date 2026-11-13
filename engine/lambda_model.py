@@ -176,6 +176,55 @@ def load_team_context(sp, home_form='', away_form='',
     }
 
 
+def _ratio_shrink(value, base, n, k):
+    """把 value/base 的比率向 1 收缩; base 非法或 n<=0 时返回 1.0"""
+    if not base or base <= 0 or n <= 0:
+        return 1.0
+    ratio = value / base
+    return (ratio * n + k) / (n + k)
+
+
+def opponent_adjusted_lambdas(xg_home, xg_away, league_avg_gf=1.3,
+                              k=8.0, small_sample_k=30.0):
+    """对手强度调整的 λ 估计 (攻防指数乘法模型)
+
+    旧口径: λ_h = (本队xG进 + 对手xG失)/2 —— 对强弱对手同权, 且把"攻"与
+    "对手防"简单平均, 强弱信号被互相稀释。
+
+    新口径: λ_h = base × 攻击_h × 防守_a
+        base    = 联赛单队场均进球 (league_avg_gf)
+        攻击_h  = avg_xg_for_h / base, 向 1 收缩 (k=8)
+        防守_a  = avg_xg_against_a / base, 向 1 收缩 (k=8)
+    小样本 (n<3) 收缩强度 k 放大到 30, 沿用 Ultra 13.11 的降权口径。
+
+    回测 (5,876 场 / 11,752 队次, 2025-01-01~2026-11-08):
+      Poisson NLL 0.9113→0.9065, MAE 0.9628→0.9587, RPS 0.2251→0.2221
+
+    返回 (lam_h, lam_a, detail)
+    """
+    base = league_avg_gf if league_avg_gf and league_avg_gf > 0 else 1.3
+    n_h = int(xg_home.get('n_games') or 0)
+    n_a = int(xg_away.get('n_games') or 0)
+    k_h = small_sample_k if n_h < 3 else k
+    k_a = small_sample_k if n_a < 3 else k
+
+    atk_h = _ratio_shrink(xg_home.get('avg_xg_for') or base, base, n_h, k_h)
+    def_h = _ratio_shrink(xg_home.get('avg_xg_against') or base, base, n_h, k_h)
+    atk_a = _ratio_shrink(xg_away.get('avg_xg_for') or base, base, n_a, k_a)
+    def_a = _ratio_shrink(xg_away.get('avg_xg_against') or base, base, n_a, k_a)
+
+    lam_h = base * atk_h * def_a
+    lam_a = base * atk_a * def_h
+    return lam_h, lam_a, {
+        'base': round(base, 4),
+        'attack_h': round(atk_h, 4), 'defense_h': round(def_h, 4),
+        'attack_a': round(atk_a, 4), 'defense_a': round(def_a, 4),
+        'k_h': k_h, 'k_a': k_a,
+        'n_h': n_h, 'n_a': n_a,
+        'small_sample': bool(k_h > k or k_a > k),
+    }
+
+
 def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
                     home_form_cache=None, away_form_cache=None,
                     p1_w=0.0, p1_l=0.0, had_min_idx=1, market_goal_line=None,
@@ -199,28 +248,28 @@ def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
         if xg_home and xg_away:
             # Ultra 8.0: 使用 xG/xGA 替代实际进球 (降低运气噪声)
             # xG 过滤了折射、乌龙等运气成分, 更稳定地反映球队真实实力
-            lam_h = (xg_home['avg_xg_for'] + xg_away['avg_xg_against']) / 2
-            lam_a = (xg_away['avg_xg_for'] + xg_home['avg_xg_against']) / 2
-            # 贝叶斯收缩 — 用实际样本量而非硬编码10
+            # Ultra 20.0: 改为对手强度调整的攻防乘法模型
+            #   旧: (本队xG进 + 对手xG失)/2 —— 强弱对手同权, 信号被平均稀释
+            #   新: base × 攻击_本队 × 防守_对手 (比率向1收缩)
+            #   回测 5,876 场: NLL 0.9113→0.9065, RPS 0.2251→0.2221
             league = sp.get('league', '')
             LEAGUE_AVG_GF = _LGF.get(league, 1.3)
-            # 优化① (Ultra 13.11): xG小样本(n<3)收缩强度k放大 10→30
-            # n=1时样本权重从 1/11≈9% 压到 1/31≈3%, 单场漂亮数据不再能拉动λ
-            # 260816实证: 026客队n=1(xG1.47/失0球), 旧k=10下λ_a仍被拉高, 模型偏客胜
+            lam_h, lam_a, _xg_detail = opponent_adjusted_lambdas(
+                xg_home, xg_away, LEAGUE_AVG_GF)
+            flags['xg_opponent_adjusted'] = True
+            # 优化① (Ultra 13.11): xG小样本(n<3)收缩强度k放大 8→30
+            # n=1时比率权重从 1/9≈11% 压到 1/31≈3%, 单场漂亮数据不再能拉动λ
+            # 260816实证: 026客队n=1(xG1.47/失0球), 旧k下λ_a仍被拉高, 模型偏客胜
             # 与市场主胜51%反向; k=30后向联赛均值(1.3)充分回归, 以市场信号为主
-            _k_h = 30 if xg_home['n_games'] < 3 else 10
-            _k_a = 30 if xg_away['n_games'] < 3 else 10
-            if _k_h > 10 or _k_a > 10:
+            if _xg_detail['small_sample']:
                 flags['xg_small_sample'] = True
                 _ss_parts = []
-                if _k_h > 10:
-                    _ss_parts.append(f"主队n={xg_home['n_games']}")
-                if _k_a > 10:
-                    _ss_parts.append(f"客队n={xg_away['n_games']}")
-                notes.append(f"xG小样本降权({'+'.join(_ss_parts)}): 贝叶斯收缩k=30+cv_quality按n/3打折, λ向联赛均值回归")
-                print(f"  [xG] ⚠️ 小样本降权: {'/'.join(_ss_parts)} <3场, 收缩k=10→30, cv_quality按n/3打折")
-            lam_h = bayesian_shrinkage(lam_h, xg_home['n_games'], LEAGUE_AVG_GF, k=_k_h)
-            lam_a = bayesian_shrinkage(lam_a, xg_away['n_games'], LEAGUE_AVG_GF, k=_k_a)
+                if _xg_detail['k_h'] > 8:
+                    _ss_parts.append(f"主队n={_xg_detail['n_h']}")
+                if _xg_detail['k_a'] > 8:
+                    _ss_parts.append(f"客队n={_xg_detail['n_a']}")
+                notes.append(f"xG小样本降权({'+'.join(_ss_parts)}): 收缩k=30+cv_quality按n/3打折, λ向联赛均值回归")
+                print(f"  [xG] ⚠️ 小样本降权: {'/'.join(_ss_parts)} <3场, 收缩k=8→30, cv_quality按n/3打折")
             # xG超额修正: 超额表现(实际>xG)不可持续, 适度回调
             # Ultra 7.7: 超额>+0.5 视为强回归信号, 加大回调力度
             if xg_home['overperformance'] > 0.3:

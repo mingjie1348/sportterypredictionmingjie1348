@@ -35,7 +35,8 @@ from .cross_market import compute_cross_market_value, HYBRID_PROB_TOLERANCE, DOU
 from .odds_calibration import (calibrate_shin_probs, calibrate_global_odds_bias,
                                 calibrate_odds_change_signal)
 from .quality import assess_data_quality
-from .lambda_model import load_team_context, compute_lambdas
+from .lambda_model import (load_team_context, compute_lambdas,
+                           opponent_adjusted_lambdas)
 from .lambda_adjust import apply_scenario_corrections, apply_ttg_bias_adjustment
 from .confidence import compute_confidence, calibrate_hit_rate, hit_rate_to_score
 from .fusion_pipeline import run_fusion_pipeline
@@ -82,7 +83,7 @@ __all__ = [
     "compute_cross_market_value", "HYBRID_PROB_TOLERANCE", "DOUBLE_QUALIFY_PROB",
     "assess_data_quality",
     # lambda_model
-    "load_team_context", "compute_lambdas",
+    "load_team_context", "compute_lambdas", "opponent_adjusted_lambdas",
     # lambda_adjust
     "apply_scenario_corrections", "apply_ttg_bias_adjustment",
     # confidence

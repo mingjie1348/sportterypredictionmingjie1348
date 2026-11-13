@@ -23,7 +23,7 @@ Ultra 11.13/11.14 (让平覆盖双选): 让平概率大时体现在HAD双选兜�
   让平高发窗口触发 → 强制HAD双选=让平侧+平(让球盘→胜平, 受让盘→平负),
   覆盖"让平+平局+让平侧HAD方向"三大类, 让平场双选命中率100%(单选0/20必失)
 """
-import math, json, re, time, os, sys, random, threading
+import math, json, re, time, os, sys, random, threading, difflib
 from datetime import datetime, timedelta
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -3115,6 +3115,98 @@ _XG_SUPPORTED_LEAGUES = _BIG5_LEAGUES | {
 _XG_REAL_LEAGUES = _BIG5_LEAGUES.copy()
 
 
+# Ultra 20.0: 队名别名 — 体彩简称 → historical_matches 全称
+# 体彩用简称(拜仁/曼城/巴萨/热刺), historical_matches 存全称(拜仁慕尼黑/
+# 曼彻斯特城/巴塞罗那/托特纳姆热刺), 两边不统一导致 xG/λ 统计缺 42/114 场。
+# 以下仅收录实测确认过的一对一映射; 同城/同名前缀(曼城/曼联, 哥德堡/哥德堡盖斯)
+# 必须显式列出, 不能靠模糊匹配猜。
+_TEAM_ALIAS_OVERRIDE = {
+    '拜仁': '拜仁慕尼黑', '不来梅': '云达不来梅', '莱红牛': '莱比锡红牛',
+    '埃沃斯堡': '埃尔沃斯堡', '曼城': '曼彻斯特城', '曼联': '曼彻斯特联',
+    '热刺': '托特纳姆热刺', '纽卡斯尔': '纽卡斯尔联', '诺丁汉': '诺丁汉森林',
+    '伊普斯': '伊普斯维奇', '维拉': '阿斯顿维拉', '巴萨': '巴塞罗那',
+    '马竞': '马德里竞技', '贝蒂斯': '皇家贝蒂斯', '塞尔塔': '维戈塞尔塔',
+    '毕尔巴鄂': '毕尔巴鄂竞技', '比利亚雷': '比利亚雷亚尔',
+    '桑坦德': '桑坦德竞技', '拉科': '拉科鲁尼亚', '弗洛西诺': '弗洛西诺内',
+    '米竞技': '米内罗竞技', '达伽马': '瓦斯科达伽马',
+    '国际图尔': '国际图尔库', '赫尔火花': '赫尔辛基火花',
+    '迈国际': '迈阿密国际', '洛城银河': '洛杉矶银河', '费城': '费城联合',
+    '新英格兰': '新英格兰革命', '盐湖城': '皇家盐湖城',
+    '纽喷气机': '纽卡斯尔喷气机', '珀斯': '珀斯光荣',
+    '鹿斯巴达': '鹿特丹斯巴达', '阿尔克马': '阿尔克马尔',
+    '福图纳': '福图纳锡塔德', '索尔纳': 'AIK索尔纳',
+    '哥德堡': 'IFK哥德堡', '盖斯': '哥德堡盖斯',
+    '布鲁马波': '布鲁马波卡纳', '厄格里特': '厄尔格里特',
+    '萨普斯堡': '萨尔普斯堡', '桑纳菲': '桑纳菲尤尔',
+    '腓特烈': '腓特烈斯塔', '克里斯蒂': '克里斯蒂安松',
+    '葡国民': '葡萄牙国民', '谢周三': '谢菲尔德星期三',
+    '阿尔巴尼': '阿尔巴尼亚', '神户胜利': '神户胜利船',
+    '町田泽维': '町田泽维亚',
+}
+
+_HIST_TEAM_INDEX = None
+
+
+def _hist_team_index(conn):
+    """historical_matches 队名索引: (全名集合, 联赛→队名集合), 进程内只建一次"""
+    global _HIST_TEAM_INDEX
+    if _HIST_TEAM_INDEX is not None:
+        return _HIST_TEAM_INDEX
+    all_names, by_league = set(), {}
+    try:
+        cur = conn.cursor()
+        for sql in ('SELECT home_team, league FROM historical_matches',
+                    'SELECT away_team, league FROM historical_matches'):
+            for t, lg in cur.execute(sql):
+                if not t:
+                    continue
+                all_names.add(t)
+                by_league.setdefault(lg, set()).add(t)
+    except Exception:
+        pass
+    _HIST_TEAM_INDEX = (all_names, by_league)
+    return _HIST_TEAM_INDEX
+
+
+def resolve_hist_team_name(name, league='', conn=None):
+    """把体彩队名对齐到 historical_matches 全称
+
+    顺序: 精确 → 别名表 → 同联赛唯一子串 → 同联赛模糊匹配(唯一最优)。
+    歧义(多个等距候选/模糊分差过小)一律返回 None —— 宁可缺数据,
+    也不能把 A 队的历史战绩算到 B 队头上。
+    """
+    n = (name or '').strip()
+    if not n:
+        return None
+    conn = conn or _get_adv_db()
+    if not conn:
+        return n
+    all_names, by_league = _hist_team_index(conn)
+    if not all_names:
+        return n
+    if n in all_names:
+        return n
+    alias = _TEAM_ALIAS_OVERRIDE.get(n)
+    if alias:
+        return alias if alias in all_names else None
+    pool = by_league.get(league) or all_names
+    subs = [c for c in pool if n in c or c in n]
+    if subs:
+        subs.sort(key=lambda c: (abs(len(c) - len(n)), len(c)))
+        if len(subs) == 1 or abs(len(subs[0]) - len(n)) < abs(len(subs[1]) - len(n)):
+            return subs[0]
+        return None
+    cm = difflib.get_close_matches(n, list(pool), n=2, cutoff=0.7)
+    if len(cm) == 1:
+        return cm[0]
+    if len(cm) >= 2:
+        r0 = difflib.SequenceMatcher(None, n, cm[0]).ratio()
+        r1 = difflib.SequenceMatcher(None, n, cm[1]).ratio()
+        if r0 - r1 >= 0.08:
+            return cm[0]
+    return None
+
+
 def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
     """从 Understat 数据库获取球队滚动 xG/xGA/PPDA 统计
 
@@ -3167,6 +3259,13 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
     if not conn:
         return None
     c = conn.cursor()
+
+    # Ultra 20.0: 队名对齐 — 体彩简称(拜仁/曼城/巴萨)与 historical_matches
+    # 全称(拜仁慕尼黑/曼彻斯特城/巴塞罗那)不一致, 曾导致 42/114 场拿不到统计。
+    # 解析结果追加进 team_names, 后面的 IN 查询即可命中全称记录。
+    _resolved_team = resolve_hist_team_name(team_cn, league_cn, conn)
+    if _resolved_team and _resolved_team not in team_names:
+        team_names.append(_resolved_team)
 
     def _build_result(rows, is_proxy=False):
         """从查询结果构建返回值"""
@@ -3278,19 +3377,25 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         # 不再被 except 吞掉导致代理永不执行 (修复: xg_data 全 None)
         _has_team_xg = False
         _txg_isr_where = ''
+        _league_col = False
         try:
             c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='team_xg'")
             _has_team_xg = c.fetchone() is not None
             if _has_team_xg:
                 c.execute('PRAGMA table_info(team_xg)')
-                if any(r[1] == 'is_result' for r in c.fetchall()):
+                _txg_cols = [r[1] for r in c.fetchall()]
+                _league_col = 'league' in _txg_cols
+                if 'is_result' in _txg_cols:
                     _txg_isr_where = 'is_result = 1 AND '
         except Exception:
             _has_team_xg = False
 
         if _has_team_xg:
             placeholders = ','.join(['?'] * len(team_names))
-            c.execute(f'''
+            # Ultra 20.0: 同联赛过滤 — 旧口径把杯赛/欧战/友谊赛混入近10场,
+            # 跨赛事强度差异大, 污染球队攻击/防守估计。先查同联赛, 样本不足
+            # (n<3) 才回退全赛事, 并在结果中标记 league_filtered 供展示层区分。
+            _sql_txg = f'''
                 SELECT home_team, away_team, home_xg, away_xg, home_goals, away_goals,
                        home_ppda, away_ppda, match_date
                 FROM team_xg
@@ -3300,11 +3405,25 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
                   AND home_goals IS NOT NULL AND away_goals IS NOT NULL
                 ORDER BY match_date DESC
                 LIMIT ?
-            ''', (match_date, *team_names, *team_names, window))
+            '''
+            if _league_col and league_cn:
+                _sql_txg_lg = _sql_txg.replace(
+                    'AND home_goals IS NOT NULL AND away_goals IS NOT NULL',
+                    'AND home_goals IS NOT NULL AND away_goals IS NOT NULL AND league = ?')
+                c.execute(_sql_txg_lg, (match_date, *team_names, *team_names,
+                                        league_cn, window))
+                rows = c.fetchall()
+                if len(rows) >= 3:
+                    _res = _build_result(rows, is_proxy=False)
+                    _res['league_filtered'] = True
+                    return _res
+            c.execute(_sql_txg, (match_date, *team_names, *team_names, window))
 
             rows = c.fetchall()
             if rows:
-                return _build_result(rows, is_proxy=False)
+                _res = _build_result(rows, is_proxy=False)
+                _res['league_filtered'] = False
+                return _res
 
         # Ultra 12.5: team_xg无数据(或表不存在), 用historical_matches实际进球作xG代理
         # 实际进球≈xG在大样本下一致, 关键差异仅在于运气噪声
@@ -3312,7 +3431,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         # Ultra 12.5.1: historical_matches 列名是 home_score/away_score
         # (team_xg 表才是 home_goals/away_goals), 修复代理查询列名
         placeholders = ','.join(['?'] * len(team_names))
-        c.execute(f'''
+        _sql_hm = f'''
             SELECT home_team, away_team,
                    CAST(home_score AS REAL) as home_xg,
                    CAST(away_score AS REAL) as away_xg,
@@ -3321,14 +3440,27 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
             FROM historical_matches
             WHERE match_date < ? AND {_isr_where}
               (home_team IN ({placeholders}) OR away_team IN ({placeholders}))
-              AND home_score IS NOT NULL AND away_score IS NOT NULL
+            AND home_score IS NOT NULL AND away_score IS NOT NULL
             ORDER BY match_date DESC
             LIMIT ?
-        ''', (match_date, *team_names, *team_names, window))
+        '''
+        if league_cn:
+            _sql_hm_lg = _sql_hm.replace(
+                'AND home_score IS NOT NULL AND away_score IS NOT NULL',
+                'AND home_score IS NOT NULL AND away_score IS NOT NULL AND league = ?')
+            c.execute(_sql_hm_lg, (match_date, *team_names, *team_names, league_cn, window))
+            rows = c.fetchall()
+            if len(rows) >= 3:
+                _res = _build_result(rows, is_proxy=True)
+                _res['league_filtered'] = True
+                return _res
+        c.execute(_sql_hm, (match_date, *team_names, *team_names, window))
 
         rows = c.fetchall()
         if rows:
-            return _build_result(rows, is_proxy=True)
+            _res = _build_result(rows, is_proxy=True)
+            _res['league_filtered'] = False
+            return _res
 
         return None
     except Exception:
