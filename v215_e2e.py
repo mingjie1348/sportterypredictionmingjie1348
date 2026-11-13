@@ -3114,6 +3114,12 @@ _XG_SUPPORTED_LEAGUES = _BIG5_LEAGUES | {
 # 非五大联赛自动路由到 understat_proxy
 _XG_REAL_LEAGUES = _BIG5_LEAGUES.copy()
 
+# P3 射门代理xG (team_xg.source='fd_shot') 的 cv_quality 来源折扣系数。
+# 射门代理xG 由射门/射正回归得到, 与实际进球天然接近(MAE≈0.9), cv_quality 中位约0.84,
+# 高于真实 xG 的典型区间; 若原样进入"质量≥0.45加星"与总进球模型权重加成, 等于给
+# 非真xG数据按真xG标准加分。按窗口内 fd_shot 行占比把 cv_quality 打折(全窗口×0.6)。
+_XG_SHOT_SOURCE_DISCOUNT = 0.6
+
 
 # Ultra 20.0: 队名别名 — 体彩简称 → historical_matches 全称
 # 体彩用简称(拜仁/曼城/巴萨/热刺), historical_matches 存全称(拜仁慕尼黑/
@@ -3333,6 +3339,19 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         if is_proxy:
             cv_quality = min(cv_quality, 0.30)
 
+        # P3 来源打折 (2026-11-13): team_xg 中 source='fd_shot' 的行是射门数回归出的代理xG,
+        # 与实际进球天然接近 → cv_quality 虚高(实测中位0.84), 会直接触发 confidence 的
+        # "质量≥0.45加0.5★" 与 markets 的总进球模型权重加成。按窗口内占比打折:
+        # 全窗口 fd_shot → ×0.6; 混入真实xG行时按比例回补; 真实xG行不打折。
+        shot_share = 0.0
+        if not is_proxy and rows:
+            # 列序: home_team, away_team, home_xg, away_xg, home_goals, away_goals,
+            #       home_ppda, away_ppda, match_date, source
+            _shot_rows = sum(1 for r in rows if len(r) > 9 and r[9] == 'fd_shot')
+            shot_share = _shot_rows / len(rows)
+            if shot_share > 0:
+                cv_quality = cv_quality * (1.0 - shot_share * (1.0 - _XG_SHOT_SOURCE_DISCOUNT))
+
         if avg_ppda is not None:
             pressure_index = 1.0 / (1.0 + pow(2.71828, (avg_ppda - 11.0) / 3.0))
             pressure_index = round(pressure_index, 3)
@@ -3355,6 +3374,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
             'overperformance': round(overperformance, 2),
             'cv_quality': round(cv_quality, 3),
             'cv_quality_raw': cv_quality_raw,  # 优化①: 打折前原始值(n<3时≠cv_quality)
+            'shot_share': round(shot_share, 3),  # P3: 窗口内射门代理xG占比(1.0=全代理)
             'n_games': n,
             'small_sample': small_sample,  # 优化①: n<3小样本标记, 供SWOT标注/展示层使用
             'has_xg': not is_proxy,
@@ -3378,6 +3398,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         _has_team_xg = False
         _txg_isr_where = ''
         _league_col = False
+        _src_sel = ', NULL'
         try:
             c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='team_xg'")
             _has_team_xg = c.fetchone() is not None
@@ -3385,6 +3406,9 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
                 c.execute('PRAGMA table_info(team_xg)')
                 _txg_cols = [r[1] for r in c.fetchall()]
                 _league_col = 'league' in _txg_cols
+                # P3: source 列用于区分真实xG与射门代理xG(fd_shot), 缺失时退回 NULL(不打折)
+                if 'source' in _txg_cols:
+                    _src_sel = ', source'
                 if 'is_result' in _txg_cols:
                     _txg_isr_where = 'is_result = 1 AND '
         except Exception:
@@ -3397,7 +3421,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
             # (n<3) 才回退全赛事, 并在结果中标记 league_filtered 供展示层区分。
             _sql_txg = f'''
                 SELECT home_team, away_team, home_xg, away_xg, home_goals, away_goals,
-                       home_ppda, away_ppda, match_date
+                       home_ppda, away_ppda, match_date{_src_sel}
                 FROM team_xg
                 WHERE match_date < ? AND {_txg_isr_where}
                   (home_team IN ({placeholders}) OR away_team IN ({placeholders}))
