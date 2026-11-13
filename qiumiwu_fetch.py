@@ -308,6 +308,14 @@ def _section_html(html: str, title: str) -> str:
     return ""
 
 
+def _days_between(d1: str, d2: str) -> Optional[int]:
+    """两个 ISO 日期相差天数, 解析失败返回 None"""
+    try:
+        return (date.fromisoformat(d2) - date.fromisoformat(d1)).days
+    except Exception:
+        return None
+
+
 def _parse_names_from_title(html: str) -> tuple[str, str]:
     """从 <title> 的 "A vs B 数据分析【日期】" 提取主客队名
 
@@ -401,121 +409,153 @@ def fetch_match_preview(game_id: str) -> Optional[dict]:
                 result["away"] = vs_m.group(2)
 
     # --- 交战历史 ---
+    # 2026-11-13: <a class="game__h2h__list"> 内依次是 队1/比分/队2/日期联赛,
+    # 队列顺序即 主-客; 旧版把两队写反, 导致 h2h 胜负口径颠倒。
     result["h2h"] = []
-    h2h_start = html.find('class="game__h2h__list"')
-    if h2h_start > 0:
-        h2h_html = html[h2h_start:h2h_start + 5000]
-        # 每场比赛: 两个 team span + 两个 score span + extra span
-        for block in re.finditer(
-            r'<span>([^<]{2,15})</span>\s*</div>\s*<div[^>]*>\s*<span[^>]*>(\d+)</span>\s*<span[^>]*>(\d+)</span>'
-            r'\s*</div>\s*<div[^>]*>\s*<img[^>]*>\s*<span>([^<]{2,15})</span>'
-            r'\s*</div>\s*<div[^>]*>\s*<span>(\d{4}-\d{2}-\d{2})</span>\s*<span>([^<]{2,20})</span>',
-            h2h_html
-        ):
+    result["h2h_summary"] = ""
+    h2h_html = _section_html(html, "交战历史")
+    if h2h_html:
+        for block in re.split(r'<a class="game__h2h__list"', h2h_html)[1:]:
+            teams = re.findall(r'game__h2h__list__team[^>]*>.*?<span>(.*?)</span>', block, re.S)
+            sc = re.search(r'game__h2h__list__score.*?<span[^>]*>\s*(\d+)\s*</span>\s*'
+                           r'<span[^>]*>\s*(\d+)\s*</span>', block, re.S)
+            ex = re.search(r'game__h2h__list__extra.*?<span>(\d{4}-\d{2}-\d{2})</span>\s*'
+                           r'<span>(.*?)</span>', block, re.S)
+            if len(teams) < 2 or not sc:
+                continue
             result["h2h"].append({
-                "away_team": block.group(1),
-                "score_h": int(block.group(2)),
-                "score_a": int(block.group(3)),
-                "home_team": block.group(4),
-                "date": block.group(5),
-                "league": block.group(6),
+                "home_team": teams[0].strip(),
+                "away_team": teams[1].strip(),
+                "score_h": int(sc.group(1)),
+                "score_a": int(sc.group(2)),
+                "date": ex.group(1) if ex else "",
+                "league": (ex.group(2).strip() if ex else ""),
             })
 
-    # H2H 摘要
-    h2h_summary_start = html.find("交战历史")
-    if h2h_summary_start > 0:
-        h2h_summ = html[h2h_summary_start:h2h_summary_start + 300]
-        result["h2h_summary"] = re.sub(r'<[^>]+>', '', h2h_summ).strip()
+        # 摘要取区块头部统计, 不再截正文 ("交战历史"在摘要文案/新闻标题里也会出现)
+        cnt = re.search(r'game__h2h__count">(.*?)</div>', h2h_html, re.S)
+        basic = re.search(r'game__h2h__basic">(.*?)</div>', h2h_html, re.S)
+        if cnt and basic:
+            ns = re.findall(r'<span>([^<]+)</span>', cnt.group(1))
+            bs = re.findall(r'<span>([^<]+)</span>', basic.group(1))
+            if len(ns) >= 3 and len(bs) >= 2:
+                result["h2h_summary"] = f"历史{''.join(ns[:3])} | 主队{bs[0]} | 客队{bs[1]}"
 
     # --- 最近战绩 ---
     home_name = result.get("home", "")
     away_name = result.get("away", "")
-    for side_label, key in [(home_name, "recent_home"), (away_name, "recent_away")]:
-        # 动态定位: 根据主客队名找到对应的最近战绩区块
-        # 先找最近战绩 section
-        recent_start = html.find("最近战绩")
-        if recent_start < 0:
-            result[key] = []
-            continue
 
-        recent_html = html[recent_start:recent_start + 10000]
+    # 2026-11-13: 按 game__fixture__item 分块(每块=一队), data-result 已给出该队视角胜负;
+    # 旧实现用队名找 <span> 再滑窗, 队名一旦被污染整侧就是空的。
+    result["recent_home"] = []
+    result["recent_away"] = []
+    result["recent_stats_home"] = {}
+    result["recent_stats_away"] = {}
+    recent_html = _section_html(html, "最近战绩")
+    for bi, block in enumerate(recent_html.split('<div class="game__fixture__item">')[1:]):
+        tm = re.search(r'game__fixture__header__basic[^>]*>.*?<span>(.*?)</span>', block, re.S)
+        team_name = tm.group(1).strip() if tm else ""
+        if team_name and away_name and team_name == away_name:
+            key, skey = "recent_away", "recent_stats_away"
+        elif team_name and home_name and team_name == home_name:
+            key, skey = "recent_home", "recent_stats_home"
+        else:
+            key, skey = (("recent_home", "recent_stats_home") if bi == 0
+                         else ("recent_away", "recent_stats_away"))
 
-        # 在该 section 中找到对应球队的区块
-        search_name = home_name if key == "recent_home" else away_name
-        team_pos = recent_html.find(f'<span>{side_label}</span>')
-        if team_pos < 0:
-            # 尝试用 result 中的队名
-            if search_name:
-                team_pos = recent_html.find(f'<span>{search_name}</span>')
+        # 区块头部: 进球X/失球Y/胜率Z% + 5胜2平3负
+        stats = {}
+        sm = re.search(r'进球(\d+)/失球(\d+)/胜率([\d.]+)%', block)
+        if sm:
+            stats["goals_for"] = int(sm.group(1))
+            stats["goals_against"] = int(sm.group(2))
+            stats["win_rate"] = float(sm.group(3)) / 100.0
+        for tag, num in re.findall(r'type="(win|draw|lose)">\s*(\d+)', block):
+            stats[{"win": "w", "draw": "d", "lose": "l"}[tag]] = int(num)
+        result[skey] = stats
 
-        if team_pos < 0:
-            result[key] = []
-            continue
-
-        # 找到该球队区块中的所有比赛
-        team_block = recent_html[team_pos:team_pos + 6000]
-
-        matches = []
-        for m in re.finditer(
-            r'<span>(\d{4}-\d{2}-\d{2})</span>\s*<span>([^<]{2,20})</span>'
-            r'\s*</div>\s*<span[^>]*>([^<]{2,15})</span>'
-            r'\s*<div[^>]*>\s*<span[^>]*>\s*(\d+)\s*</span>\s*<span>\s*-\s*</span>\s*<span[^>]*>\s*(\d+)\s*</span>'
-            r'\s*</div>\s*<span[^>]*>([^<]{2,15})</span>',
-            team_block
-        ):
-            date_str = m.group(1)
-            league = m.group(2)
-            team1 = m.group(3).strip()
-            score1 = int(m.group(4))
-            score2 = int(m.group(5))
-            team2 = m.group(6).strip()
-
-            # 确定主客关系和结果
-            result_val = "draw"
-            if team1 == side_label or team1 == search_name:
-                # team1 是目标队
-                matches.append({
-                    "date": date_str, "league": league,
-                    "opponent": team2,
-                    "score_h": score1, "score_a": score2,
-                    "result": "win" if score1 > score2 else ("draw" if score1 == score2 else "lose"),
-                })
+        games = []
+        for g in block.split('<div class="game__fixture__list">')[1:]:
+            basic = re.search(r'game__fixture__list__basic.*?<span>(\d{4}-\d{2}-\d{2})</span>\s*'
+                              r'<span>(.*?)</span>', g, re.S)
+            teams = [re.sub(r'<[^>]+>', '', s).strip() for s in
+                     re.findall(r'class="game__fixture__list__team">(.*?)</span>', g, re.S)]
+            sc = re.search(r'game__fixture__list__score.*?<span[^>]*>\s*(\d+)\s*</span>\s*'
+                           r'<span>\s*-\s*</span>\s*<span[^>]*>\s*(\d+)\s*</span>', g, re.S)
+            if not (basic and len(teams) >= 2 and sc):
+                continue
+            s1, s2 = int(sc.group(1)), int(sc.group(2))
+            is_home = teams[0] == team_name
+            res = re.search(r'data-result="(win|draw|lose)"', g)
+            if res:
+                outcome = res.group(1)
             else:
-                # team2 是目标队
-                matches.append({
-                    "date": date_str, "league": league,
-                    "opponent": team1,
-                    "score_h": score2, "score_a": score1,
-                    "result": "win" if score2 > score1 else ("draw" if score2 == score1 else "lose"),
-                })
+                my, opp = (s1, s2) if is_home else (s2, s1)
+                outcome = "win" if my > opp else ("draw" if my == opp else "lose")
+            games.append({
+                "date": basic.group(1),
+                "league": basic.group(2).strip(),
+                "opponent": teams[1] if is_home else teams[0],
+                "score_h": s1 if is_home else s2,
+                "score_a": s2 if is_home else s1,
+                "result": outcome,
+            })
+        result[key] = games[:10]
 
-        result[key] = matches[:10]
-
-    # 如果上述动态匹配失败，回退到按顺序解析
-    if not result.get("recent_home") and not result.get("recent_away"):
-        recent_start = html.find("最近战绩")
-        if recent_start > 0:
-            recent_html = html[recent_start:recent_start + 10000]
-            all_matches = list(re.finditer(
-                r'<span>(\d{4}-\d{2}-\d{2})</span>\s*<span>([^<]{2,20})</span>'
-                r'\s*</div>\s*<span[^>]*>([^<]{2,15})</span>'
-                r'\s*<div[^>]*>\s*<span[^>]*>\s*(\d+)\s*</span>\s*<span>\s*-\s*</span>\s*<span[^>]*>\s*(\d+)\s*</span>'
-                r'\s*</div>\s*<span[^>]*>([^<]{2,15})</span>',
-                recent_html
-            ))
-            mid = len(all_matches) // 2
-            for i, m in enumerate(all_matches):
-                entry = {
-                    "date": m.group(1), "league": m.group(2),
-                    "opponent": m.group(6).strip(),
-                    "score_h": int(m.group(4)), "score_a": int(m.group(5)),
-                    "result": "win" if int(m.group(4)) > int(m.group(5)) else (
-                        "draw" if int(m.group(4)) == int(m.group(5)) else "lose"),
-                }
-                if i < mid:
-                    result.setdefault("recent_home", []).append(entry)
+    # --- 进失球分布 (本赛季同赛事; 6 段 = 15 分钟区间, 上/下半场各 3 段) ---
+    result["goal_dist_home"] = {}
+    result["goal_dist_away"] = {}
+    goal_html = _section_html(html, "进失球分布")
+    if goal_html:
+        for kind, item in zip(("for", "against"),
+                              goal_html.split('<div class="game__goal__item">')[1:]):
+            for ri, row in enumerate(item.split('<div class="game__goal__list">')[1:]):
+                nm = re.search(r'<img alt="([^"]*)"', row)
+                tot = re.search(r'<span>总(?:进|失)(\d+)</span>', row)
+                nums = [int(x) for d in re.findall(r'game__goal__list__data">(.*?)</div>', row, re.S)
+                        for x in re.findall(r'>\s*(\d+)\s*<', d)]
+                if not nums:
+                    continue
+                name = nm.group(1).strip() if nm else ""
+                if name and away_name and name == away_name:
+                    gkey = "goal_dist_away"
+                elif name and home_name and name == home_name:
+                    gkey = "goal_dist_home"
                 else:
-                    result.setdefault("recent_away", []).append(entry)
+                    gkey = "goal_dist_home" if ri == 0 else "goal_dist_away"
+                result[gkey][kind] = nums
+                result[gkey]["total_" + kind] = int(tot.group(1)) if tot else sum(nums)
+
+    # --- 近期赛程 (含本场与前后对局, 用于赛程密度) ---
+    result["schedule_home"] = []
+    result["schedule_away"] = []
+    sched_html = _section_html(html, "近期赛程")
+    for bi, block in enumerate(sched_html.split('<div class="game__fixture__item">')[1:]):
+        tm = re.search(r'game__fixture__header__basic[^>]*>.*?<span>(.*?)</span>', block, re.S)
+        team_name = tm.group(1).strip() if tm else ""
+        if team_name and away_name and team_name == away_name:
+            skey = "schedule_away"
+        elif team_name and home_name and team_name == home_name:
+            skey = "schedule_home"
+        else:
+            skey = "schedule_home" if bi == 0 else "schedule_away"
+        # 赛程条目的 <div> 带 btb/cur 等前置属性, 不能按 '<div class="..."' 切
+        for attrs, body in re.findall(
+                r'<div([^>]*class="game__fixture__list"[^>]*)>(.*?)'
+                r'(?=<div[^>]*class="game__fixture__list"|$)', block, re.S):
+            basic = re.search(r'game__fixture__list__basic.*?<span>(\d{4}-\d{2}-\d{2})</span>\s*'
+                              r'<span>(.*?)</span>', body, re.S)
+            teams = [re.sub(r'<[^>]+>', '', s).strip() for s in
+                     re.findall(r'class="game__fixture__list__team">(.*?)</span>', body, re.S)]
+            if not (basic and len(teams) >= 2):
+                continue
+            result[skey].append({
+                "date": basic.group(1),
+                "league": basic.group(2).strip(),
+                "home_team": teams[0],
+                "away_team": teams[1],
+                "is_current": 'cur="1"' in attrs,
+            })
 
     # --- 伤停 ---
     # 2026-11-13: 站点结构改为 game__injury__item > game__injury__list__info(img+队名)
@@ -1292,13 +1332,27 @@ def parse_preview_to_stats(preview: dict) -> dict:
         result["away_recent_goals_for"] = sum(r.get("score_h", 0) for r in recent_away[:10])
         result["away_recent_goals_against"] = sum(r.get("score_a", 0) for r in recent_away[:10])
 
-    # 交战历史
+    # 交战历史: 统一按"本场主队视角"统计 (历史场次里当前主队可能原来是客队)
     h2h = preview.get("h2h", [])
     if h2h:
+        cur_home = preview.get("home", "")
+        hw = dr = aw = 0
+        for h in h2h:
+            sh, sa = h.get("score_h", 0), h.get("score_a", 0)
+            if cur_home and h.get("away_team") == cur_home:
+                my, opp = sa, sh
+            else:
+                my, opp = sh, sa
+            if my > opp:
+                hw += 1
+            elif my == opp:
+                dr += 1
+            else:
+                aw += 1
         result["h2h_matches"] = len(h2h)
-        result["h2h_home_wins"] = sum(1 for h in h2h if h.get("score_h", 0) > h.get("score_a", 0))
-        result["h2h_draws"] = sum(1 for h in h2h if h.get("score_h", 0) == h.get("score_a", 0))
-        result["h2h_away_wins"] = sum(1 for h in h2h if h.get("score_h", 0) < h.get("score_a", 0))
+        result["h2h_home_wins"] = hw
+        result["h2h_draws"] = dr
+        result["h2h_away_wins"] = aw
 
     # 伤停
     result["injuries_home"] = len(preview.get("injuries_home", []))
@@ -1307,5 +1361,31 @@ def parse_preview_to_stats(preview: dict) -> dict:
     # 排名
     result["home_rank"] = preview.get("home_rank", "")
     result["away_rank"] = preview.get("away_rank", "")
+
+    # 进失球分布: 6 段 15 分钟区间, 取 60′ 后的晚段占比 (仅展示/参考, 不参与 λ)
+    for side in ("home", "away"):
+        gd = preview.get(f"goal_dist_{side}") or {}
+        for kind, label in (("for", "late_goals_share"), ("against", "late_concede_share")):
+            arr = gd.get(kind) or []
+            tot = sum(arr)
+            if len(arr) >= 6 and tot > 0:
+                result[f"{side}_{label}"] = round(sum(arr[4:]) / tot, 3)
+
+    # 近期赛程: 与本场前后间隔天数 (赛程密度参考, 不参与 λ)
+    cur_date = preview.get("match_date", "")
+    if cur_date:
+        for side in ("home", "away"):
+            ds = [g.get("date", "") for g in (preview.get(f"schedule_{side}") or [])
+                  if not g.get("is_current") and g.get("date")]
+            before = [d for d in ds if d < cur_date]
+            after = [d for d in ds if d > cur_date]
+            if before:
+                gap = _days_between(max(before), cur_date)
+                if gap is not None:
+                    result[f"{side}_prev_gap_days"] = gap
+            if after:
+                gap = _days_between(cur_date, min(after))
+                if gap is not None:
+                    result[f"{side}_next_gap_days"] = gap
 
     return result
