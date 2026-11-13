@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-13 18:06:47"
+  "updated": "2026-11-13 21:56:05"
  },
  "teams": {
   "金泉尚武": {
@@ -1468,7 +1468,8 @@
   "帕尔梅拉斯": {
    "aliases": [
     "Palmeiras",
-    "帕梅拉斯"
+    "帕梅拉斯",
+    "SE Palmeiras"
    ],
    "sources": {
     "en": [
@@ -1476,13 +1477,18 @@
     ],
     "short": [
      "帕梅拉斯"
+    ],
+    "football-data": [
+     "SE Palmeiras"
     ]
    }
   },
   "弗拉门戈": {
    "aliases": [
     "Flamengo",
-    "弗拉门戈RJ"
+    "弗拉门戈RJ",
+    "CR Flamengo",
+    "Clube de Regatas do Flamengo"
    ],
    "sources": {
     "en": [
@@ -1490,13 +1496,20 @@
     ],
     "short": [
      "弗拉门戈RJ"
+    ],
+    "football-data": [
+     "CR Flamengo",
+     "Clube de Regatas do Flamengo"
     ]
    }
   },
   "米内罗竞技": {
    "aliases": [
     "Atlético Mineiro",
-    "米竞技"
+    "米竞技",
+    "CA Mineiro",
+    "Clube Atlético Mineiro",
+    "Atletico Mineiro"
    ],
    "sources": {
     "en": [
@@ -1504,13 +1517,19 @@
     ],
     "short": [
      "米竞技"
+    ],
+    "football-data": [
+     "CA Mineiro",
+     "Clube Atlético Mineiro",
+     "Atletico Mineiro"
     ]
    }
   },
   "博塔弗戈": {
    "aliases": [
     "Botafogo",
-    "博塔弗戈RJ"
+    "博塔弗戈RJ",
+    "Botafogo FR"
    ],
    "sources": {
     "en": [
@@ -1518,13 +1537,19 @@
     ],
     "short": [
      "博塔弗戈RJ"
+    ],
+    "football-data": [
+     "Botafogo FR",
+     "Botafogo"
     ]
    }
   },
   "圣保罗": {
    "aliases": [
     "São Paulo",
-    "圣保罗SP"
+    "圣保罗SP",
+    "São Paulo FC",
+    "Sao Paulo FC"
    ],
    "sources": {
     "en": [
@@ -1532,13 +1557,20 @@
     ],
     "short": [
      "圣保罗SP"
+    ],
+    "football-data": [
+     "São Paulo FC",
+     "Sao Paulo FC"
     ]
    }
   },
   "格雷米奥": {
    "aliases": [
     "Grêmio",
-    "格雷米奥RS"
+    "格雷米奥RS",
+    "Grêmio FBPA",
+    "Gremio FBPA",
+    "Gremio"
    ],
    "sources": {
     "en": [
@@ -1546,6 +1578,12 @@
     ],
     "short": [
      "格雷米奥RS"
+    ],
+    "football-data": [
+     "Grêmio FBPA",
+     "Gremio FBPA",
+     "Grêmio",
+     "Gremio"
     ]
    }
   },
@@ -1572,7 +1610,9 @@
   "科林蒂安": {
    "aliases": [
     "Corinthians",
-    "科林蒂安SP"
+    "科林蒂安SP",
+    "SC Corinthians Paulista",
+    "Corinthians Paulista"
    ],
    "sources": {
     "en": [
@@ -1580,13 +1620,18 @@
     ],
     "short": [
      "科林蒂安SP"
+    ],
+    "football-data": [
+     "SC Corinthians Paulista",
+     "Corinthians Paulista"
     ]
    }
   },
   "巴伊亚": {
    "aliases": [
     "Bahia",
-    "巴伊亚BA"
+    "巴伊亚BA",
+    "EC Bahia"
    ],
    "sources": {
     "en": [
@@ -1594,13 +1639,18 @@
     ],
     "short": [
      "巴伊亚BA"
+    ],
+    "football-data": [
+     "EC Bahia",
+     "Bahia"
     ]
    }
   },
   "克鲁塞罗": {
    "aliases": [
     "Cruzeiro",
-    "克鲁塞罗MG"
+    "克鲁塞罗MG",
+    "Cruzeiro EC"
    ],
    "sources": {
     "en": [
@@ -1608,13 +1658,18 @@
     ],
     "short": [
      "克鲁塞罗MG"
+    ],
+    "football-data": [
+     "Cruzeiro EC",
+     "Cruzeiro"
     ]
    }
   },
   "福塔雷萨": {
    "aliases": [
     "Fortaleza",
-    "福塔雷萨CE"
+    "福塔雷萨CE",
+    "Fortaleza EC"
    ],
    "sources": {
     "en": [
@@ -1622,13 +1677,19 @@
     ],
     "short": [
      "福塔雷萨CE"
+    ],
+    "football-data": [
+     "Fortaleza EC",
+     "Fortaleza"
     ]
    }
   },
   "维多利亚": {
    "aliases": [
     "Vitória",
-    "维多利亚BA"
+    "维多利亚BA",
+    "EC Vitória",
+    "EC Vitoria"
    ],
    "sources": {
     "en": [
@@ -1636,6 +1697,11 @@
     ],
     "short": [
      "维多利亚BA"
+    ],
+    "football-data": [
+     "EC Vitória",
+     "EC Vitoria",
+     "Vitória"
     ]
    }
   },
@@ -1652,7 +1718,8 @@
   "尤文图德": {
    "aliases": [
     "Juventude",
-    "尤文图德RS"
+    "尤文图德RS",
+    "EC Juventude"
    ],
    "sources": {
     "en": [
@@ -1660,6 +1727,10 @@
     ],
     "short": [
      "尤文图德RS"
+    ],
+    "football-data": [
+     "EC Juventude",
+     "Juventude"
     ]
    }
   },
@@ -1686,7 +1757,8 @@
   "桑托斯": {
    "aliases": [
     "Santos",
-    "桑托斯SP"
+    "桑托斯SP",
+    "Santos FC"
    ],
    "sources": {
     "en": [
@@ -1694,6 +1766,10 @@
     ],
     "short": [
      "桑托斯SP"
+    ],
+    "football-data": [
+     "Santos FC",
+     "Santos"
     ]
    }
   },
@@ -1702,7 +1778,8 @@
     "雷莫",
     "Remo",
     "雷莫队",
-    "瑞模贝雷"
+    "瑞模贝雷",
+    "Clube do Remo"
    ],
    "sources": {
     "nowscore": [
@@ -1714,6 +1791,10 @@
     ],
     "qiumiwu": [
      "瑞模贝雷"
+    ],
+    "football-data": [
+     "Clube do Remo",
+     "Remo"
     ]
    }
   },
@@ -2687,13 +2768,18 @@
   "米拉索尔": {
    "aliases": [
     "米拉索",
-    "Mirassol"
+    "Mirassol",
+    "Mirassol FC"
    ],
    "sources": {
     "nowscore": [
      "米拉索"
     ],
     "en": [
+     "Mirassol"
+    ],
+    "football-data": [
+     "Mirassol FC",
      "Mirassol"
     ]
    }
@@ -2789,7 +2875,8 @@
   "弗鲁米嫩塞": {
    "aliases": [
     "弗鲁米嫩",
-    "Fluminense"
+    "Fluminense",
+    "Fluminense FC"
    ],
    "sources": {
     "en": [
@@ -2797,66 +2884,118 @@
     ],
     "short": [
      "弗鲁米嫩"
+    ],
+    "football-data": [
+     "Fluminense FC",
+     "Fluminense"
     ]
    }
   },
   "巴拉纳竞技": {
    "aliases": [
-    "巴竞技"
+    "巴竞技",
+    "CA Paranaense",
+    "Atlético Paranaense",
+    "Atletico Paranaense",
+    "Athletico Paranaense"
    ],
    "sources": {
     "short": [
      "巴竞技"
+    ],
+    "football-data": [
+     "CA Paranaense",
+     "Atlético Paranaense",
+     "Atletico Paranaense",
+     "Athletico Paranaense"
     ]
    }
   },
   "布拉干蒂诺RB": {
    "aliases": [
-    "布拉干RB"
+    "布拉干RB",
+    "RB Bragantino",
+    "Red Bull Bragantino",
+    "Bragantino"
    ],
    "sources": {
     "short": [
      "布拉干RB"
+    ],
+    "football-data": [
+     "RB Bragantino",
+     "Red Bull Bragantino",
+     "Bragantino"
     ]
    }
   },
   "瓦斯科达伽马": {
    "aliases": [
-    "达伽马"
+    "达伽马",
+    "CR Vasco da Gama",
+    "Vasco da Gama",
+    "Vasco"
    ],
    "sources": {
     "short": [
      "达伽马"
+    ],
+    "football-data": [
+     "CR Vasco da Gama",
+     "Vasco da Gama",
+     "Vasco"
     ]
    }
   },
   "沙佩科恩斯": {
    "aliases": [
-    "沙佩科"
+    "沙佩科",
+    "Chapecoense AF",
+    "Chapecoense"
    ],
    "sources": {
     "short": [
      "沙佩科"
+    ],
+    "football-data": [
+     "Chapecoense AF",
+     "Chapecoense"
     ]
    }
   },
   "巴西国际": {
    "aliases": [
-    "国际RS"
+    "国际RS",
+    "SC Internacional",
+    "Internacional",
+    "Internacional RS"
    ],
    "sources": {
     "short": [
      "国际RS"
+    ],
+    "football-data": [
+     "SC Internacional",
+     "Internacional",
+     "Internacional RS"
     ]
    }
   },
   "塞阿拉": {
    "aliases": [
-    "塞阿拉SC"
+    "塞阿拉SC",
+    "Ceará SC",
+    "Ceara SC",
+    "Ceará"
    ],
    "sources": {
     "short": [
      "塞阿拉SC"
+    ],
+    "football-data": [
+     "Ceará SC",
+     "Ceara SC",
+     "Ceará"
     ]
    }
   },
@@ -4246,6 +4385,18 @@
    "sources": {
     "leisu": [
      "斯洛文尼亚"
+    ]
+   }
+  },
+  "科里蒂巴": {
+   "aliases": [
+    "Coritiba FBC",
+    "Coritiba"
+   ],
+   "sources": {
+    "football-data": [
+     "Coritiba FBC",
+     "Coritiba"
     ]
    }
   }
