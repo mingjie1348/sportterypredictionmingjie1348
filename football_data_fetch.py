@@ -20,7 +20,7 @@ import re
 import sqlite3
 import time
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -104,11 +104,20 @@ def _get(url: str, params: Optional[dict] = None, ttl: int = 86400) -> Optional[
     return data
 
 
+_CN_TZ = timezone(timedelta(hours=8))   # 北京时区无夏令时; 不用 ZoneInfo(Windows 缺 tzdata)
+
+
 def _normalize_match(m: dict) -> Optional[dict]:
-    """API match → {date, status, competition, home, away, gf_h, gf_a}"""
+    """API match → {date, status, competition, home, away, gf_h, gf_a}
+
+    date 统一转北京时间日期: utcDate 直接取日期会让晚场(巴甲 22:00~01:00 UTC、
+    欧洲 20:00 UTC)比 sporttery 场次日期早一天, 休息天数随之偏差。
+    历史库 12 场巴甲对照: 能匹配的 10 场日期 10/10 等于北京日期、0 场等于 UTC 日期。
+    """
     utc = m.get("utcDate") or ""
     try:
-        d = datetime.fromisoformat(utc.replace("Z", "+00:00")).date().isoformat()
+        dt = datetime.fromisoformat(utc.replace("Z", "+00:00")).astimezone(_CN_TZ)
+        d = dt.date().isoformat()
     except ValueError:
         return None
     score = (m.get("score") or {}).get("fullTime") or {}
