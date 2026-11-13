@@ -1074,6 +1074,64 @@ def compute_h2h_time_decay(h2h_matches: list[dict],
     }
 
 
+def compute_schedule_density(preview: dict) -> dict:
+    """赛程密度 → 仅统计, 不改 λ (信息字段)
+
+    从 recent_* 的最近一场日期推算休息天数与近14天场次, 供展示/复盘使用。
+
+    未能上线的依据 (真实库 8,347 场, 五大联赛队内去均值, 出场≥10 且跳过每队前3场):
+      休息≤3天 进+0.058±0.074/失+0.031±0.077; 4-5天 -0.063±0.043/-0.033±0.045;
+      6-7天 +0.011±0.027/-0.020±0.027; ≥8天 -0.063±0.025/+0.002±0.026
+      14天密度 0-1场 -0.017±0.022/+0.002±0.022; 2场 -0.041±0.026/-0.025±0.028;
+      ≥3场 -0.051±0.076/-0.031±0.076
+    效应量约 ±0.06 球/队、全部落在 1σ 噪声内, 且长休息方向与本库早期标定相反,
+    因此只记录不调整 λ。
+
+    休息天数由 recent_* 最近一场日期推算; 杯赛/未被库覆盖的赛事会虚估间隔,
+    因此间隔 > 30 天视为数据缺口, 不计入。
+
+    返回:
+      {"home_rest": int|None, "away_rest": int|None,
+       "home_density": int|None, "away_density": int|None, "note": str}
+    """
+    out = {"home_rest": None, "away_rest": None,
+           "home_density": None, "away_density": None, "note": ""}
+    try:
+        cur = date.fromisoformat(preview.get("match_date", ""))
+    except (ValueError, TypeError):
+        return out
+
+    def side_metrics(games):
+        ds = []
+        for g in games or []:
+            try:
+                d = date.fromisoformat(g.get("date", ""))
+            except (ValueError, TypeError):
+                continue
+            if d < cur:
+                ds.append(d)
+        if not ds:
+            return None, None
+        rest = (cur - max(ds)).days
+        if rest > 30:
+            return None, None
+        return rest, sum(1 for d in ds if (cur - d).days <= 14)
+
+    h_rest, h_dens = side_metrics(preview.get("recent_home"))
+    a_rest, a_dens = side_metrics(preview.get("recent_away"))
+    out.update(home_rest=h_rest, away_rest=a_rest,
+               home_density=h_dens, away_density=a_dens)
+    if h_rest is None and a_rest is None:
+        return out
+
+    def fmt(v):
+        return "-" if v is None else str(v)
+
+    out["note"] = (f"赛程密度(仅展示): 主休{fmt(h_rest)}天/近14天{fmt(h_dens)}场, "
+                   f"客休{fmt(a_rest)}天/近14天{fmt(a_dens)}场")
+    return out
+
+
 def compute_injury_impact(injuries_home: list[dict],
                           injuries_away: list[dict]) -> dict:
     """改进4: 伤停量化 → λ 修正
@@ -1081,6 +1139,7 @@ def compute_injury_impact(injuries_home: list[dict],
     每名伤停球员对 λ 的影响:
       - 普通球员: -3% λ
       - 关键描述词(核心/主力/门将/队长): -5% λ
+      - 状态含"存疑/疑" → 按半权 (可能仍首发)
       - 上限: 最多 -15% (避免过度惩罚)
 
     返回:
@@ -1101,8 +1160,13 @@ def compute_injury_impact(injuries_home: list[dict],
         impact = 0.0
         for inj in injuries:
             reason = inj.get("reason", "")
-            is_key = any(kw in reason for kw in KEYWORDS)
-            impact += 0.05 if is_key else 0.03
+            weight = 0.03
+            if any(kw in reason for kw in KEYWORDS):
+                weight = 0.05
+            # 存疑/出战成疑: 未必缺阵, 半权计入
+            if "疑" in inj.get("status", ""):
+                weight *= 0.5
+            impact += weight
             count += 1
         return count, min(impact, 0.15)  # 上限 15%
 
@@ -1223,6 +1287,7 @@ def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
         "form_enhanced": dict,    # 加权状态分
         "h2h_decayed": dict,      # H2H 时间衰减
         "injury_impact": dict,    # 伤停量化
+        "schedule_density": dict, # 赛程密度 (仅展示, 不改 λ)
         "ppg_strength": dict,     # PPG 强度
         "combined_lam_factor": float,  # 综合 λ 修正因子
         "notes": [str],           # 所有修正说明
@@ -1276,6 +1341,11 @@ def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
     # 5. PPG 强度 (需要 standings 数据, 暂不在此计算)
     ppg_strength = {}
 
+    # 6. 赛程密度 (仅统计信息, 不参与 λ)
+    schedule_density = compute_schedule_density(preview)
+    if schedule_density["note"]:
+        notes.append(schedule_density["note"])
+
     # 综合 λ 修正因子
     lam_factor = 1.0
     # 排名差: 主队因子
@@ -1288,6 +1358,7 @@ def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
         "form_enhanced": form_enhanced,
         "h2h_decayed": h2h_decayed,
         "injury_impact": injury_impact,
+        "schedule_density": schedule_density,
         "ppg_strength": ppg_strength,
         "combined_lam_factor": round(lam_factor, 4),
         "notes": notes,
