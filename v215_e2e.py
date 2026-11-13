@@ -3965,6 +3965,25 @@ def main():
         except Exception as e:
             print(f"  [qiumiwu增强] 错误: {e}")
 
+    # ===== football-data.org 备用赛程源 (qiumiwu 前瞻缺失时) =====
+    # 只补 休息天数/近14天密度, 供 λ 的赛程密度因子降级使用; 不改变数据源优先级链。
+    missing = [k for k in all_data if not all_data[k].get('qiumiwu_enhancements')]
+    if missing and (os.environ.get('FOOTBALL_DATA_TOKEN') or os.environ.get('FOOTBALL_DATA_API_KEY')):
+        try:
+            from football_data_fetch import backup_schedule_batch
+            infos = [{'home': all_data[k].get('home', ''),
+                      'away': all_data[k].get('away', ''),
+                      'match_date': all_data[k].get('match_date', ''),
+                      'league': all_data[k].get('league', '')} for k in missing]
+            for k, sched in zip(missing, backup_schedule_batch(infos)):
+                if sched:
+                    all_data[k]['football_data_schedule'] = sched
+                    print(f"  [football-data] {k}: {sched['note']}")
+        except ImportError:
+            pass
+        except Exception as e:
+            print(f"  [football-data] 跳过: {e}")
+
     for key in all_data:
         try:
             results[key] = predict_match(key, all_data[key])

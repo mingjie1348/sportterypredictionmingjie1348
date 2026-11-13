@@ -20,6 +20,7 @@ __pycache__/
 # --- 依赖与缓存 ---
 node_modules/
 nowscore_cache/
+football_data_cache/
 downloaded_files/
 .wbtest_venv/
 predictions/.api_cache/
