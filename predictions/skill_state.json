@@ -1,0 +1,310 @@
+{
+  "generated_at": "2026-11-13 12:12:29",
+  "verify_date": "2026-11-13",
+  "n_verified": 6,
+  "skill": null,
+  "bayes": {
+    "posterior_mean": 0.7143,
+    "ci_lower": 0.3588,
+    "ci_upper": 0.9567,
+    "shrinkage": 0.1071,
+    "interpretation": "后验命中率71.4% (95%CI: 36%-96%), P(θ>33.3%)=0.982, 低可靠(贝叶斯收缩显著)",
+    "post_alpha": 5.0,
+    "post_beta": 2.0,
+    "n": 5,
+    "baseline": 0.3333,
+    "p_above_baseline": 0.9822,
+    "credible_excludes_baseline": true
+  },
+  "market": null,
+  "roi": {
+    "had": {
+      "available": true,
+      "n": 5,
+      "hits": 4,
+      "hit_rate": 0.8,
+      "net": 0.64,
+      "roi": 0.128,
+      "roi_ci95": [
+        -0.462,
+        0.574
+      ],
+      "max_drawdown": 0.0,
+      "avg_odds": 1.568,
+      "curve": [
+        {
+          "date": "未知",
+          "net": 0.64,
+          "cum": 0.64
+        }
+      ],
+      "by_odds": {
+        "≤1.50": {
+          "n": 2,
+          "hits": 2,
+          "roi": 0.145
+        },
+        "1.50-2.00": {
+          "n": 2,
+          "hits": 2,
+          "roi": 0.675
+        },
+        "2.00-3.00": {
+          "n": 1,
+          "hits": 0,
+          "roi": -1.0
+        }
+      },
+      "by_level": {
+        "cover": {
+          "n": 2,
+          "hits": 1,
+          "rate": 0.5,
+          "roi": -0.11
+        },
+        "single": {
+          "n": 3,
+          "hits": 3,
+          "rate": 1.0,
+          "roi": 0.2867
+        }
+      }
+    },
+    "primary": {
+      "available": true,
+      "n": 6,
+      "hits": 5,
+      "hit_rate": 0.8333,
+      "net": 1.14,
+      "roi": 0.19,
+      "roi_ci95": [
+        -0.356667,
+        0.553333
+      ],
+      "max_drawdown": 0.0,
+      "avg_odds": 1.585,
+      "curve": [
+        {
+          "date": "未知",
+          "net": 1.14,
+          "cum": 1.14
+        }
+      ],
+      "by_odds": {
+        "≤1.50": {
+          "n": 3,
+          "hits": 3,
+          "roi": 0.2633
+        },
+        "1.50-2.00": {
+          "n": 2,
+          "hits": 2,
+          "roi": 0.675
+        },
+        "2.00-3.00": {
+          "n": 1,
+          "hits": 0,
+          "roi": -1.0
+        }
+      },
+      "by_level": {
+        "cover": {
+          "n": 2,
+          "hits": 2,
+          "rate": 1.0,
+          "roi": 0.64
+        },
+        "single": {
+          "n": 4,
+          "hits": 3,
+          "rate": 0.75,
+          "roi": -0.035
+        }
+      }
+    },
+    "guide": {
+      "available": true,
+      "n": 6,
+      "hits": 4,
+      "hit_rate": 0.6667,
+      "net": -0.64,
+      "roi": -0.106667,
+      "roi_ci95": [
+        -0.626667,
+        0.405
+      ],
+      "max_drawdown": 0.64,
+      "avg_odds": 1.58,
+      "curve": [
+        {
+          "date": "未知",
+          "net": -0.64,
+          "cum": -0.64
+        }
+      ],
+      "by_odds": {
+        "≤1.50": {
+          "n": 3,
+          "hits": 3,
+          "roi": 0.2633
+        },
+        "1.50-2.00": {
+          "n": 2,
+          "hits": 1,
+          "roi": -0.215
+        },
+        "2.00-3.00": {
+          "n": 1,
+          "hits": 0,
+          "roi": -1.0
+        }
+      },
+      "by_level": {
+        "cover": {
+          "n": 2,
+          "hits": 1,
+          "rate": 0.5,
+          "roi": -0.25
+        },
+        "single": {
+          "n": 4,
+          "hits": 3,
+          "rate": 0.75,
+          "roi": -0.035
+        }
+      }
+    }
+  },
+  "primary": {
+    "available": true,
+    "n": 6,
+    "primary": {
+      "n": 6,
+      "hits": 5,
+      "rate": 0.8333,
+      "ci95": [
+        0.4365,
+        0.9699
+      ]
+    },
+    "pb": {
+      "n": 6,
+      "hits": 5,
+      "rate": 0.8333,
+      "ci95": [
+        0.4365,
+        0.9699
+      ]
+    },
+    "guide": {
+      "n": 6,
+      "hits": 4,
+      "rate": 0.6667,
+      "ci95": [
+        0.3,
+        0.9032
+      ]
+    },
+    "coverage": 1.0,
+    "guide_coverage": 1.0,
+    "by_level": {
+      "cover": {
+        "n": 2,
+        "hits": 1,
+        "rate": 0.5,
+        "ci95": [
+          0.0945,
+          0.9055
+        ]
+      },
+      "single": {
+        "n": 4,
+        "hits": 3,
+        "rate": 0.75,
+        "ci95": [
+          0.3006,
+          0.9544
+        ]
+      }
+    },
+    "by_market": {
+      "HAD": {
+        "n": 4,
+        "hits": 4,
+        "rate": 1.0,
+        "ci95": [
+          0.5101,
+          1.0
+        ]
+      },
+      "HHAD": {
+        "n": 2,
+        "hits": 1,
+        "rate": 0.5,
+        "ci95": [
+          0.0945,
+          0.9055
+        ]
+      }
+    },
+    "calibration": [
+      {
+        "bin": "33-45%",
+        "n": 1,
+        "hits": 0,
+        "actual": 0.0,
+        "implied": 0.4219,
+        "avg_odds": 2.37,
+        "ev_lower": -1.0
+      },
+      {
+        "bin": "45-60%",
+        "n": 1,
+        "hits": 1,
+        "actual": 1.0,
+        "implied": 0.5618,
+        "avg_odds": 1.78,
+        "ev_lower": -0.6324
+      },
+      {
+        "bin": "≥60%",
+        "n": 4,
+        "hits": 4,
+        "actual": 1.0,
+        "implied": 0.7628,
+        "avg_odds": 1.34,
+        "ev_lower": -0.3165
+      }
+    ],
+    "threshold": {
+      "recommended_min_implied": null,
+      "reason": "样本不足, 不建议设门槛"
+    },
+    "interpretation": "主推覆盖 6/6 场, 命中 83.3% (95%CI 44-97%); 各档均未跑出正期望, 建议观望"
+  },
+  "factors": {
+    "lr_test": null,
+    "n_significant": null,
+    "significant_factors": null
+  },
+  "cusum_hit": {
+    "cusum_pos": 0,
+    "cusum_neg": -0.5326,
+    "drift_detected": true,
+    "drift_direction": "上升(准确率显著提高)",
+    "drift_point": "2026-11-11",
+    "control_limit": 0.3772,
+    "early_warning": false,
+    "consecutive_low": false,
+    "recommendation": "",
+    "interpretation": "检测到模型漂移: 上升(准确率显著提高), 起始点: 2026-11-11",
+    "target_rate": 0.5385,
+    "target_source": "baseline_first3",
+    "n_batches": 7
+  },
+  "cusum_rps": {
+    "metric": "rps",
+    "available": false,
+    "interpretation": "数据不足(需≥3批有RPS的验证)"
+  }
+}
