@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-13 21:56:05"
+  "updated": "2026-11-13 22:09:52"
  },
  "teams": {
   "金泉尚武": {
@@ -722,10 +722,15 @@
   },
   "皇家社会": {
    "aliases": [
-    "Real Sociedad"
+    "Real Sociedad",
+    "Real Sociedad de Fútbol"
    ],
    "sources": {
     "en": [
+     "Real Sociedad"
+    ],
+    "football-data": [
+     "Real Sociedad de Fútbol",
      "Real Sociedad"
     ]
    }
@@ -767,7 +772,9 @@
   "拜仁": {
    "aliases": [
     "拜仁慕尼黑",
-    "Bayern Munich"
+    "Bayern Munich",
+    "FC Bayern München",
+    "Bayern München"
    ],
    "sources": {
     "nowscore": [
@@ -778,6 +785,11 @@
     ],
     "leisu": [
      "拜仁慕尼黑"
+    ],
+    "football-data": [
+     "FC Bayern München",
+     "Bayern München",
+     "Bayern Munich"
     ]
    }
   },
@@ -842,7 +854,9 @@
   "门兴": {
    "aliases": [
     "门兴格拉德巴赫",
-    "Borussia M.Gladbach"
+    "Borussia M.Gladbach",
+    "Borussia Mönchengladbach",
+    "Monchengladbach"
    ],
    "sources": {
     "nowscore": [
@@ -850,6 +864,10 @@
     ],
     "en": [
      "Borussia M.Gladbach"
+    ],
+    "football-data": [
+     "Borussia Mönchengladbach",
+     "Monchengladbach"
     ]
    }
   },
@@ -973,21 +991,33 @@
   },
   "马赛": {
    "aliases": [
-    "Marseille"
+    "Marseille",
+    "Olympique de Marseille",
+    "Olympique Marseille"
    ],
    "sources": {
     "en": [
      "Marseille"
+    ],
+    "football-data": [
+     "Olympique de Marseille",
+     "Olympique Marseille"
     ]
    }
   },
   "里昂": {
    "aliases": [
-    "Lyon"
+    "Lyon",
+    "Olympique Lyonnais",
+    "Olympique Lyon"
    ],
    "sources": {
     "en": [
      "Lyon"
+    ],
+    "football-data": [
+     "Olympique Lyonnais",
+     "Olympique Lyon"
     ]
    }
   },
@@ -2597,10 +2627,15 @@
   },
   "布鲁日": {
    "aliases": [
-    "Club Brugge"
+    "Club Brugge",
+    "Club Brugge KV"
    ],
    "sources": {
     "en": [
+     "Club Brugge"
+    ],
+    "football-data": [
+     "Club Brugge KV",
      "Club Brugge"
     ]
    }
@@ -2631,7 +2666,8 @@
     "皇家贝蒂斯",
     "Betis",
     "Real Betis",
-    "埃尔沃斯贝格"
+    "埃尔沃斯贝格",
+    "Real Betis Balompié"
    ],
    "sources": {
     "nowscore": [
@@ -2644,6 +2680,10 @@
     "leisu": [
      "埃尔沃斯贝格",
      "皇家贝蒂斯"
+    ],
+    "football-data": [
+     "Real Betis Balompié",
+     "Real Betis"
     ]
    }
   },
@@ -2659,11 +2699,18 @@
   },
   "西班牙人": {
    "aliases": [
-    "Espanyol"
+    "Espanyol",
+    "RCD Espanyol de Barcelona",
+    "Espanyol Barcelona"
    ],
    "sources": {
     "en": [
      "Espanyol",
+     "Espanyol"
+    ],
+    "football-data": [
+     "RCD Espanyol de Barcelona",
+     "Espanyol Barcelona",
      "Espanyol"
     ]
    }
@@ -3140,10 +3187,15 @@
   },
   "阿拉维斯": {
    "aliases": [
-    "Alaves"
+    "Alaves",
+    "Deportivo Alavés"
    ],
    "sources": {
     "en": [
+     "Alaves"
+    ],
+    "football-data": [
+     "Deportivo Alavés",
      "Alaves"
     ]
    }
@@ -3200,10 +3252,15 @@
   },
   "巴列卡诺": {
    "aliases": [
-    "Rayo Vallecano"
+    "Rayo Vallecano",
+    "Rayo Vallecano de Madrid"
    ],
    "sources": {
     "en": [
+     "Rayo Vallecano"
+    ],
+    "football-data": [
+     "Rayo Vallecano de Madrid",
      "Rayo Vallecano"
     ]
    }
@@ -3334,10 +3391,15 @@
   },
   "美因茨": {
    "aliases": [
-    "Mainz 05"
+    "Mainz 05",
+    "1. FSV Mainz 05"
    ],
    "sources": {
     "en": [
+     "Mainz 05"
+    ],
+    "football-data": [
+     "1. FSV Mainz 05",
      "Mainz 05"
     ]
    }
@@ -3345,7 +3407,9 @@
   "莱红牛": {
    "aliases": [
     "RasenBallsport Leipzig",
-    "RB莱比锡"
+    "RB莱比锡",
+    "RB Leipzig",
+    "莱比锡红牛"
    ],
    "sources": {
     "en": [
@@ -3353,6 +3417,10 @@
     ],
     "leisu": [
      "RB莱比锡"
+    ],
+    "football-data": [
+     "RB Leipzig",
+     "莱比锡红牛"
     ]
    }
   },
@@ -3416,11 +3484,17 @@
   },
   "科隆": {
    "aliases": [
-    "FC Cologne"
+    "FC Cologne",
+    "1. FC Köln",
+    "FC Koln"
    ],
    "sources": {
     "en": [
      "FC Cologne"
+    ],
+    "football-data": [
+     "1. FC Köln",
+     "FC Koln"
     ]
    }
   },
@@ -3529,7 +3603,10 @@
   "国际米兰": {
    "aliases": [
     "Inter",
-    "国米"
+    "国米",
+    "FC Internazionale Milano",
+    "Internazionale Milano",
+    "Inter Milan"
    ],
    "sources": {
     "en": [
@@ -3537,6 +3614,11 @@
     ],
     "short": [
      "国米"
+    ],
+    "football-data": [
+     "FC Internazionale Milano",
+     "Internazionale Milano",
+     "Inter Milan"
     ]
    }
   },
@@ -3684,11 +3766,15 @@
   },
   "昂热": {
    "aliases": [
-    "Angers"
+    "Angers",
+    "Angers SCO"
    ],
    "sources": {
     "en": [
      "Angers"
+    ],
+    "football-data": [
+     "Angers SCO"
     ]
    }
   },
@@ -3704,11 +3790,17 @@
   },
   "布雷斯特": {
    "aliases": [
-    "Brest"
+    "Brest",
+    "Stade Brestois 29",
+    "Stade Brestois"
    ],
    "sources": {
     "en": [
      "Brest"
+    ],
+    "football-data": [
+     "Stade Brestois 29",
+     "Stade Brestois"
     ]
    }
   },
@@ -3724,11 +3816,17 @@
   },
   "朗斯": {
    "aliases": [
-    "Lens"
+    "Lens",
+    "Racing Club de Lens",
+    "RC Lens"
    ],
    "sources": {
     "en": [
      "Lens"
+    ],
+    "football-data": [
+     "Racing Club de Lens",
+     "RC Lens"
     ]
    }
   },
@@ -3754,11 +3852,15 @@
   },
   "尼斯": {
    "aliases": [
-    "Nice"
+    "Nice",
+    "OGC Nice"
    ],
    "sources": {
     "en": [
      "Nice"
+    ],
+    "football-data": [
+     "OGC Nice"
     ]
    }
   },
@@ -3784,11 +3886,17 @@
   },
   "雷恩": {
    "aliases": [
-    "Rennes"
+    "Rennes",
+    "Stade Rennais FC 1901",
+    "Stade Rennais"
    ],
    "sources": {
     "en": [
      "Rennes"
+    ],
+    "football-data": [
+     "Stade Rennais FC 1901",
+     "Stade Rennais"
     ]
    }
   },
@@ -3804,11 +3912,17 @@
   },
   "斯特拉斯": {
    "aliases": [
-    "Strasbourg"
+    "Strasbourg",
+    "RC Strasbourg Alsace",
+    "Strasbourg Alsace"
    ],
    "sources": {
     "en": [
      "Strasbourg"
+    ],
+    "football-data": [
+     "RC Strasbourg Alsace",
+     "Strasbourg Alsace"
     ]
    }
   },
@@ -3874,7 +3988,9 @@
   },
   "西布罗姆": {
    "aliases": [
-    "西布罗姆维奇"
+    "西布罗姆维奇",
+    "West Bromwich Albion FC",
+    "West Bromwich Albion"
    ],
    "sources": {
     "qiumiwu": [
@@ -3882,12 +3998,17 @@
     ],
     "leisu": [
      "西布罗姆维奇"
+    ],
+    "football-data": [
+     "West Bromwich Albion FC",
+     "West Bromwich Albion"
     ]
    }
   },
   "阿尔维卡": {
    "aliases": [
-    "艾华卡"
+    "艾华卡",
+    "FC Alverca"
    ],
    "sources": {
     "qiumiwu": [
@@ -3895,12 +4016,17 @@
     ],
     "leisu": [
      "艾华卡"
+    ],
+    "football-data": [
+     "FC Alverca"
     ]
    }
   },
   "阿马多拉": {
    "aliases": [
-    "阿马多拉之星"
+    "阿马多拉之星",
+    "CF Estrela da Amadora",
+    "Estrela da Amadora"
    ],
    "sources": {
     "qiumiwu": [
@@ -3908,6 +4034,10 @@
     ],
     "leisu": [
      "阿马多拉之星"
+    ],
+    "football-data": [
+     "CF Estrela da Amadora",
+     "Estrela da Amadora"
     ]
    }
   },
@@ -3983,11 +4113,17 @@
   },
   "阿尔克马": {
    "aliases": [
-    "阿尔克马尔"
+    "阿尔克马尔",
+    "AZ Alkmaar",
+    "AZ"
    ],
    "sources": {
     "leisu": [
      "阿尔克马尔"
+    ],
+    "football-data": [
+     "AZ Alkmaar",
+     "AZ"
     ]
    }
   },
@@ -4029,27 +4165,41 @@
   },
   "葡国民": {
    "aliases": [
-    "马德拉国民"
+    "马德拉国民",
+    "CD Nacional",
+    "Nacional Madeira"
    ],
    "sources": {
     "qiumiwu": [
      "马德拉国民"
+    ],
+    "football-data": [
+     "CD Nacional",
+     "Nacional Madeira"
     ]
    }
   },
   "埃斯托里": {
    "aliases": [
-    "埃斯托里尔"
+    "埃斯托里尔",
+    "GD Estoril Praia",
+    "Estoril Praia"
    ],
    "sources": {
     "qiumiwu": [
      "埃斯托里尔"
+    ],
+    "football-data": [
+     "GD Estoril Praia",
+     "Estoril Praia"
     ]
    }
   },
   "桑坦德": {
    "aliases": [
-    "桑坦德竞技"
+    "桑坦德竞技",
+    "Real Racing Club de Santander",
+    "Racing Santander"
    ],
    "sources": {
     "qiumiwu": [
@@ -4057,32 +4207,49 @@
     ],
     "leisu": [
      "桑坦德竞技"
+    ],
+    "football-data": [
+     "Real Racing Club de Santander",
+     "Racing Santander"
     ]
    }
   },
   "摩雷伦斯": {
    "aliases": [
-    "莫雷拉人"
+    "莫雷拉人",
+    "Moreirense FC",
+    "Moreirense"
    ],
    "sources": {
     "qiumiwu": [
      "莫雷拉人"
+    ],
+    "football-data": [
+     "Moreirense FC",
+     "Moreirense"
     ]
    }
   },
   "吉维森特": {
    "aliases": [
-    "吉尔维森特"
+    "吉尔维森特",
+    "Gil Vicente FC",
+    "Gil Vicente"
    ],
    "sources": {
     "qiumiwu": [
      "吉尔维森特"
+    ],
+    "football-data": [
+     "Gil Vicente FC",
+     "Gil Vicente"
     ]
    }
   },
   "乌德勒支": {
    "aliases": [
-    "海牙"
+    "海牙",
+    "FC Utrecht"
    ],
    "sources": {
     "leisu": [
@@ -4090,12 +4257,16 @@
     ],
     "qiumiwu": [
      "海牙"
+    ],
+    "football-data": [
+     "FC Utrecht"
     ]
    }
   },
   "鹿斯巴达": {
    "aliases": [
-    "前进之鹰"
+    "前进之鹰",
+    "Sparta Rotterdam"
    ],
    "sources": {
     "leisu": [
@@ -4103,6 +4274,9 @@
     ],
     "qiumiwu": [
      "前进之鹰"
+    ],
+    "football-data": [
+     "Sparta Rotterdam"
     ]
    }
   },
@@ -4118,7 +4292,9 @@
   },
   "特尔斯达": {
    "aliases": [
-    "费耶诺德"
+    "费耶诺德",
+    "Telstar 1963",
+    "Telstar"
    ],
    "sources": {
     "qiumiwu": [
@@ -4126,16 +4302,24 @@
     ],
     "leisu": [
      "费耶诺德"
+    ],
+    "football-data": [
+     "Telstar 1963",
+     "Telstar"
     ]
    }
   },
   "阿贾克斯": {
    "aliases": [
-    "特温特"
+    "特温特",
+    "AFC Ajax"
    ],
    "sources": {
     "leisu": [
      "特温特"
+    ],
+    "football-data": [
+     "AFC Ajax"
     ]
    }
   },
@@ -4154,7 +4338,9 @@
   },
   "雷克斯": {
    "aliases": [
-    "雷克瑟姆"
+    "雷克瑟姆",
+    "Wrexham AFC",
+    "Wrexham"
    ],
    "sources": {
     "qiumiwu": [
@@ -4162,12 +4348,18 @@
     ],
     "leisu": [
      "雷克瑟姆"
+    ],
+    "football-data": [
+     "Wrexham AFC",
+     "Wrexham"
     ]
    }
   },
   "拉科": {
    "aliases": [
-    "拉科鲁尼亚"
+    "拉科鲁尼亚",
+    "RC Deportivo La Coruña",
+    "Deportivo La Coruna"
    ],
    "sources": {
     "qiumiwu": [
@@ -4175,16 +4367,26 @@
     ],
     "leisu": [
      "拉科鲁尼亚"
+    ],
+    "football-data": [
+     "RC Deportivo La Coruña",
+     "Deportivo La Coruna"
     ]
    }
   },
   "卡萨皮亚": {
    "aliases": [
-    "卡萨比亚"
+    "卡萨比亚",
+    "Casa Pia AC",
+    "Casa Pia"
    ],
    "sources": {
     "qiumiwu": [
      "卡萨比亚"
+    ],
+    "football-data": [
+     "Casa Pia AC",
+     "Casa Pia"
     ]
    }
   },
@@ -4210,11 +4412,17 @@
   },
   "加的夫城": {
    "aliases": [
-    "卡迪夫城"
+    "卡迪夫城",
+    "Cardiff City FC",
+    "Cardiff City"
    ],
    "sources": {
     "leisu": [
      "卡迪夫城"
+    ],
+    "football-data": [
+     "Cardiff City FC",
+     "Cardiff City"
     ]
    }
   },
@@ -4250,7 +4458,8 @@
   },
   "朴次茅斯": {
    "aliases": [
-    "朴茨茅斯"
+    "朴茨茅斯",
+    "Portsmouth FC"
    ],
    "sources": {
     "qiumiwu": [
@@ -4258,6 +4467,9 @@
     ],
     "leisu": [
      "朴茨茅斯"
+    ],
+    "football-data": [
+     "Portsmouth FC"
     ]
    }
   },
@@ -4397,6 +4609,570 @@
     "football-data": [
      "Coritiba FBC",
      "Coritiba"
+    ]
+   }
+  },
+  "考文垂": {
+   "aliases": [
+    "Coventry City FC",
+    "Coventry City"
+   ],
+   "sources": {
+    "football-data": [
+     "Coventry City FC",
+     "Coventry City"
+    ]
+   }
+  },
+  "赫尔城": {
+   "aliases": [
+    "Hull City AFC",
+    "Hull City"
+   ],
+   "sources": {
+    "football-data": [
+     "Hull City AFC",
+     "Hull City"
+    ]
+   }
+  },
+  "德比郡": {
+   "aliases": [
+    "Derby County FC",
+    "Derby County"
+   ],
+   "sources": {
+    "football-data": [
+     "Derby County FC",
+     "Derby County"
+    ]
+   }
+  },
+  "博尔顿": {
+   "aliases": [
+    "Bolton Wanderers FC",
+    "Bolton Wanderers"
+   ],
+   "sources": {
+    "football-data": [
+     "Bolton Wanderers FC",
+     "Bolton Wanderers"
+    ]
+   }
+  },
+  "伯明翰": {
+   "aliases": [
+    "Birmingham City FC",
+    "Birmingham City"
+   ],
+   "sources": {
+    "football-data": [
+     "Birmingham City FC",
+     "Birmingham City"
+    ]
+   }
+  },
+  "查尔顿": {
+   "aliases": [
+    "Charlton Athletic FC",
+    "Charlton Athletic"
+   ],
+   "sources": {
+    "football-data": [
+     "Charlton Athletic FC",
+     "Charlton Athletic"
+    ]
+   }
+  },
+  "斯旺西": {
+   "aliases": [
+    "Swansea City AFC",
+    "Swansea City"
+   ],
+   "sources": {
+    "football-data": [
+     "Swansea City AFC",
+     "Swansea City"
+    ]
+   }
+  },
+  "普雷斯顿": {
+   "aliases": [
+    "Preston North End FC",
+    "Preston North End"
+   ],
+   "sources": {
+    "football-data": [
+     "Preston North End FC",
+     "Preston North End"
+    ]
+   }
+  },
+  "米尔沃尔": {
+   "aliases": [
+    "Millwall FC"
+   ],
+   "sources": {
+    "football-data": [
+     "Millwall FC"
+    ]
+   }
+  },
+  "布莱克本": {
+   "aliases": [
+    "Blackburn Rovers FC",
+    "Blackburn Rovers"
+   ],
+   "sources": {
+    "football-data": [
+     "Blackburn Rovers FC",
+     "Blackburn Rovers"
+    ]
+   }
+  },
+  "林肯城": {
+   "aliases": [
+    "Lincoln City FC"
+   ],
+   "sources": {
+    "football-data": [
+     "Lincoln City FC"
+    ]
+   }
+  },
+  "米德尔斯堡": {
+   "aliases": [
+    "Middlesbrough FC"
+   ],
+   "sources": {
+    "football-data": [
+     "Middlesbrough FC"
+    ]
+   }
+  },
+  "斯托克城": {
+   "aliases": [
+    "Stoke City FC",
+    "Stoke City"
+   ],
+   "sources": {
+    "football-data": [
+     "Stoke City FC",
+     "Stoke City"
+    ]
+   }
+  },
+  "马拉加": {
+   "aliases": [
+    "Málaga CF",
+    "Malaga CF"
+   ],
+   "sources": {
+    "football-data": [
+     "Málaga CF",
+     "Malaga CF"
+    ]
+   }
+  },
+  "帕德博恩": {
+   "aliases": [
+    "SC Paderborn 07",
+    "Paderborn"
+   ],
+   "sources": {
+    "football-data": [
+     "SC Paderborn 07",
+     "Paderborn"
+    ]
+   }
+  },
+  "勒芒": {
+   "aliases": [
+    "Le Mans FC"
+   ],
+   "sources": {
+    "football-data": [
+     "Le Mans FC"
+    ]
+   }
+  },
+  "特鲁瓦": {
+   "aliases": [
+    "ES Troyes AC"
+   ],
+   "sources": {
+    "football-data": [
+     "ES Troyes AC"
+    ]
+   }
+  },
+  "海伦芬": {
+   "aliases": [
+    "SC Heerenveen"
+   ],
+   "sources": {
+    "football-data": [
+     "SC Heerenveen"
+    ]
+   }
+  },
+  "费耶诺德": {
+   "aliases": [
+    "Feyenoord Rotterdam",
+    "Feyenoord"
+   ],
+   "sources": {
+    "football-data": [
+     "Feyenoord Rotterdam",
+     "Feyenoord"
+    ]
+   }
+  },
+  "威廉二世": {
+   "aliases": [
+    "Willem II Tilburg",
+    "Willem II"
+   ],
+   "sources": {
+    "football-data": [
+     "Willem II Tilburg",
+     "Willem II"
+    ]
+   }
+  },
+  "特温特": {
+   "aliases": [
+    "FC Twente '65",
+    "FC Twente"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Twente '65",
+     "FC Twente"
+    ]
+   }
+  },
+  "奈梅亨": {
+   "aliases": [
+    "NEC Nijmegen",
+    "NEC"
+   ],
+   "sources": {
+    "football-data": [
+     "NEC Nijmegen",
+     "NEC"
+    ]
+   }
+  },
+  "兹沃勒": {
+   "aliases": [
+    "PEC Zwolle"
+   ],
+   "sources": {
+    "football-data": [
+     "PEC Zwolle"
+    ]
+   }
+  },
+  "坎布尔": {
+   "aliases": [
+    "SC Cambuur-Leeuwarden",
+    "SC Cambuur"
+   ],
+   "sources": {
+    "football-data": [
+     "SC Cambuur-Leeuwarden",
+     "SC Cambuur"
+    ]
+   }
+  },
+  "海牙": {
+   "aliases": [
+    "ADO Den Haag"
+   ],
+   "sources": {
+    "football-data": [
+     "ADO Den Haag"
+    ]
+   }
+  },
+  "SBV精英": {
+   "aliases": [
+    "SBV Excelsior",
+    "Excelsior"
+   ],
+   "sources": {
+    "football-data": [
+     "SBV Excelsior",
+     "Excelsior"
+    ]
+   }
+  },
+  "格罗宁根": {
+   "aliases": [
+    "FC Groningen"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Groningen"
+    ]
+   }
+  },
+  "前进之鹰": {
+   "aliases": [
+    "Go Ahead Eagles"
+   ],
+   "sources": {
+    "football-data": [
+     "Go Ahead Eagles"
+    ]
+   }
+  },
+  "布拉加": {
+   "aliases": [
+    "Sporting Clube de Braga",
+    "SC Braga"
+   ],
+   "sources": {
+    "football-data": [
+     "Sporting Clube de Braga",
+     "SC Braga"
+    ]
+   }
+  },
+  "波尔图": {
+   "aliases": [
+    "FC Porto"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Porto"
+    ]
+   }
+  },
+  "圣克拉拉": {
+   "aliases": [
+    "CD Santa Clara"
+   ],
+   "sources": {
+    "football-data": [
+     "CD Santa Clara"
+    ]
+   }
+  },
+  "维塞乌": {
+   "aliases": [
+    "Académico de Viseu FC",
+    "Academico de Viseu"
+   ],
+   "sources": {
+    "football-data": [
+     "Académico de Viseu FC",
+     "Academico de Viseu"
+    ]
+   }
+  },
+  "里奥阿维": {
+   "aliases": [
+    "Rio Ave FC",
+    "Rio Ave"
+   ],
+   "sources": {
+    "football-data": [
+     "Rio Ave FC",
+     "Rio Ave"
+    ]
+   }
+  },
+  "本菲卡": {
+   "aliases": [
+    "Sport Lisboa e Benfica",
+    "Benfica"
+   ],
+   "sources": {
+    "football-data": [
+     "Sport Lisboa e Benfica",
+     "Benfica"
+    ]
+   }
+  },
+  "阿罗卡": {
+   "aliases": [
+    "FC Arouca"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Arouca"
+    ]
+   }
+  },
+  "法马利康": {
+   "aliases": [
+    "FC Famalicão",
+    "Famalicao"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Famalicão",
+     "Famalicao"
+    ]
+   }
+  },
+  "里斯本竞技": {
+   "aliases": [
+    "Sporting Clube de Portugal",
+    "Sporting CP"
+   ],
+   "sources": {
+    "football-data": [
+     "Sporting Clube de Portugal",
+     "Sporting CP"
+    ]
+   }
+  },
+  "马里迪莫": {
+   "aliases": [
+    "CS Marítimo",
+    "Maritimo"
+   ],
+   "sources": {
+    "football-data": [
+     "CS Marítimo",
+     "Maritimo"
+    ]
+   }
+  },
+  "萨巴赫": {
+   "aliases": [
+    "Sabah FK"
+   ],
+   "sources": {
+    "football-data": [
+     "Sabah FK"
+    ]
+   }
+  },
+  "布拉格斯拉维亚": {
+   "aliases": [
+    "SK Slavia Praha",
+    "Slavia Praha"
+   ],
+   "sources": {
+    "football-data": [
+     "SK Slavia Praha",
+     "Slavia Praha"
+    ]
+   }
+  },
+  "LASK林茨": {
+   "aliases": [
+    "LASK Linz",
+    "LASK"
+   ],
+   "sources": {
+    "football-data": [
+     "LASK Linz",
+     "LASK"
+    ]
+   }
+  },
+  "布拉迪斯拉发": {
+   "aliases": [
+    "ŠK Slovan Bratislava",
+    "Slovan Bratislava"
+   ],
+   "sources": {
+    "football-data": [
+     "ŠK Slovan Bratislava",
+     "Slovan Bratislava"
+    ]
+   }
+  },
+  "雅典AEK": {
+   "aliases": [
+    "PAE AEK",
+    "AEK Athens"
+   ],
+   "sources": {
+    "football-data": [
+     "PAE AEK",
+     "AEK Athens"
+    ]
+   }
+  },
+  "费内巴切": {
+   "aliases": [
+    "Fenerbahçe SK",
+    "Fenerbahce"
+   ],
+   "sources": {
+    "football-data": [
+     "Fenerbahçe SK",
+     "Fenerbahce"
+    ]
+   }
+  },
+  "女王公园巡游者": {
+   "aliases": [
+    "女王巡游",
+    "Queens Park Rangers FC",
+    "Queens Park Rangers",
+    "QPR"
+   ],
+   "sources": {
+    "football-data": [
+     "Queens Park Rangers FC",
+     "Queens Park Rangers",
+     "QPR"
+    ]
+   }
+  },
+  "布里斯托尔城": {
+   "aliases": [
+    "布里斯托城",
+    "Bristol City FC"
+   ],
+   "sources": {
+    "football-data": [
+     "Bristol City FC"
+    ]
+   }
+  },
+  "沙尔克04": {
+   "aliases": [
+    "沙尔克",
+    "FC Schalke 04",
+    "Schalke 04"
+   ],
+   "sources": {
+    "football-data": [
+     "FC Schalke 04",
+     "Schalke 04"
+    ]
+   }
+  },
+  "福图纳锡塔德": {
+   "aliases": [
+    "福图纳",
+    "Fortuna Sittard"
+   ],
+   "sources": {
+    "football-data": [
+     "Fortuna Sittard"
+    ]
+   }
+  },
+  "顿涅茨克矿工": {
+   "aliases": [
+    "FK Shakhtar Donetsk",
+    "Shakhtar Donetsk",
+    "Shakhtar"
+   ],
+   "sources": {
+    "football-data": [
+     "FK Shakhtar Donetsk",
+     "Shakhtar Donetsk",
+     "Shakhtar"
     ]
    }
   }
