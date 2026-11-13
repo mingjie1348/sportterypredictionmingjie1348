@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-12 12:00:48"
+  "updated": "2026-11-13 18:06:47"
  },
  "teams": {
   "金泉尚武": {
@@ -4223,6 +4223,29 @@
    "sources": {
     "leisu": [
      "阿尔巴尼亚"
+    ]
+   }
+  },
+  "哈萨克": {
+   "aliases": [
+    "哈萨克斯坦"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "哈萨克斯坦"
+    ],
+    "leisu": [
+     "哈萨克斯坦"
+    ]
+   }
+  },
+  "斯洛文尼": {
+   "aliases": [
+    "斯洛文尼亚"
+   ],
+   "sources": {
+    "leisu": [
+     "斯洛文尼亚"
     ]
    }
   }

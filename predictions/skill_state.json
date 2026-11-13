@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-13 12:12:29",
+  "generated_at": "2026-11-13 18:02:59",
   "verify_date": "2026-11-13",
   "n_verified": 6,
   "skill": null,
@@ -286,6 +286,25 @@
     "lr_test": null,
     "n_significant": null,
     "significant_factors": null
+  },
+  "calibration": {
+    "n": 5,
+    "ece": 0.3349,
+    "ece_adaptive": 0.1989,
+    "reliable": false,
+    "signal": false,
+    "tier_ece": 0.3349,
+    "high_conf_gap": 0.1997,
+    "draw_gap": -0.0386,
+    "slope": null,
+    "hl_p": 0.4228,
+    "recal_deploy": null,
+    "alerts": [
+      {
+        "level": "warning",
+        "message": "平局概率高估 3.9pp (预测23.9% vs 实际20.0%)"
+      }
+    ]
   },
   "cusum_hit": {
     "cusum_pos": 0,
