@@ -3812,25 +3812,26 @@ def main():
     # ===== Phase 1.3: qiumiwu (球迷屋 — 前瞻数据增强: 近况/交战/伤停/排名) =====
     t13 = time.time()
     qiumiwu_data = {}  # {match_key: {preview, stats}}
-    try:
-        from qiumiwu_fetch import match_and_fetch, parse_preview_to_stats
-        from qiumiwu_fetch import load_schedule_cache, fetch_schedule_from_game_page
-        # 优先读缓存, 缓存为空则自动从 game 页面获取
-        schedule = load_schedule_cache()
-        if not schedule:
-            print("  [qiumiwu] 赛程缓存为空, 自动从 game 页面获取...")
-            schedule = fetch_schedule_from_game_page()
-        if schedule:
-            qiumiwu_data = match_and_fetch(matches, force_refresh=False)
-        else:
-            print("  [qiumiwu] 无法获取赛程数据, 跳过")
-            qiumiwu_data = {}
-    except ImportError:
-        print("  [qiumiwu] 模块未安装, 跳过")
-        qiumiwu_data = {}
-    except Exception as e:
-        print(f"  [qiumiwu] 错误: {e}")
-        qiumiwu_data = {}
+    if os.environ.get('SKIP_QIUMIWU'):
+        # 联调开关: 强制走 football-data 备用赛程源 (与 SKIP_NOWSCORE 同理)
+        print("  [qiumiwu] SKIP_QIUMIWU=1, 跳过前瞻抓取")
+    else:
+        try:
+            from qiumiwu_fetch import match_and_fetch, parse_preview_to_stats
+            from qiumiwu_fetch import load_schedule_cache, fetch_schedule_from_game_page
+            # 优先读缓存, 缓存为空则自动从 game 页面获取
+            schedule = load_schedule_cache()
+            if not schedule:
+                print("  [qiumiwu] 赛程缓存为空, 自动从 game 页面获取...")
+                schedule = fetch_schedule_from_game_page()
+            if schedule:
+                qiumiwu_data = match_and_fetch(matches, force_refresh=False)
+            else:
+                print("  [qiumiwu] 无法获取赛程数据, 跳过")
+        except ImportError:
+            print("  [qiumiwu] 模块未安装, 跳过")
+        except Exception as e:
+            print(f"  [qiumiwu] 错误: {e}")
     dt13 = time.time() - t13
     n_qiumiwu = len(qiumiwu_data)
     monitor.append(('Phase1.3-qiumiwu', dt13, 0,
@@ -3979,6 +3980,8 @@ def main():
                 if sched:
                     all_data[k]['football_data_schedule'] = sched
                     print(f"  [football-data] {k}: {sched['note']}")
+                else:
+                    print(f"  [football-data] {k}: 无覆盖(赛事不在免费档/队名未映射), 不补数据")
         except ImportError:
             pass
         except Exception as e:
