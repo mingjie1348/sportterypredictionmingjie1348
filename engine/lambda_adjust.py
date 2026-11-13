@@ -117,9 +117,10 @@ def apply_scenario_corrections(lam_h, lam_a, home_form, away_form, shuju, away_s
         if injury_impact.get('note'):
             notes.append(injury_impact['note'])
 
-        # 说明: schedule_density 仅作展示字段, 不参与 λ。真实库 8,347 场复核(五大联赛
-        # 队内去均值, 出场≥10 且跳过前3场)显示休息/密度效应 ≈±0.06 球/队且在 1σ 噪声内,
-        # 方向也不稳定(≥8天 进-0.063±0.025), 不足以做 λ 乘子。
+        # 说明: schedule_density 目前仅作展示字段, 不参与 λ。标定见
+        # scripts/calibrate_schedule_density.py: 六大联赛 4,745 队次下休息≤3天失球
+        # -0.125±0.049、≥7天失球 +0.148±0.027, 效应集中在失球侧(应作用于对手 λ),
+        # 按乘法约 ±10%, 尚未实现该作用方式, 因此暂不启用。
 
     # --- 修正3: 跨盘口矛盾 — 实证否决(backtest_v611b, 4222场) ---
     # "大球升盘+平赔降=诱大"不成立: 触发组实际/期望=1.011(不低于对照), 原λ×0.85惩罚移除
