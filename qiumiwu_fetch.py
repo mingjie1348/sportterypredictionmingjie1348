@@ -290,6 +290,45 @@ def fetch_schedule_from_game_page(force_refresh: bool = False) -> Optional[list[
 # B. 比赛前瞻页解析
 # ============================================================
 
+_SECTION_TITLE_RE = re.compile(r'<h2 class="qmw__section__title">\s*(.*?)\s*</h2>')
+
+
+def _section_html(html: str, title: str) -> str:
+    """按 <h2 class="qmw__section__title"> 切出单个数据区块
+
+    2026-11 站点改版后正文里"交战历史/最近战绩/伤停球员"等字样会先出现在
+    摘要文案与新闻标题中, 用 html.find(标题) 定位会切到错误位置; 只有 section
+    标题是稳定锚点。
+    """
+    marks = [(m.start(), m.group(1)) for m in _SECTION_TITLE_RE.finditer(html)]
+    for i, (pos, name) in enumerate(marks):
+        if name.startswith(title):
+            end = marks[i + 1][0] if i + 1 < len(marks) else len(html)
+            return html[pos:end]
+    return ""
+
+
+def _parse_names_from_title(html: str) -> tuple[str, str]:
+    """从 <title> 的 "A vs B 数据分析【日期】" 提取主客队名
+
+    描述文案只在有 "赛前X排名N" 时能给出干净队名; 国家队/杯赛常缺排名,
+    旧回退正则会跨过【联赛名】截到 "十一月】比利时女足U16" 这类污染值。
+    """
+    m = re.search(r'<title>(.*?)</title>', html, re.S)
+    if not m:
+        return "", ""
+    title = re.sub(r'\s+', ' ', m.group(1)).strip()
+    m = re.match(r'(.+?)\s*vs\s*(.+?)\s*(?:数据分析|分析|预测|_|—|-|\|)', title)
+    if not m:
+        return "", ""
+    home, away = m.group(1).strip(), m.group(2).strip()
+    if not (2 <= len(home) <= 20 and 2 <= len(away) <= 20):
+        return "", ""
+    if re.search(r'[【】]', home + away):
+        return "", ""
+    return home, away
+
+
 def fetch_match_preview(game_id: str) -> Optional[dict]:
     """获取比赛前瞻数据 (SSR, 纯 requests 直连)
 
@@ -321,6 +360,12 @@ def fetch_match_preview(game_id: str) -> Optional[dict]:
     html = r.text
     result = {"game_id": game_id}
 
+    # 队名: 先取 <title> 的 "A vs B", 后续描述文案里的联赛/排名只做补充
+    _t_home, _t_away = _parse_names_from_title(html)
+    if _t_home and _t_away:
+        result["home"] = _t_home
+        result["away"] = _t_away
+
     # --- 从 meta description 提取队名/排名/联赛/时间 ---
     desc_m = re.search(
         r'<meta\s+content="([^"]+)"\s+name="description"',
@@ -348,9 +393,9 @@ def fetch_match_preview(game_id: str) -> Optional[dict]:
             result["home_rank"] = rank_m.group(2)
             result["away"] = rank_m.group(3)
             result["away_rank"] = rank_m.group(4)
-        else:
-            # 备选: 从 title 提取
-            vs_m = re.search(r'(\S{2,12})vs(\S{2,12})', desc)
+        elif not result.get("home"):
+            # 备选: 从描述里 "A vs B" 提取, 但排除【联赛名】以免截断污染
+            vs_m = re.search(r'([^【】]{2,12})\s*vs\s*([^【】]{2,12})', desc)
             if vs_m:
                 result["home"] = vs_m.group(1)
                 result["away"] = vs_m.group(2)
@@ -473,34 +518,33 @@ def fetch_match_preview(game_id: str) -> Optional[dict]:
                     result.setdefault("recent_away", []).append(entry)
 
     # --- 伤停 ---
+    # 2026-11-13: 站点结构改为 game__injury__item > game__injury__list__info(img+队名)
+    # + <a class="game__injury__list">(球员/原因/状态/时间), 旧正则实测 0/68 全失效。
     result["injuries_home"] = []
     result["injuries_away"] = []
-    injury_start = html.find("伤停球员")
-    if injury_start > 0:
-        injury_html = html[injury_start:injury_start + 3000]
-        # 找两个 .game__injury__item 区块
-        injury_blocks = list(re.finditer(
-            r'<span>([^<]{2,15})</span>\s*</div>\s*<span>原因</span>\s*<span>状态</span>\s*<span>时间</span>'
-            r'\s*</div>\s*(.*?)(?:</div>\s*</div>|$)',
-            injury_html, re.DOTALL
-        ))
-        for bi, block in enumerate(injury_blocks):
-            team_name = block.group(1)
-            block_content = block.group(2)
-            key = "injuries_home" if bi == 0 else "injuries_away"
+    injury_html = _section_html(html, "伤停球员")
+    if injury_html:
+        blocks = injury_html.split('<div class="game__injury__item">')[1:]
+        for bi, block in enumerate(blocks):
+            tm = re.search(r'game__injury__list__info.*?<span>(.*?)</span>', block, re.S)
+            team_name = tm.group(1).strip() if tm else ""
+            if team_name and away_name and team_name == away_name:
+                key = "injuries_away"
+            elif team_name and home_name and team_name == home_name:
+                key = "injuries_home"
+            else:
+                key = "injuries_home" if bi == 0 else "injuries_away"
 
-            if "暂无数据" in block_content:
-                continue
-
-            # 解析伤停条目: 球员名 / 原因 / 状态 / 时间
-            inj_items = re.findall(
-                r'<span>([^<]{2,10})</span>\s*<span>([^<]{2,20})</span>\s*<span>([^<]{2,10})</span>\s*<span>([^<]{2,10})</span>',
-                block_content
-            )
-            for inj in inj_items:
+            for entry in re.split(r'<a class="game__injury__list"', block)[1:]:
+                entry = entry.split('</a>', 1)[0]
+                spans = [re.sub(r'<[^>]+>', '', s).strip()
+                         for s in re.findall(r'<span[^>]*>(.*?)</span>', entry, re.S)]
+                spans = [s for s in spans if s]
+                if len(spans) < 4 or "暂无数据" in spans[0]:
+                    continue
                 result[key].append({
-                    "player": inj[0], "reason": inj[1],
-                    "status": inj[2], "return_date": inj[3],
+                    "player": spans[0], "reason": spans[1],
+                    "status": spans[2], "return_date": spans[3],
                 })
 
     return result
