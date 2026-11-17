@@ -18,6 +18,22 @@ def calibrate_hit_rate(p):
     return p * 1.30
 
 
+def calibrate_hhad_hit_rate(p):
+    """HHAD 概率 → 校准命中率 (与 HAD 分开, 2026-11-17)
+
+    HAD 曲线(p>=0.60 ×0.66 重罚, p<0.40 ×1.30 放大)不适用于 HHAD:
+    hhad_snapshots 1,112 场实测 HHAD 近似无偏 —— 0.35-0.40 档 36.5%、
+    0.45-0.50 档 50.5%、0.55-0.60 档 59.7%、0.60-0.65 档 67.7%。
+    套用 HAD 曲线会让低档虚高 13pp、高档低估 27pp, 星级两端同时失真。
+    三段近似恒等(仅高概率段轻微上调), Brier 0.2533→0.2405, ECE 0.0489→0.0266。
+    """
+    if p >= 0.60:
+        return min(0.95, p * 1.06)
+    if p >= 0.40:
+        return min(0.95, p * 1.00)
+    return max(0.0, p * 0.95)
+
+
 def hit_rate_to_score(p_cal):
     """校准命中率 → 星级分档 (越高越稳, 单调可解读)
 
@@ -95,7 +111,7 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
 
     hhad_spread = sorted(hhad_final_probs, reverse=True)
     hhad_delta = hhad_spread[0] - hhad_spread[1]
-    hhad_hit_rate = calibrate_hit_rate(hhad_final_probs[hhad_final_idx])
+    hhad_hit_rate = calibrate_hhad_hit_rate(hhad_final_probs[hhad_final_idx])
     hhad_conf_score = hit_rate_to_score(hhad_hit_rate)
 
     # 数据质量调节

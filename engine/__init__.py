@@ -38,7 +38,8 @@ from .quality import assess_data_quality
 from .lambda_model import (load_team_context, compute_lambdas,
                            opponent_adjusted_lambdas)
 from .lambda_adjust import apply_scenario_corrections, apply_ttg_bias_adjustment
-from .confidence import compute_confidence, calibrate_hit_rate, hit_rate_to_score
+from .confidence import (compute_confidence, calibrate_hit_rate,
+                         calibrate_hhad_hit_rate, hit_rate_to_score)
 from .fusion_pipeline import run_fusion_pipeline
 from .hhad_pipeline import run_hhad_pipeline
 from .score_calibration import apply_zero_zero_calibration
@@ -87,7 +88,8 @@ __all__ = [
     # lambda_adjust
     "apply_scenario_corrections", "apply_ttg_bias_adjustment",
     # confidence
-    "compute_confidence", "calibrate_hit_rate", "hit_rate_to_score",
+    "compute_confidence", "calibrate_hit_rate", "calibrate_hhad_hit_rate",
+    "hit_rate_to_score",
     # fusion_pipeline
     "run_fusion_pipeline",
     # hhad_pipeline
