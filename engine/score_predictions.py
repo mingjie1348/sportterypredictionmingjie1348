@@ -66,12 +66,19 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     else:
         key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}){_ou_note}"
-    # xG 来源如实标注: 真实 xG 才允许 using_xg=True; proxy/缺失一律 False
+    # xG 来源如实标注: 真实 xG 才允许 using_xg=True; proxy/shots_proxy/缺失一律 False
     # proxy 判定优先取 ctx 标志, 缺失时回退到 xG 数据自身的 is_proxy (本函数调用方未传该标志)
     _xg_has_data = bool(_xg_home or _xg_away)
     _xg_is_proxy = bool(ctx.get('_xg_is_proxy')) or bool(
         (_xg_home and _xg_home.get('is_proxy')) or (_xg_away and _xg_away.get('is_proxy')))
-    _xg_source = (('proxy' if _xg_is_proxy else 'real') if _xg_has_data else None)
+    # xg_kind 诚实区分: shots_proxy = team_xg 射门代理混合xG (P3), 与真实xG/proxy 均不同
+    _xg_kind = (_xg_home or {}).get('xg_kind') or (_xg_away or {}).get('xg_kind')
+    if not _xg_has_data:
+        _xg_source = None
+    elif _xg_kind == 'shots_proxy':
+        _xg_source = 'shots_proxy'
+    else:
+        _xg_source = 'proxy' if _xg_is_proxy else 'real'
     _using_xg = bool(_xg_home and _xg_away and _xg_source == 'real')
 
     goals = {

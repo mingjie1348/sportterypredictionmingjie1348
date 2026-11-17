@@ -159,7 +159,11 @@ def _match_metrics(key, r, meta=None):
     home_xg = xg.get('home') or {}
     away_xg = xg.get('away') or {}
     if home_xg or away_xg:
-        src = 'proxy' if (home_xg.get('is_proxy') or away_xg.get('is_proxy')) else 'real'
+        _kind = home_xg.get('xg_kind') or away_xg.get('xg_kind')
+        if _kind == 'shots_proxy':
+            src = 'shots_proxy'
+        else:
+            src = 'proxy' if (home_xg.get('is_proxy') or away_xg.get('is_proxy')) else 'real'
     else:
         src = None
     m['xg_source'] = goals.get('xg_source') or src
@@ -205,6 +209,7 @@ def compute_consistency(pred_data):
         'score_vs_goals_ou_same': count('score_vs_goals_ou_same'),
         'dir_mismatch': sum(1 for m in matches if m['dir_matches'] is False),
         'xg_proxy': sum(1 for m in matches if m['xg_source'] == 'proxy'),
+        'xg_shots_proxy': sum(1 for m in matches if m['xg_source'] == 'shots_proxy'),
         'xg_real': sum(1 for m in matches if m['xg_source'] == 'real'),
         'xg_none': sum(1 for m in matches if m['xg_source'] is None),
         'using_xg_true': sum(1 for m in matches if m['using_xg'] is True),

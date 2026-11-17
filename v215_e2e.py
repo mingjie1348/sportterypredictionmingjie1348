@@ -1940,6 +1940,57 @@ def fetch_initial_daxiao(fid, match_num=None):
         'num_valid': n,
     }
 
+def _persist_ou_snapshot(result, match_num):
+    """大小球(O/U)盘口落库 — 只增不改, 任何异常静默跳过
+
+    此前 O/U 盘口只在内存中用于 λ 锚定, 从未持久化, 导致回测无法复现生产锚定。
+    本函数把每次抓到的临场盘口写入 historical_odds.odds_change_history
+    (odds_type='ou'): goal_line 存盘口线, h/a 存大/小球赔率。
+    match_db_id 记 0 (赛前该场尚未入 historical_matches), 回测按
+    (match_date, home_team, away_team) 关联。
+    """
+    daxiao = result.get('daxiao') or {}
+    try:
+        gl = float(daxiao.get('goal_line'))
+    except (TypeError, ValueError):
+        return
+    if not (0.5 <= gl <= 6.5):
+        return
+    home = (result.get('home') or '').strip()
+    away = (result.get('away') or '').strip()
+    md = (result.get('match_date') or '').strip()
+    if not (home and away and md):
+        return
+    import sqlite3
+    db = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                      'predictions', 'historical_odds.db')
+    conn = sqlite3.connect(db, timeout=5)
+    try:
+        # 同场同盘口只记一次; 盘口变动则追加新 seq (保留变动轨迹)
+        _dup = conn.execute(
+            """SELECT 1 FROM odds_change_history
+               WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?
+                 AND goal_line=? LIMIT 1""", (md, home, away, str(gl))).fetchone()
+        if _dup:
+            return
+        _seq = conn.execute(
+            """SELECT COALESCE(MAX(seq), -1) + 1 FROM odds_change_history
+               WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?""",
+            (md, home, away)).fetchone()[0]
+        conn.execute(
+            """INSERT INTO odds_change_history
+               (match_db_id,sporttery_match_id,match_date,league,home_team,away_team,
+                odds_type,update_time,seq,h,d,a,goal_line,created_at)
+               VALUES(0,?,?,?,?,?,'ou',?,?,?,NULL,?,?,?)""",
+            (result.get('fixture_id'), md, result.get('league') or '',
+             home, away, datetime.now().strftime('%Y-%m-%d %H:%M:%S'), _seq,
+             daxiao.get('over_odds'), daxiao.get('under_odds'), str(gl),
+             datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def fetch_one_match(match_num, match_info, fixture_id):
     """获取单场比赛全量500.com数据 (含初赔)
     
@@ -2010,7 +2061,12 @@ def fetch_one_match(match_num, match_info, fixture_id):
         result['init_ouzhi'] = fut_init_ouzhi.result()
         result['init_yazhi'] = fut_init_yazhi.result()
         result['init_daxiao'] = fut_init_daxiao.result()
-    
+
+    try:
+        _persist_ou_snapshot(result, match_num)
+    except Exception as e:
+        print(f"  [O/U] 落库跳过 {match_num}: {str(e)[:60]}")
+
     return match_num, result
 
 # ============================================================
@@ -3114,11 +3170,10 @@ _XG_SUPPORTED_LEAGUES = _BIG5_LEAGUES | {
 # 非五大联赛自动路由到 understat_proxy
 _XG_REAL_LEAGUES = _BIG5_LEAGUES.copy()
 
-# P3 射门代理xG (team_xg.source='fd_shot') 的 cv_quality 来源折扣系数。
-# 射门代理xG 由射门/射正回归得到, 与实际进球天然接近(MAE≈0.9), cv_quality 中位约0.84,
-# 高于真实 xG 的典型区间; 若原样进入"质量≥0.45加星"与总进球模型权重加成, 等于给
-# 非真xG数据按真xG标准加分。按窗口内 fd_shot 行占比把 cv_quality 打折(全窗口×0.6)。
-_XG_SHOT_SOURCE_DISCOUNT = 0.6
+# P3 射门代理xG (team_xg.source='fd_shot') 的下游口径见 _build_result:
+# 射门代理xG 与实际进球天然接近, cv_quality 虚高(实测中位0.84), 会误触"质量≥0.45加星"
+# 与总进球模型权重加成。本次生产接入按"代理"口径处理(cv_quality 封顶0.30 + is_proxy=True,
+# 星级封顶4★), λ 仍照常使用该 xG (P3 混合值)。
 
 
 # Ultra 20.0: 队名别名 — 体彩简称 → historical_matches 全称
@@ -3339,18 +3394,21 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         if is_proxy:
             cv_quality = min(cv_quality, 0.30)
 
-        # P3 来源打折 (2026-11-13): team_xg 中 source='fd_shot' 的行是射门数回归出的代理xG,
-        # 与实际进球天然接近 → cv_quality 虚高(实测中位0.84), 会直接触发 confidence 的
-        # "质量≥0.45加0.5★" 与 markets 的总进球模型权重加成。按窗口内占比打折:
-        # 全窗口 fd_shot → ×0.6; 混入真实xG行时按比例回补; 真实xG行不打折。
+        # P3 射门代理xG 的下游口径 (2026-11-14 生产接入):
+        # team_xg 中 source='fd_shot' 的行是射门数回归出的代理xG, 与实际进球天然接近
+        # → cv_quality 虚高(实测中位0.84)。它会同时触发 confidence 的"质量≥0.45加0.5★"
+        # 与 markets 的总进球模型权重加成(f_model 0.70→0.80), 这两条连锁反馈未经标定,
+        # 本次不放开: cv_quality 与 is_proxy 均按"代理"口径处理(封顶0.30 + ☆封顶4★),
+        # 保证星级分布与总进球/市场配比与接入前逐场一致。λ 仍照常使用该 xG (P3 混合值)。
         shot_share = 0.0
         if not is_proxy and rows:
             # 列序: home_team, away_team, home_xg, away_xg, home_goals, away_goals,
             #       home_ppda, away_ppda, match_date, source
             _shot_rows = sum(1 for r in rows if len(r) > 9 and r[9] == 'fd_shot')
             shot_share = _shot_rows / len(rows)
-            if shot_share > 0:
-                cv_quality = cv_quality * (1.0 - shot_share * (1.0 - _XG_SHOT_SOURCE_DISCOUNT))
+        _shots_proxy = shot_share > 0
+        if _shots_proxy:
+            cv_quality = min(cv_quality, 0.30)
 
         if avg_ppda is not None:
             pressure_index = 1.0 / (1.0 + pow(2.71828, (avg_ppda - 11.0) / 3.0))
@@ -3377,8 +3435,11 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
             'shot_share': round(shot_share, 3),  # P3: 窗口内射门代理xG占比(1.0=全代理)
             'n_games': n,
             'small_sample': small_sample,  # 优化①: n<3小样本标记, 供SWOT标注/展示层使用
-            'has_xg': not is_proxy,
-            'is_proxy': is_proxy,
+            # xg_kind: real=真实xG / shots_proxy=team_xg 射门代理混合xG / proxy=进球代理
+            'xg_kind': ('proxy' if is_proxy else ('shots_proxy' if _shots_proxy else 'real')),
+            # shots_proxy 与 proxy 同权对待: 无真实xG, 下游按代理口径(封顶4★/cv≤0.30)
+            'has_xg': not (is_proxy or _shots_proxy),
+            'is_proxy': (is_proxy or _shots_proxy),
         }
 
     try:
