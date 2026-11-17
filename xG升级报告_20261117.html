@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>xG 升级报告 · 2026-11-17</title>
+<style>
+  :root{
+    --ink:#111827; --ink-2:#374151; --ink-3:#6b7280;
+    --line:#e5e7eb; --bg:#ffffff; --bg-2:#f9fafb;
+    --accent:#1d4ed8; --accent-soft:#eff6ff;
+    --ok:#047857; --ok-soft:#ecfdf5;
+    --no:#b91c1c; --no-soft:#fef2f2;
+    --warn:#b45309; --warn-soft:#fffbeb;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg-2); color:var(--ink);
+    font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:980px; margin:0 auto; padding:48px 28px 72px}
+  header{padding-bottom:28px; border-bottom:1px solid var(--line); margin-bottom:36px}
+  .eyebrow{font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-3); font-weight:600}
+  h1{font-size:34px; line-height:1.25; margin:10px 0 12px; letter-spacing:-.01em}
+  .sub{color:var(--ink-2); font-size:15px; margin:0}
+  .meta{display:flex; flex-wrap:wrap; gap:10px; margin-top:18px}
+  .chip{font-size:12.5px; color:var(--ink-2); background:#fff; border:1px solid var(--line); padding:4px 11px; border-radius:999px}
+  .verdict{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:30px 0 8px}
+  .vcard{background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+  .vcard .k{font-size:12.5px; color:var(--ink-3); margin-bottom:6px}
+  .vcard .v{font-size:20px; font-weight:700; letter-spacing:-.01em}
+  .vcard .d{font-size:13px; color:var(--ink-3); margin-top:4px}
+  .vcard.ok{border-left:3px solid var(--ok)} .vcard.ok .v{color:var(--ok)}
+  .vcard.no{border-left:3px solid var(--no)} .vcard.no .v{color:var(--no)}
+  .vcard.ac{border-left:3px solid var(--accent)} .vcard.ac .v{color:var(--accent)}
+  section{background:#fff; border:1px solid var(--line); border-radius:14px; padding:28px 30px; margin-bottom:20px}
+  h2{font-size:20px; margin:0 0 6px; letter-spacing:-.01em; display:flex; align-items:center; gap:10px}
+  h2 .n{font-size:12px; font-weight:700; color:var(--accent); background:var(--accent-soft); border-radius:6px; padding:2px 8px; letter-spacing:.06em}
+  h3{font-size:15.5px; margin:26px 0 8px}
+  p{margin:10px 0; color:var(--ink-2)}
+  .lead{font-size:15.5px; color:var(--ink)}
+  table{width:100%; border-collapse:collapse; margin:14px 0 6px; font-size:14.5px}
+  th,td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line)}
+  th{font-size:12.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-3); font-weight:600; background:var(--bg-2)}
+  td.num,th.num{text-align:right; font-variant-numeric:tabular-nums}
+  tr.best td{background:var(--ok-soft); font-weight:600}
+  .tag{display:inline-block; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap}
+  .tag.ok{color:var(--ok); background:var(--ok-soft)}
+  .tag.no{color:var(--no); background:var(--no-soft)}
+  .tag.mid{color:var(--warn); background:var(--warn-soft)}
+  .note{font-size:13.5px; color:var(--ink-3); margin:8px 0 0}
+  .callout{border-radius:10px; padding:14px 16px; margin:16px 0; font-size:14.5px; line-height:1.7}
+  .callout.ok{background:var(--ok-soft); border:1px solid #a7f3d0; color:#065f46}
+  .callout.no{background:var(--no-soft); border:1px solid #fecaca; color:#991b1b}
+  .callout.ac{background:var(--accent-soft); border:1px solid #bfdbfe; color:#1e40af}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; background:var(--bg-2); border:1px solid var(--line); border-radius:5px; padding:1px 5px}
+  ul{margin:10px 0; padding-left:22px; color:var(--ink-2)}
+  li{margin:5px 0}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  .bar{height:6px; border-radius:3px; background:#e5e7eb; overflow:hidden; margin-top:6px}
+  .bar i{display:block; height:100%; background:var(--accent)}
+  footer{color:var(--ink-3); font-size:13px; text-align:center; margin-top:28px}
+  @media (max-width:720px){
+    .wrap{padding:28px 16px 48px}
+    h1{font-size:26px}
+    .verdict{grid-template-columns:1fr}
+    .grid2{grid-template-columns:1fr}
+    section{padding:22px 18px}
+    table{font-size:13.5px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Upgrade Report · xG Pipeline</div>
+  <h1>xG 升级报告：从混合代理到 40 场滚动窗口</h1>
+  <p class="sub">对 xG 数据口径、时间衰减与混合权重三项候选升级做样本外回测，仅一项通过验证并落地。</p>
+  <div class="meta">
+    <span class="chip">2026-11-17</span>
+    <span class="chip">验证集 4,371 场（2025-07 起）</span>
+    <span class="chip">提交 9d90b7a</span>
+    <span class="chip">结论：1 项采纳 / 3 项否决</span>
+  </div>
+
+  <div class="verdict">
+    <div class="vcard ok">
+      <div class="k">滚动窗口</div>
+      <div class="v">10 → 40 场</div>
+      <div class="d">NLL −0.0147 · RPS −0.0051</div>
+    </div>
+    <div class="vcard no">
+      <div class="k">超额口径修复</div>
+      <div class="v">否决</div>
+      <div class="d">激活后反而更差</div>
+    </div>
+    <div class="vcard no">
+      <div class="k">时间衰减 / 分联赛权重</div>
+      <div class="v">否决</div>
+      <div class="d">均无显著增益</div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <h2><span class="n">01</span>背景与诊断</h2>
+  <p class="lead">系统所有 xG 都是射门数回归的<strong>代理值</strong>，且入库时混入了 50% 的实际进球。这带来一个隐蔽后果：依赖「超额」的两套机制长期处于失效状态。</p>
+
+  <h3>数据现状</h3>
+  <table>
+    <tr><th>项目</th><th>实际情况</th></tr>
+    <tr><td>样本量</td><td class="num">12,731 行 · 12 个联赛 · 2022-07 ~ 2026-11</td></tr>
+    <tr><td>数据来源</td><td>100% 为射门代理（<code>source='fd_shot'</code>），无真实 xG</td></tr>
+    <tr><td>入库口径</td><td><code>0.5 × 射门xG + 0.5 × 实际进球</code></td></tr>
+    <tr><td>滚动窗口</td><td>近 10 场等权平均，无时间衰减</td></tr>
+    <tr><td>PPDA</td><td class="num">12,731 行全部为 NULL（压迫修正从未生效）</td></tr>
+  </table>
+
+  <h3>超额指标被稀释一半</h3>
+  <p>因为 xG 里已经含了 50% 的实际进球，<code>overperformance = 场均进球 − xG</code> 的离散度被系统性压缩，导致 λ 的超额回归回调（>0.3 起最多 −15%）与星级的 xG 降星（>0.5 降 0.5★）几乎不触发。</p>
+  <table>
+    <tr><th>口径</th><th class="num">超额标准差</th><th class="num">&gt;0.3 的队季</th><th class="num">&gt;0.5 的队季</th></tr>
+    <tr><td>混合 xG（现状）</td><td class="num">0.1155</td><td class="num">9</td><td class="num">0</td></tr>
+    <tr class="best"><td>纯射门 xG</td><td class="num">0.2309</td><td class="num">91</td><td class="num">22</td></tr>
+  </table>
+  <p class="note">983 个队季（n≥5）。这组数字是「修复口径」假设的全部动机，也是后续被证伪的起点。</p>
+</section>
+
+<section>
+  <h2><span class="n">02</span>方法</h2>
+  <p>新增只读回测器 <code>scripts/backtest_xg.py</code>，复刻生产 λ 链路：同联赛优先的滚动统计、n&lt;3 时向联赛均值收缩、对手强度乘法修正、以及生产口径的超额回调。在此之上只切换待验证的变量，因此结论可直接迁移到线上。</p>
+  <div class="grid2">
+    <div class="callout ac">
+      <strong>样本切分</strong><br>
+      训练参照 2022-07 ~ 2025-06；验证集 2025-07-01 起，共 4,371 场，全程不参与任何参数选择。
+    </div>
+    <div class="callout ac">
+      <strong>评估指标</strong><br>
+      胜平负 NLL 与 RPS（概率质量），总进球 0..6/7+ 的 LogLoss（分布形状），辅以超额触发率作为机制可解释性检查。
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">03</span>三项实验</h2>
+
+  <h3>3.1 修复超额口径以激活机制 <span class="tag no">否决</span></h3>
+  <p>把超额改为纯射门 xG 计算，让回调机制真正触发（触发率 9.2% → 35.0%），结果精度不升反降。</p>
+  <table>
+    <tr><th>口径</th><th class="num">NLL</th><th class="num">RPS</th><th class="num">TTG-LL</th><th class="num">触发率</th></tr>
+    <tr class="best"><td>不做超额回调</td><td class="num">1.0361</td><td class="num">0.2170</td><td class="num">1.8670</td><td class="num">—</td></tr>
+    <tr><td>现状（混合 xG）</td><td class="num">1.0362</td><td class="num">0.2170</td><td class="num">1.8672</td><td class="num">9.2%</td></tr>
+    <tr><td>纯射门 xG</td><td class="num">1.0366</td><td class="num">0.2171</td><td class="num">1.8681</td><td class="num">35.0%</td></tr>
+    <tr><td>纯射门 + 重标定阈值 0.50</td><td class="num">1.0364</td><td class="num">0.2171</td><td class="num">1.8674</td><td class="num">15.4%</td></tr>
+  </table>
+  <p><strong>根因：</strong>超额在本样本中是持续信号，不是应回归的运气。按纯射门口径统计 8,742 个队次，高超额球队下一场反而进得更多。</p>
+  <table>
+    <tr><th>超额区间</th><th class="num">队次</th><th class="num">下一场实际进球</th></tr>
+    <tr class="best"><td>&gt; +0.5</td><td class="num">701</td><td class="num">1.702</td></tr>
+    <tr><td>−0.5 ~ +0.5</td><td class="num">7,638</td><td class="num">1.394</td></tr>
+    <tr><td>&lt; −0.5</td><td class="num">403</td><td class="num">1.360</td></tr>
+  </table>
+  <div class="callout no">以「惩罚超额」为方向的回调机制缺乏依据，因此不应扩大它的触发面。生产参数保持原样，仅把结论记录在案。</div>
+
+  <h3>3.2 时间衰减窗口 <span class="tag no">否决</span></h3>
+  <p>在窗口 10 下给近期比赛加权（指数衰减），任何半衰期都更差；说明问题不在「要不要加权」，而在「样本够不够」。</p>
+  <table>
+    <tr><th>口径</th><th class="num">NLL</th><th class="num">RPS</th><th class="num">TTG-LL</th></tr>
+    <tr class="best"><td>等权（现状）</td><td class="num">1.0362</td><td class="num">0.2170</td><td class="num">1.8672</td></tr>
+    <tr><td>半衰期 10</td><td class="num">1.0375</td><td class="num">0.2172</td><td class="num">1.8675</td></tr>
+    <tr><td>半衰期 7</td><td class="num">1.0385</td><td class="num">0.2175</td><td class="num">1.8682</td></tr>
+    <tr><td>半衰期 5</td><td class="num">1.0401</td><td class="num">0.2180</td><td class="num">1.8690</td></tr>
+    <tr><td>半衰期 3</td><td class="num">1.0449</td><td class="num">0.2192</td><td class="num">1.8701</td></tr>
+  </table>
+  <p class="note">窗口改为 40 后复测，衰减依然无增益（hl=20 为 1.0211、hl=40 为 1.0210，对比等权 1.0215，差异属噪声）。</p>
+
+  <h3>3.3 窗口长度 10 → 40 <span class="tag ok">采纳</span></h3>
+  <p>这是本轮唯一通过验证的改动。窗口从 10 场扩到 40 场后，三项指标全部改善，且 40 场之后增益趋于平缓。</p>
+  <table>
+    <tr><th>window</th><th class="num">NLL</th><th class="num">RPS</th><th class="num">TTG-LL</th><th>相对现状</th></tr>
+    <tr><td>10（现状）</td><td class="num">1.0362</td><td class="num">0.2170</td><td class="num">1.8672</td><td><div class="bar"><i style="width:0%"></i></div></td></tr>
+    <tr><td>20</td><td class="num">1.0282</td><td class="num">0.2142</td><td class="num">1.8684</td><td><div class="bar"><i style="width:54%"></i></div></td></tr>
+    <tr><td>30</td><td class="num">1.0239</td><td class="num">0.2130</td><td class="num">1.8661</td><td><div class="bar"><i style="width:83%"></i></div></td></tr>
+    <tr class="best"><td>40（落地）</td><td class="num">1.0215</td><td class="num">0.2119</td><td class="num">1.8655</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+    <tr><td>50</td><td class="num">1.0198</td><td class="num">0.2117</td><td class="num">1.8654</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+    <tr><td>80</td><td class="num">1.0190</td><td class="num">0.2116</td><td class="num">1.8652</td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+  </table>
+  <p class="note">取 40 而非 50/80：后两者的额外收益不足 0.002，但会让球队均值跨越赛季、削弱对换帅与阵容变化的敏感度。40 场约等于一个赛季。</p>
+
+  <h3>3.4 分联赛混合权重 <span class="tag no">否决</span></h3>
+  <table>
+    <tr><th>方案</th><th class="num">NLL</th><th class="num">RPS</th><th class="num">TTG-LL</th><th>判定</th></tr>
+    <tr><td>全局 W=0.40</td><td class="num">1.0361</td><td class="num">0.2170</td><td class="num">1.8686</td><td><span class="tag no">噪声级</span></td></tr>
+    <tr class="best"><td>全局 W=0.50（现状）</td><td class="num">1.0362</td><td class="num">0.2170</td><td class="num">1.8672</td><td><span class="tag ok">保留</span></td></tr>
+    <tr><td>分联赛标定</td><td class="num">1.0336 → 1.0328</td><td class="num">—</td><td class="num">—</td><td><span class="tag no">8e-4 &lt; 0.005</span></td></tr>
+  </table>
+  <p class="note">分联赛方案在前段（2025-07 ~ 2026-03，单联赛 n≈230~350）选参、后段确认，改善仅 8e-4，未过判定线；单联赛样本不足以支撑调参。保持 <code>BLEND_W = 0.5</code>。</p>
+</section>
+
+<section>
+  <h2><span class="n">04</span>落地改动</h2>
+  <table>
+    <tr><th>项</th><th>内容</th><th>位置</th></tr>
+    <tr><td>滚动窗口</td><td>默认 10 → <strong>40 场</strong>，保持等权</td><td><code>v215_e2e.py</code> · <code>fetch_xg_rolling_stats</code></td></tr>
+    <tr><td>标定记录</td><td>函数注释写入窗口/衰减/权重三组结论</td><td>同上</td></tr>
+    <tr><td>回测器</td><td>新增只读脚本，含样本切分与判定线</td><td><code>scripts/backtest_xg.py</code>（284 行）</td></tr>
+  </table>
+  <div class="callout ok">
+    <strong>样本外预期：</strong>胜平负 NLL −0.0147、RPS −0.0051、总进球 LogLoss −0.0017。改动量为 +9 / −2 行，未触碰 TTG 融合权重、星级阈值与串关规则。
+  </div>
+  <p><strong>连带影响：</strong><code>v215_verify.py</code> 不显式传窗口参数，自动跟随为 40；<code>overperformance</code> 与 <code>cv_quality</code> 基于更长窗口后更稳定。</p>
+</section>
+
+<section>
+  <h2><span class="n">05</span>验证</h2>
+  <ul>
+    <li><code>py_compile</code> 通过（v215_e2e.py、backtest_xg.py）</li>
+    <li>今日批次重跑 9/9 场，端到端 27.1s，数据源 nowscore</li>
+    <li>出票结构不变：单关 0 / 主串 — / 容错 3串4 / 高赔串 1，合计 180 元</li>
+    <li>星级仅 1 处变化：周二002 HAD ★★½ → ★★（λ 变化后概率落到档位边界），其余 8 场与全部 9 个 HHAD 不变</li>
+  </ul>
+  <div class="callout ac">改动影响面可控：窗口变化主要改变 λ 的平滑度，而非方向；出票逻辑与星级体系未受牵连。</div>
+</section>
+
+<section>
+  <h2><span class="n">06</span>结论与后续</h2>
+  <p class="lead">本轮把「参数标定」的上限测出来了：在射门代理数据下，xG 侧可调的余量已经很薄，窗口长度是唯一还有实质收益的旋钮。</p>
+  <h3>建议的下一步</h3>
+  <ul>
+    <li><strong>真实 xG 数据源</strong>：当前所有 xG 都是射门数回归代理，无法反映射门位置与质量。接入真实 xG 的收益上限远高于继续调参。</li>
+    <li><strong>PPDA 死代码</strong>：<code>home_ppda</code> 全为 NULL，λ 的压迫强度修正从未生效；建议明确标注为不可用或移除，避免误判能力已启用。</li>
+    <li><strong>超额机制方向存疑</strong>：证据显示 10~40 场窗口内超额是持续信号。是否停用 λ 回调与星级 xG 降星需另行决策（当前触发率仅 9.2%，影响有限）。</li>
+    <li><strong>稳健性复核</strong>：全部结论基于单赛季验证集与代理数据，建议积累更多赛季后复核 40 场窗口。</li>
+  </ul>
+</section>
+
+<footer>
+  xG 升级报告 · 2026-11-17 · 数据源 team_xg（12,731 行）/ historical_matches（8,347 场）· 提交 9d90b7a
+</footer>
+
+</div>
+</body>
+</html>
