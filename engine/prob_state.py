@@ -52,6 +52,24 @@ def _sum_pct(vec):
     return round(sum(vec) * 100, 2) if vec else None
 
 
+def _probs_map(raw, top_n=None):
+    """比分/总进球概率 dict -> JSON 安全的定长小数 dict; top_n 只留概率最高的前 N 项。"""
+    if not isinstance(raw, dict) or not raw:
+        return None
+    items = []
+    for k, v in raw.items():
+        try:
+            items.append((str(k), round(float(v), 6)))
+        except (TypeError, ValueError):
+            continue
+    if not items:
+        return None
+    if top_n:
+        items.sort(key=lambda kv: kv[1], reverse=True)
+        items = items[:top_n]
+    return dict(items)
+
+
 class ProbState:
     """单场比赛的统一概率状态容器 (只写不读)。"""
 
@@ -217,6 +235,8 @@ class ProbState:
             'judge_line': _r(scores.get('market_gl'), 3),
             'over_main_pct': _r(scores.get('over_main'), 1),
             'top3': [[str(a), _r(b, 1)] for a, b in top3][:3],
+            # P2: 比分矩阵前 20 个比分概率 (只写, 供预测快照/回测落库)
+            'probs': _probs_map(scores.get('all_probs'), 20),
         }
 
     def set_total_goals(self, total_goals_pred):
@@ -229,6 +249,8 @@ class ProbState:
             'top3': total_goals_pred.get('top3'),
             'probs_sum_pct': round(sum(probs.values()) * 100, 2) if probs else None,
             'fusion_weight': _r(total_goals_pred.get('fusion_weight'), 3),
+            # P2: 总进球完整档位概率 (只写, 供预测快照/回测落库)
+            'probs': _probs_map(probs),
         }
 
     def set_half_full(self, half_full):
