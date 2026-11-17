@@ -3268,8 +3268,15 @@ def resolve_hist_team_name(name, league='', conn=None):
     return None
 
 
-def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
+def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
     """从 Understat 数据库获取球队滚动 xG/xGA/PPDA 统计
+
+    window=40 (2026-11-17 标定): 原 10 场等权。scripts/backtest_xg.py 在 25/26
+    样本外 4,371 场上对比 —— 窗口 10→20→30→40 的胜平负 NLL 单调下降
+    (1.0362→1.0282→1.0239→1.0215), RPS 0.2170→0.2119, 总进球 LogLoss 持平;
+    40 场之后增益趋平(50 场 1.0198, 80 场 1.0190), 取 40 ≈ 一个赛季,
+    既拿满窗口收益又避免跨赛季均值钝化。同口径下指数时间衰减全部劣于等权
+    (半衰期 3/5/7/10 → NLL 1.0449/1.0401/1.0385/1.0375), 故保持等权。
 
     优化1: 用 xG/xGA 替代实际进球, 降低运气噪声
     优化2: 计算 xG vs 实际进球的交叉验证差异作为特征质量指标
@@ -3284,7 +3291,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=10):
         team_cn: 中文球队名
         match_date: 比赛日期 (YYYY-MM-DD)
         league_cn: 中文联赛名
-        window: 滚动窗口 (默认10场)
+        window: 滚动窗口 (默认40场, 见函数顶部标定说明)
 
     Returns:
         dict with:
