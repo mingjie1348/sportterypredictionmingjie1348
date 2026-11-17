@@ -74,8 +74,9 @@ def main():
     print('%-24s %8s  %-12s %6s' % ('表', '行数', '覆盖终点', '滞后'))
     warn = []
     # sporttery_matches 只是预测留档表(仅记录被预测过的场次), 赛果以 verify_history 为准,
-    # 滞后不代表数据故障, 只做展示不计入告警
-    INFORMATIONAL = {'sporttery_matches'}
+    # team_xg 依赖 football-data.co.uk 的赛季 CSV(周更), 滞后随数据源节奏走,
+    # 两者滞后都不代表数据故障, 只做展示不计入告警
+    INFORMATIONAL = {'sporttery_matches', 'team_xg'}
     for name, n, hi in rows:
         d = _d(hi)
         lag = (today - d).days if d else None
