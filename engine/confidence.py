@@ -307,6 +307,17 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
                 f"(实际{'—' if _div_pp is None else f'{_div_pp:.1f}pp'}) · 数据质量≥80"
                 f"(实际{dq['score']}), 封顶★★★★")
 
+    # HHAD 置信门槛 (2026-11-17): 三选一最大概率 <0.40 时实测命中 28.6%(n=35)、
+    # <0.35 低于随机基线 33.3%; ≥0.40 的 113 场命中 44.2%。低概率档不再让 HHAD
+    # 充当高星腿: <0.35 封顶★½(低于 MIN_STAR, 不入串关/单关候选), <0.40 封顶★★。
+    _hhad_pmax = max(hhad_final_probs) if hhad_final_probs else 0.0
+    if _hhad_pmax < 0.35:
+        hhad_conf_score = min(hhad_conf_score, 1.5)
+        notes.append(f"[HHAD门槛] 最大概率{_hhad_pmax:.1%}<35%(实测命中低于随机), 置信度封顶★½")
+    elif _hhad_pmax < 0.40:
+        hhad_conf_score = min(hhad_conf_score, 2.0)
+        notes.append(f"[HHAD门槛] 最大概率{_hhad_pmax:.1%}<40%(实测命中28.6%), 置信度封顶★★")
+
     had_conf = format_stars(had_conf_score)
     hhad_conf = format_stars(hhad_conf_score)
 
