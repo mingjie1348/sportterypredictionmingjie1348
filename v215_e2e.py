@@ -3411,7 +3411,9 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
         if not is_proxy and rows:
             # 列序: home_team, away_team, home_xg, away_xg, home_goals, away_goals,
             #       home_ppda, away_ppda, match_date, source
-            _shot_rows = sum(1 for r in rows if len(r) > 9 and r[9] == 'fd_shot')
+            # ns_shot 与 fd_shot 同属射门代理(nowscore 技术统计换算), 下游口径一致
+            _shot_rows = sum(1 for r in rows
+                             if len(r) > 9 and r[9] in ('fd_shot', 'ns_shot'))
             shot_share = _shot_rows / len(rows)
         _shots_proxy = shot_share > 0
         if _shots_proxy:
