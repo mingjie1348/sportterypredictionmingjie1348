@@ -582,7 +582,7 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
         if half_full:
             html += f'<span class="extra-item">半全场: {half_full.get("main","")}</span>\n'
         if total_goals:
-            html += f'<span class="extra-item">总进球: {total_goals.get("main","")}</span>\n'
+            html += f'<span class="extra-item">总进球: {total_goals.get("main_display") or total_goals.get("main","")}</span>\n'
         if data_quality:
             html += f'<span class="extra-item">数据质量: {data_quality.get("quality","")} ({data_quality.get("score","")})</span>\n'
         html += f'<span class="extra-item">难度: {m.get("difficulty",0):.1f}</span>\n'

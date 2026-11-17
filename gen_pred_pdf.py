@@ -229,7 +229,7 @@ def extract_match(data, match_id):
     high_dir = score.get('high_dir', '')
 
     tg = res.get('total_goals', {})
-    tg_main = tg.get('main', '')
+    tg_main = tg.get('main_display') or tg.get('main', '')
     tg_top3 = tg.get('top3', '')
 
     hf = res.get('half_full', {})

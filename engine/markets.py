@@ -329,8 +329,10 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
         for k in goals_probs:
             goals_probs[k] /= total
 
-    f_model = 0.70
-    f_market = 0.30
+    # 模型/市场基础权重: scripts/backtest_ttg.py 8309场TTG回测(验证集>=2026-06)
+    # 0.70→0.55: 验证集 LogLoss 1.8923→1.8871, Brier 0.8309→0.8298, Top1 持平
+    f_model = 0.55
+    f_market = 0.45
 
     if ttg_odds and isinstance(ttg_odds, dict) and len(ttg_odds) >= 6:
         ttg_keys = [0, 1, 2, 3, 4, 5, 6, 7]
@@ -360,7 +362,8 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                     f_market_penalty = 0.05
                 else:
                     f_market_penalty = 0.0
-                f_model = min(0.85, max(0.55, 0.70 + xg_boost + r_sample_boost - f_market_penalty))
+                # 下限 0.50: 基础值已到 0.55, 保留市场浅薄时的 -0.05 惩罚有效
+                f_model = min(0.85, max(0.50, 0.55 + xg_boost + r_sample_boost - f_market_penalty))
                 f_market = 1.0 - f_model
 
                 for label in goals_probs:
@@ -429,9 +432,24 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
     sorted_goals = sorted(goals_probs.items(), key=lambda x: x[1], reverse=True)
     top1 = sorted_goals[0]
 
+    # 展示层双选 (dual@1.0 回测标定): 前二概率差 <1.0pp 时并列展示两个进球数。
+    # 只影响展示字段, 不改变 probs / main / 任何赔率与概率计算。
+    top2 = sorted_goals[1]
+    dual_gap_pp = round((top1[1] - top2[1]) * 100, 2)
+    if dual_gap_pp < 1.0:
+        dual_pick = f"{top1[0]}/{top2[0]}"
+        dual_cover = (top1[1] + top2[1]) * 100
+        main_display = f"{dual_pick}(合计{dual_cover:.1f}%)"
+    else:
+        dual_pick = None
+        main_display = f"{top1[0]}({top1[1] * 100:.1f}%)"
+
     return {
         'top3': ' '.join(f"{k}:{p * 100:.1f}%" for k, p in sorted_goals[:3]),
         'main': f"{top1[0]}({top1[1] * 100:.1f}%)",
+        'main_display': main_display,
+        'dual_pick': dual_pick,
+        'dual_gap_pp': dual_gap_pp,
         'lam_total': f"{total_lam:.1f}",
         'probs': dict(goals_probs),
         'fusion_weight': round(f_model, 3),

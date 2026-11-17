@@ -334,7 +334,8 @@ def build_match_card(m, styles):
     if half_full and half_full.get('main'):
         extra_parts.append(f'半全场: {normalize_text(half_full["main"])}')
     if total_goals and total_goals.get('main'):
-        extra_parts.append(f'总进球: {normalize_text(total_goals["main"])}')
+        # 双选展示层: 前二差距 <1.0pp 时显示 "2球/3球(合计xx%)", 否则等同 main
+        extra_parts.append(f'总进球: {normalize_text(total_goals.get("main_display") or total_goals["main"])}')
     if data_quality and data_quality.get('quality'):
         extra_parts.append(f'数据质量: {data_quality["quality"]}({data_quality.get("score","")})')
     extra_parts.append(f'难度: {m.get("difficulty",0):.1f}')
