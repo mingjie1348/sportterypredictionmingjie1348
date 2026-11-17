@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 
-from .math import negbin_pmf, shin_method
+from .math import negbin_pmf, poisson, shin_method
 from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, LEAGUE_RHO_PARAM, compute_dc_matrix
 from .stats import dynamic_dc_rho
 
@@ -16,8 +16,12 @@ from .stats import dynamic_dc_rho
 def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
                    use_dc=True, league=None, mu=None, upgrades=None):
     """泊松比分矩阵 — 动态多盘口概率 + 按盘口方向过滤的比分推荐"""
+    # 比分矩阵改用泊松底 + DC (2026-11-17): DC 的 τ 修正与联赛 ρ 标定均按泊松
+    # 推导, 之前在其下再铺一层 NegBin(r≈10, 方差+13%)属于估计/施加口径不一致。
+    # holdout 4,371 场: CRS-LL 2.9697→2.9588, TTG-LL 1.8959→1.8900,
+    # HAD-LL 1.0234→1.0215, 平局 24.8%→25.1%(实际25.3%)。
     probs, margin_probs = compute_dc_matrix(
-        lam_h, lam_a, use_negbin=True, use_dc=use_dc, league=league, mu=mu, upgrades=upgrades)
+        lam_h, lam_a, use_negbin=False, use_dc=use_dc, league=league, mu=mu, upgrades=upgrades)
 
     sorted_all = sorted(probs.items(), key=lambda x: x[1], reverse=True)
 
@@ -295,8 +299,9 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                         mu=None, upgrades=None, pools_calib=None,
                         league_patterns_calib=None):
     """总进球数概率计算"""
+    # 泊松底 + DC (同 compute_scores, 2026-11-17): TTG-LL 1.8959→1.8900
     dc_probs, _ = compute_dc_matrix(
-        lam_h, lam_a, use_negbin=True, use_dc=True, league=league, mu=mu, upgrades=upgrades)
+        lam_h, lam_a, use_negbin=False, use_dc=True, league=league, mu=mu, upgrades=upgrades)
 
     goals_probs = {f"{k}球": 0.0 for k in range(7)}
     for score, p in dc_probs.items():
@@ -309,13 +314,12 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                               if int(s.split('-')[0]) + int(s.split('-')[1]) >= 7)
 
     total_lam = lam_h + lam_a
-    r_param = LEAGUE_R_PARAM.get(league, 0)
-    if r_param <= 0:
-        r_param = max(6.0, min(14.0, 10.0 + (total_lam - 2.5) * 1.5))
-    nb_ccdf_7 = 1.0 - sum(negbin_pmf(k, total_lam, r=r_param * 2) for k in range(7))
+    # 尾部口径与矩阵保持一致 (2026-11-17): 矩阵已改为泊松底, 参考分布同步改用泊松,
+    # 不再用 NegBin(2r) 向 7+ 注入过离散质量 (旧口径会在 7+ 上加约 0.2pp)。
+    poisson_ccdf_7 = 1.0 - sum(poisson(k, total_lam) for k in range(7))
     matrix_7plus = goals_probs["7+球"]
-    if nb_ccdf_7 > matrix_7plus * 1.05:
-        correction = (nb_ccdf_7 - matrix_7plus) * 0.5
+    if poisson_ccdf_7 > matrix_7plus * 1.05:
+        correction = (poisson_ccdf_7 - matrix_7plus) * 0.5
         goals_probs["7+球"] = matrix_7plus + correction
         other_keys = [k for k in goals_probs if k != "7+球"]
         other_total = sum(goals_probs[k] for k in other_keys)
