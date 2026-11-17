@@ -4338,6 +4338,14 @@ def main():
 
     with open(pred_file, 'w', encoding='utf-8') as f:
         json.dump(pred_data, f, ensure_ascii=False, indent=1)
+    # B 方案: HHAD 多源概率持久化 (数据层失败不影响预测保存)
+    try:
+        from data.hhad_log import log_pred_snapshots
+        _n_snap = log_pred_snapshots(pred_data)
+        if _n_snap:
+            print(f"  [HHAD快照] 已记录 {_n_snap} 场多源概率 → predictions/hhad_backtest.db")
+    except Exception as _he:
+        print(f"  [HHAD快照] ⚠️ 记录失败(不影响保存): {_he}")
     _uc = pred_data.get('update_count', 0)
     print(f"  已保存: {pred_file} (共{len(results)}场, 含{len(cache)}场缓存, 模式={PRED_MODE}, 第{_uc}次更新)")
 
