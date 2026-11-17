@@ -4594,15 +4594,18 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
         _bss = brier_result.get('bss_clim')
         _bss_u = brier_result.get('bss_uniform')
         _bin = brier_result.get('brier_binary')
+        # 小样本时 bss_clim/bss_uniform 可能为 None, 表格显示 "-" 而非崩溃
+        _bss_txt = f'{_bss:+.4f}' if _bss is not None else '-'
+        _bss_u_txt = f'{_bss_u:+.4f}' if _bss_u is not None else '-'
         _rows = [
             '<table><thead><tr><th>口径/分解</th><th>数值</th><th>含义</th></tr></thead><tbody>',
             f'<tr><td><strong>multiclass Brier(主口径)</strong></td><td><strong>{brier_val}</strong></td>'
             '<td>3 类概率全量误差, 与 Bootstrap 口径统一</td></tr>',
             f'<tr><td>binary Brier(legacy)</td><td>{_bin}</td>'
             '<td>旧口径, 仅 argmax 方向, 系统性低估误差</td></tr>',
-            f'<tr><td>BSS vs 气候基准</td><td>{_bss:+.4f}</td>'
+            f'<tr><td>BSS vs 气候基准</td><td>{_bss_txt}</td>'
             f'<td>基准 BS={brier_result.get("bs_clim")}, &gt;0 才优于"永远猜分布"</td></tr>',
-            f'<tr><td>BSS vs 均匀基准</td><td>{_bss_u:+.4f}</td><td>基准 BS=0.6667</td></tr>',
+            f'<tr><td>BSS vs 均匀基准</td><td>{_bss_u_txt}</td><td>基准 BS=0.6667</td></tr>',
             f'<tr><td>Reliability 校准误差</td><td>{_dec.get("reliability")}</td>'
             '<td>越小越好; 概率与频率的偏离</td></tr>',
             f'<tr><td>Resolution 区分度</td><td>{_dec.get("resolution")}</td>'
