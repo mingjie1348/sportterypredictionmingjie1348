@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-13 22:09:52"
+  "updated": "2026-11-15 14:23:48"
  },
  "teams": {
   "金泉尚武": {
@@ -5173,6 +5173,116 @@
      "FK Shakhtar Donetsk",
      "Shakhtar Donetsk",
      "Shakhtar"
+    ]
+   }
+  },
+  "大宫松鼠": {
+   "aliases": [
+    "RB大宫松鼠"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "RB大宫松鼠"
+    ]
+   }
+  },
+  "湘南海洋": {
+   "aliases": [
+    "湘南丽海"
+   ],
+   "sources": {
+    "leisu": [
+     "湘南丽海"
+    ]
+   }
+  },
+  "阿根廷": {
+   "aliases": [
+    "秘鲁女足U17"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "秘鲁女足U17"
+    ]
+   }
+  },
+  "乌拉圭": {
+   "aliases": [
+    "乌拉圭女足U17"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "乌拉圭女足U17"
+    ]
+   }
+  },
+  "新加坡": {
+   "aliases": [
+    "新加坡U23"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "新加坡U23"
+    ]
+   }
+  },
+  "巴拉圭": {
+   "aliases": [
+    "泰国U23"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "泰国U23"
+    ]
+   }
+  },
+  "登博思": {
+   "aliases": [
+    "邓伯什"
+   ],
+   "sources": {
+    "leisu": [
+     "邓伯什"
+    ]
+   }
+  },
+  "阿尔梅勒": {
+   "aliases": [
+    "阿尔梅勒城"
+   ],
+   "sources": {
+    "leisu": [
+     "阿尔梅勒城"
+    ]
+   }
+  },
+  "海尔蒙特": {
+   "aliases": [
+    "赫尔蒙德"
+   ],
+   "sources": {
+    "leisu": [
+     "赫尔蒙德"
+    ]
+   }
+  },
+  "马斯特里": {
+   "aliases": [
+    "马斯特里赫特"
+   ],
+   "sources": {
+    "leisu": [
+     "马斯特里赫特"
+    ]
+   }
+  },
+  "维迪斯": {
+   "aliases": [
+    "维特斯"
+   ],
+   "sources": {
+    "leisu": [
+     "维特斯"
     ]
    }
   }
