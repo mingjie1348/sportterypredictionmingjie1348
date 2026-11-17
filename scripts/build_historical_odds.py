@@ -893,6 +893,13 @@ def run_collect(args, cache_dir, limiter, stats):
             print(f"      ! WAF 命中 {stats.waf_hits} 次, 超过 --max-waf={args.max_waf}, 中止采集")
             break
 
+    # 清理无主赔率行: 早期版本对未入 historical_matches 的场次写入了 match_db_id=0,
+    # 这些行无法归属任何比赛, 且会让 seq 连续性校验(mn!=0)恒失败, 阻塞增量替换
+    _orphan = conn.execute("DELETE FROM odds_change_history WHERE match_db_id=0").rowcount
+    if _orphan:
+        print(f"      已清理无主赔率行 match_db_id=0: {_orphan}")
+    conn.commit()
+
     print("[4/4] 回读校验")
     rep = verify(conn)
     print("      " + json.dumps({k: rep[k] for k in (
