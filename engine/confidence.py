@@ -20,17 +20,22 @@ def calibrate_hit_rate(p):
 
 def hit_rate_to_score(p_cal):
     """校准命中率 → 星级分档 (越高越稳, 单调可解读)
-    5★≥65%(极稳) 4.5★≥58% 4★≥52% 3.5★≥45% 3★≥38% 2.5★≥33% 2★≥28% 1.5★≥24% 1★<24%"""
+
+    5★≥65%(极稳) 4.5★≥58% 4★≥52% 3.5★≥38% 2.5★≥33% 2★≥28% 1.5★≥24% 1★<24%
+
+    原 3★≥38% / 3.5★≥45% 两档合并为 3.5★≥38%: verify_history 148 场实测
+    3.0★ 档 60.0%(n=25) 与 3.5★ 档 53.8%(n=65) 无区分度且排序相反, 合并后
+    单档实际命中 56.6%(n=90), 仍高于原 3.5★ 设计门槛 45%。
+    3★ 不出现在基础分档中, 由难度/赔率/热度等封顶逻辑(≤3.0)产生。
+    """
     if p_cal >= 0.65:
         return 5.0
     if p_cal >= 0.58:
         return 4.5
     if p_cal >= 0.52:
         return 4.0
-    if p_cal >= 0.45:
-        return 3.5
     if p_cal >= 0.38:
-        return 3.0
+        return 3.5
     if p_cal >= 0.33:
         return 2.5
     if p_cal >= 0.28:
@@ -284,6 +289,23 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
                         f"[ECE] Δ={_delta:.2f}→期望命中{_exp_hit:.0%}, 置信度封顶{format_stars(_ece_cap)}")
         except Exception:
             pass
+
+    # 星级升级: ★★★★½ 硬护栏 — verify_history 实测 4 场 0 命中, 且多为
+    # 低档概率经 +0.5 加星推上来的。顶档必须同时满足三条硬条件, 否则封顶 ★★★★:
+    #   赔率 ≤2.20 / |模型p−市场隐含p|≤5pp / 数据质量 ≥80
+    if had_conf_score >= 4.5:
+        _mkt_p = (1.0 / odds) if (odds and odds > 1.0) else None
+        _div_pp = (abs(had_probs[had_min_idx] - _mkt_p) * 100
+                   if _mkt_p is not None else None)
+        _guard_ok = (odds is not None and 1.0 < odds <= 2.20
+                     and _div_pp is not None and _div_pp <= 5.0
+                     and dq['score'] >= 80)
+        if not _guard_ok:
+            had_conf_score = 4.0
+            notes.append(
+                f"[星级护栏] 顶档★★★★½需 赔率≤2.20(实际{odds}) · 模型-市场分歧≤5pp"
+                f"(实际{'—' if _div_pp is None else f'{_div_pp:.1f}pp'}) · 数据质量≥80"
+                f"(实际{dq['score']}), 封顶★★★★")
 
     had_conf = format_stars(had_conf_score)
     hhad_conf = format_stars(hhad_conf_score)
