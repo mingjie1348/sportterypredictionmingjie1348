@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-15 14:23:48"
+  "updated": "2026-11-18 12:27:49"
  },
  "teams": {
   "金泉尚武": {
@@ -5283,6 +5283,16 @@
    "sources": {
     "leisu": [
      "维特斯"
+    ]
+   }
+  },
+  "巴竞技": {
+   "aliases": [
+    "巴拉纳竞技"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "巴拉纳竞技"
     ]
    }
   }
