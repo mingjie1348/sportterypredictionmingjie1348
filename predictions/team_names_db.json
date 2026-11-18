@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-18 12:27:49"
+  "updated": "2026-11-18 17:38:56"
  },
  "teams": {
   "金泉尚武": {
@@ -5293,6 +5293,26 @@
    "sources": {
     "qiumiwu": [
      "巴拉纳竞技"
+    ]
+   }
+  },
+  "弗鲁米嫩": {
+   "aliases": [
+    "弗鲁米嫩塞"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "弗鲁米嫩塞"
+    ]
+   }
+  },
+  "布拉干RB": {
+   "aliases": [
+    "布拉干蒂诺RB"
+   ],
+   "sources": {
+    "leisu": [
+     "布拉干蒂诺RB"
     ]
    }
   }
