@@ -266,6 +266,8 @@ class ProbState:
             'top3': half_full.get('top3'),
             'ft_dir': ft_dir,
             'probs_sum_pct': round(sum(probs.values()) * 100, 2) if probs else None,
+            # P2: 半全场九格完整概率 (只写, 供预测快照/回测落库; 之前只留 main/top3)
+            'probs': _probs_map(probs),
         }
 
     def set_goals(self, goals):
@@ -477,6 +479,8 @@ def reconstruct_from_result(match_num, result):
             'main': hf.get('main'), 'top3': hf.get('top3'),
             'ft_dir': main_key[1] if len(main_key) >= 2 else None,
             'probs_sum_pct': None,
+            # 展示层 result['half_full'] 不含九格概率, 重建时保持 None (缺失不估算)
+            'probs': None,
         }
     st.set_goals(result.get('goals') or {})
     return st

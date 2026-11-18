@@ -9,9 +9,10 @@ engine/confidence.py 的 `calibrate_hit_rate` 原实现对 HAD 概率 p>=0.60 �
 
 口径
 ----
-- 概率来源: 体彩收盘赔率 shin 去水 (HAD 三向 / HHAD 三向); 用于替代生产模型概率,
-  因为历史库没有逐场生产概率快照。生产概率仅在 verify_history 156 场可用, 本脚本
-  一并输出作为方向性校验。
+- 概率来源: 优先 predictions/pred_snapshots.db 里落盘的生产模型概率 (HAD/HHAD 最终
+  融合概率, 由预测链 prob_state 写入); 该库无对应场次时回退到 historical_odds.db
+  的收盘赔率 shin 去水概率。两者按 (比赛日, 场次编号) 对齐, 输出两类的样本数,
+  并在第 6 节给出同一批场次上"模型 argmax vs 市场 argmax"的命中对照。
 - 结果口径: HAD 按 主胜/平/客胜; HHAD 按 (主分-客分+让球数) >0/=0/<0。
 - 选场模拟: 每个比赛日把当日全部可推荐场次按星级排序取 top-k, 只统计 >=2★ 的场次。
 - 恒等映射: 与保序 (PAVA) 拟合表在三个年份上表现并列, 取恒等以避免过拟合。
@@ -20,6 +21,7 @@ engine/confidence.py 的 `calibrate_hit_rate` 原实现对 HAD 概率 p>=0.60 �
 ----
     python scripts/backtest_confidence_map.py
     python scripts/backtest_confidence_map.py --db predictions/historical_odds.db --topk 1,2,3
+    python scripts/backtest_confidence_map.py --snap-db predictions/pred_snapshots.db
 
 只读: 不写入任何数据库或文件。
 """
@@ -63,8 +65,8 @@ def load_records(db_path):
     ):
         last[(mid, otype)] = (h, d, a, gl)
     recs = []
-    for mid, d, lg, hs, as_, gl0 in conn.execute(
-        "SELECT id, match_date, league, home_score, away_score, sp_goal_line "
+    for mid, d, lg, hs, as_, gl0, mk in conn.execute(
+        "SELECT id, match_date, league, home_score, away_score, sp_goal_line, sp_match_num "
         "FROM historical_matches WHERE home_score IS NOT NULL ORDER BY match_date"
     ):
         th = last.get((mid, 'had'))
@@ -89,7 +91,8 @@ def load_records(db_path):
         i_had = ph.index(max(ph))
         i_hhad = pa.index(max(pa))
         recs.append({
-            'd': d, 'lg': lg,
+            'd': d, 'lg': lg, 'mk': mk, 'src': 'market',
+            'ai_had': ai_had, 'ai_hhad': ai_hhad,
             'p_had': ph, 'p_hhad': pa,
             'hit_had': int(i_had == ai_had),
             'hit_hhad': int(i_hhad == ai_hhad),
@@ -97,6 +100,44 @@ def load_records(db_path):
         })
     conn.close()
     return recs
+
+
+def overlay_model_probs(recs, snap_db):
+    """用 pred_snapshots.db 落盘的生产模型概率替换对应场次的概率
+
+    对齐键 (match_date, 场次编号): 与历史库 sp_match_num 同口径。
+    只在模型 HAD/HHAD 概率齐备时替换; 命中按模型 argmax 重算 (与市场口径一致)。
+    返回替换的场次数; 同时把市场原概率留作第 6 节对照。
+    """
+    if not snap_db or not os.path.exists(snap_db):
+        return 0
+    sys.path.insert(0, ROOT)
+    from data.pred_log import load_model_probs  # noqa: E402
+
+    idx = {(r['d'], r['mk']): r for r in recs if r.get('mk')}
+    n = 0
+    for s in load_model_probs(path=snap_db):
+        r = idx.get((s.get('match_date'), s.get('match_key')))
+        if not r or s.get('home_score') is None or s.get('away_score') is None:
+            continue
+        mh = s['probs'].get('HAD') or {}
+        mhh = s['probs'].get('HHAD') or {}
+        ph = [mh.get(k) for k in ('胜', '平', '负')]
+        phh = [mhh.get(k) for k in ('让胜', '让平', '让负')]
+        if any(v is None for v in ph + phh):
+            continue
+        if sum(ph) <= 0 or sum(phh) <= 0:
+            continue
+        r['mkt_p_had'], r['mkt_p_hhad'] = r['p_had'], r['p_hhad']
+        r['mkt_pmax_had'], r['mkt_pmax_hhad'] = r['pmax_had'], r['pmax_hhad']
+        r['mkt_hit_had'], r['mkt_hit_hhad'] = r['hit_had'], r['hit_hhad']
+        r['p_had'], r['p_hhad'] = ph, phh
+        r['pmax_had'], r['pmax_hhad'] = max(ph), max(phh)
+        r['hit_had'] = int(ph.index(max(ph)) == r['ai_had'])
+        r['hit_hhad'] = int(phh.index(max(phh)) == r['ai_hhad'])
+        r['src'] = 'model'
+        n += 1
+    return n
 
 
 def band_table(recs, pk, hk, edges):
@@ -149,15 +190,19 @@ def boot_delta(a, b, B=1000, seed=42):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--db', default=os.path.join(ROOT, 'predictions', 'historical_odds.db'))
+    ap.add_argument('--snap-db',
+                    default=os.path.join(ROOT, 'predictions', 'pred_snapshots.db'))
     ap.add_argument('--train-end', default='2026-01-01')
     ap.add_argument('--topk', default='1,2,3')
     args = ap.parse_args()
 
     recs = load_records(args.db)
+    n_model = overlay_model_probs(recs, args.snap_db)
     train = [r for r in recs if r['d'] < args.train_end]
     print('样本 %d 场 | 训练(<%s) %d 场' % (len(recs), args.train_end, len(train)))
+    print('概率来源: 生产模型 %d 场 / 市场 shin %d 场' % (n_model, len(recs) - n_model))
 
-    print('\n=== 1. 市场基准 (收盘赔率 argmax) ===')
+    print('\n=== 1. 基准 (argmax, 混合来源) ===')
     print('  HAD  %d/%d = %.2f%%' % (sum(r['hit_had'] for r in recs), len(recs),
                                      sum(r['hit_had'] for r in recs) / len(recs) * 100))
     print('  HHAD %d/%d = %.2f%%' % (sum(r['hit_hhad'] for r in recs), len(recs),
@@ -227,6 +272,20 @@ def main():
         lo, hi = boot_delta(da, db)
         print('  top%d  Δ=%+.2fpp  95%%CI[%+.2f, %+.2f]  天数=%d' % (
             k, (sum(da) / len(da) - sum(db) / len(db)) * 100, lo * 100, hi * 100, len(da)))
+
+    # 同一批场次: 生产模型 argmax vs 市场 argmax (只统计落盘模型概率齐备的场次)
+    model_recs = [r for r in recs if r.get('src') == 'model']
+    print('\n=== 6. 同场次 模型 vs 市场 argmax ===')
+    if not model_recs:
+        print('  无落盘模型概率样本 (先跑预测, 让 pred_snapshots.db 积累并结算)')
+        return
+    n = len(model_recs)
+    print('  n=%d 场%s' % (n, ' (不足 30 场, 仅作方向性参考)' if n < 30 else ''))
+    for label, hk, mhk in (('HAD', 'hit_had', 'mkt_hit_had'),
+                           ('HHAD', 'hit_hhad', 'mkt_hit_hhad')):
+        mh = sum(r[hk] for r in model_recs) / n * 100
+        kh = sum(r[mhk] for r in model_recs) / n * 100
+        print('  %-4s 模型 %5.1f%% / 市场 %5.1f%% / Δ%+.1fpp' % (label, mh, kh, mh - kh))
 
 
 if __name__ == '__main__':
