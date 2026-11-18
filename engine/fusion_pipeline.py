@@ -230,7 +230,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _lam_base = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
         # P3: 市场锚λ自适应 — 按模型/锚分歧度(最大单方向差)调节:
         # 分歧<8pp 互相印证 → 模型+0.10; >20pp 强分歧=不确定信号 → 退向市场-0.15
-        # (与禁平/偏离门槛"回跟市场"哲学一致), 基础限幅[0.25,0.65] (随后再整体收缩 2026-11-17)
+        # (与禁平/偏离门槛"回跟市场"哲学一致), 基础限幅[0.25,0.65]
         _div_pp = max(abs(a - b) for a, b in zip(_model_probs_pre, _mkt_anchor)) * 100
         if _div_pp < 8:
             _lam_m = _lam_base + 0.10
@@ -238,11 +238,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             _lam_m = _lam_base - 0.15
         else:
             _lam_m = _lam_base
-        # HAD 升级 (2026-11-17): verify_history 144 场实测, 概率质量随市场权重单调改善
-        # (RPS/LL 在再收缩 α≥0.3 起 bootstrap CI 不含 0, 按日期对半最优 α 均为 1.0),
-        # 且 argmax 与市场最热 97.2% 重合、命中无差异 → 取 α=0.6, 即模型权重整体 ×0.4,
-        # 限幅收紧到 [0.10, 0.30] (原 [0.25, 0.65])。
-        _lam_m = round(max(0.10, min(0.30, _lam_m * 0.4)), 2)
+        _lam_m = round(max(0.25, min(0.65, _lam_m)), 2)
         _market_first['lambda_model'] = _lam_m
         _market_first['lambda_base'] = _lam_base
         _market_first['divergence_pp'] = round(_div_pp, 1)
