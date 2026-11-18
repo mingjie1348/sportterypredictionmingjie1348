@@ -21,6 +21,13 @@ import re
 import sqlite3
 from datetime import datetime
 
+from engine.advanced_calibration import (
+    MIN_CALIB_BIAS_PP,
+    MIN_CALIB_BUCKET_N,
+    MIN_CALIB_TOTAL_SAMPLES,
+    wilson_ci,
+)
+
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(WORKSPACE, 'predictions', 'regression.db')
 OUT = os.path.join(WORKSPACE, 'predictions', 'model_calibration.json')
@@ -65,14 +72,9 @@ def main():
     ''').fetchall()
     print(f'[重标定] 加载 {len(rows)} 场验证数据')
 
-    old = {}
-    if os.path.exists(OUT):
-        with open(OUT, encoding='utf-8') as f:
-            old = json.load(f)
-
     # ===== 1. 概率修正 (置信度区间) =====
     # 每个bin: 加权命中数 / 加权总数 → 实际命中率; 模型标称 = bin中点附近的平均conf
-    bins_data = {}   # lbl → [w_hit, w_n, conf_sum_w, raw_n]
+    bins_data = {}   # lbl → [w_hit, w_n, conf_sum_w, raw_n, raw_hit]
     for md, probs, pred_dir, actual, hit, lg in rows:
         p = parse_probs(probs)
         if not p:
@@ -81,30 +83,62 @@ def main():
         for lo, hi, lbl in CONF_BINS:
             if lo <= conf < hi:
                 w = RECENT_WEIGHT if (md or '') >= DRIFT_POINT else 1.0
-                b = bins_data.setdefault(lbl, [0.0, 0.0, 0.0, 0])
+                b = bins_data.setdefault(lbl, [0.0, 0.0, 0.0, 0, 0])
                 b[0] += (hit or 0) * w
                 b[1] += w
                 b[2] += conf * w
                 b[3] += 1
+                b[4] += (hit or 0)
                 break
+
+    gates = {
+        'min_total_samples': MIN_CALIB_TOTAL_SAMPLES,
+        'min_bucket_n': MIN_CALIB_BUCKET_N,
+        'min_bias_pp': MIN_CALIB_BIAS_PP,
+        'require_ci_excludes_zero': True,
+        'ci_basis': 'bias_pp = 实际命中率 - 标称概率',
+        'total_samples': len(rows),
+        'total_ok': len(rows) >= MIN_CALIB_TOTAL_SAMPLES,
+    }
 
     prob_corr = {}
     for lbl in ['0-25%', '25-35%', '35-45%', '45-55%', '55-65%', '65-75%', '75-85%', '85-100%']:
-        if lbl not in bins_data or bins_data[lbl][1] < 5:
-            # 样本不足, 保留旧因子
-            if 'probability_correction' in old and lbl in old['probability_correction']:
-                prob_corr[lbl] = old['probability_correction'][lbl]
+        if lbl not in bins_data:
             continue
-        w_hit, w_n, conf_sum, raw_n = bins_data[lbl]
+        w_hit, w_n, conf_sum, raw_n, raw_hit = bins_data[lbl]
         actual_rate = w_hit / w_n
         nominal = conf_sum / w_n
         bias_pp = (actual_rate - nominal) * 100   # 负=模型高估
+        lo_act, hi_act = wilson_ci(raw_hit, raw_n)
+        # 偏差(bias_pp)的 95%CI = 实际命中率 CI 平移标称值 (标称视为点估计);
+        # 判定"不跨0"必须用偏差 CI, 而不是实际命中率 CI (后者恒远离0, 门槛会失效)
+        ci_lo = ci_hi = None
+        if lo_act is not None:
+            ci_lo, ci_hi = (lo_act - nominal) * 100, (hi_act - nominal) * 100
+        # 门槛: 总样本 / 单桶 n / 偏差 CI 不跨 0 / 偏差超阈值, 全部满足才给非零因子
+        if not gates['total_ok']:
+            applied, reason = False, f"总样本{len(rows)}<门槛{MIN_CALIB_TOTAL_SAMPLES}"
+        elif raw_n < MIN_CALIB_BUCKET_N:
+            applied, reason = False, f"桶样本{raw_n}<门槛{MIN_CALIB_BUCKET_N}"
+        elif ci_lo is None:
+            applied, reason = False, "偏差95%CI不可计算"
+        elif ci_lo <= 0 <= ci_hi:
+            applied, reason = False, f"偏差95%CI[{ci_lo:+.1f},{ci_hi:+.1f}]pp跨0"
+        elif abs(bias_pp) <= MIN_CALIB_BIAS_PP:
+            applied, reason = False, f"偏差{bias_pp:+.1f}pp未超{MIN_CALIB_BIAS_PP}pp"
+        else:
+            applied, reason = True, None
+        factor = round(actual_rate / nominal, 3) if (applied and nominal > 0.05) else 1.0
         prob_corr[lbl] = {
             'n': raw_n,
             'nominal_pct': round(nominal * 100, 1),
             'actual_pct': round(actual_rate * 100, 1),
             'bias_pp': round(bias_pp, 1),
-            'correction_factor': round(actual_rate / nominal, 3) if nominal > 0.05 else 1.0,
+            'ci95_low_pp': round(ci_lo, 1) if ci_lo is not None else None,
+            'ci95_high_pp': round(ci_hi, 1) if ci_hi is not None else None,
+            'correction_factor': factor,
+            'applied': applied,
+            'gate_reason': reason,
         }
 
     # ===== 2. 方向修正 =====
@@ -155,11 +189,14 @@ def main():
     # ===== 汇总 =====
     all_hits = sum(1 for _, _, _, _, h, _ in rows if h)
     out = {
-        'version': 'Ultra 13.5',
+        'version': 'Ultra 13.6',
         'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         'description': ('模型校准偏差修正因子 — 漂移重标定版(清洁数据)。'
                         f'基于{len(rows)}场验证数据, {DRIFT_POINT}起样本×{RECENT_WEIGHT}权重。'
-                        f'漂移点由 drift_state.json 提供 (CUSUM检出)'),
+                        f'漂移点由 drift_state.json 提供 (CUSUM检出)。'
+                        f'应用门槛: 总样本≥{MIN_CALIB_TOTAL_SAMPLES}, 单桶n≥{MIN_CALIB_BUCKET_N}, '
+                        f'|偏差|>{MIN_CALIB_BIAS_PP}pp 且 95%CI 不跨0; 不满足则因子=1.0仅留诊断'),
+        'gates': gates,
         'drift_recalibration': {
             'triggered_by': 'CUSUM drift detection (v215_verify Ultra 8.0)',
             'drift_point': DRIFT_POINT,
@@ -169,6 +206,7 @@ def main():
         },
         'overall': {
             'model_hit_rate': round(all_hits / len(rows) * 100, 1) if rows else 0,
+            'samples': len(rows),
         },
         'probability_correction': prob_corr,
         'direction_correction': dir_corr,
@@ -179,10 +217,18 @@ def main():
         json.dump(out, f, ensure_ascii=False, indent=2)
     print(f'[重标定] 已写入 {OUT}')
     print(f"  总体命中率: {out['overall']['model_hit_rate']}%")
+    print(f"  应用门槛: 总样本 {len(rows)}/{MIN_CALIB_TOTAL_SAMPLES} "
+          f"({'达标' if gates['total_ok'] else '未达标 → 全部因子=1.0'}) | "
+          f"单桶n≥{MIN_CALIB_BUCKET_N} | |偏差|>{MIN_CALIB_BIAS_PP}pp 且 95%CI 不跨0")
     print('\n  概率修正 (置信度区间):')
+    print(f"    {'区间':>8} | {'n':>4} | {'标称%':>6} | {'实际%':>6} | {'偏差pp':>7} | "
+          f"{'偏差95%CIpp':>17} | {'因子':>6} | 状态")
     for lbl, v in prob_corr.items():
-        print(f"    {lbl}: 标称{v.get('nominal_pct','?')}% 实际{v.get('actual_pct','?')}% "
-              f"偏差{v['bias_pp']:+.1f}pp (n={v.get('n','?')})")
+        ci = (f"[{v['ci95_low_pp']:+.1f},{v['ci95_high_pp']:+.1f}]"
+              if v.get('ci95_low_pp') is not None else '-')
+        state = '应用' if v['applied'] else f"停用({v['gate_reason']})"
+        print(f"    {lbl:>8} | {v['n']:>4} | {v['nominal_pct']:>5.1f}% | {v['actual_pct']:>5.1f}% | "
+              f"{v['bias_pp']:>+7.1f} | {ci:>17} | {v['correction_factor']:>6.3f} | {state}")
     print('\n  方向修正:')
     for k, v in dir_corr.items():
         print(f"    {k}: 命中{v['hit_rate']}% vs总体{v['vs_overall_pp']:+.1f}pp (n={v['n']})")

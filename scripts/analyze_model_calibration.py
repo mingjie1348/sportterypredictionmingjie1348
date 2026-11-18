@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """
-模型校准偏差分析 (闭环验证) — Ultra 10.3
-========================================
-对比模型预测概率 vs 实际赛果，验证校准质量：
-1. 概率校准曲线 (Predicted vs Actual)
-2. 置信度校准 (confidence stars vs accuracy)
-3. 方向/联赛/赔率区间分层偏差
-4. 生成模型偏差修正因子
+市场概率校准诊断 (纯诊断, 只读) — Ultra 10.4
+============================================
+!! 本脚本不使用模型概率, 也不生成任何修正因子 !!
 
-数据源: historical_matches (有赔率+赛果的历史数据)
-方法: 使用 Shin method + 各层校准计算模型概率，与实际结果对比
+它从历史体彩赔率反推市场隐含概率 (Shin + 校准层), 再与实际赛果对比,
+只输出各置信桶的样本量 / 标称概率 / 实际命中 / 偏差 / 95% 置信区间,
+用于判断"市场概率本身偏不偏", 不用于生产校准。
+
+为什么不是模型概率:
+  - 输入只有 historical_matches.sp_had_h/d/a (体彩赔率), 该库无欧指列;
+  - 概率由 Shin 去水 + 联赛/赔率区间校准层得到, 与被评测对象同源;
+  - 实测其命中率/Brier/LogLoss 与 raw Shin 完全一致 (改进 0.0pp), 即未引入模型信息。
+
+输出: 仅 stdout。不写 predictions/model_calibration.json。
+生产校准因子的唯一写入者是 recalibrate_model.py (数据源 verify_history 真实模型概率)。
+
+约束: 只读打开数据库; 缺失一律不估算。
 """
 
 import json
@@ -21,7 +28,6 @@ from collections import defaultdict
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
-OUTPUT_PATH = os.path.join(_WORKSPACE, 'predictions', 'model_calibration.json')
 CALIB_PATH = os.path.join(_WORKSPACE, 'predictions', 'advanced_calibration.json')
 ODDS_MOVEMENT_PATH = os.path.join(_WORKSPACE, 'predictions', 'odds_movement_calibration.json')
 POOLS_PATH = os.path.join(_WORKSPACE, 'predictions', 'sporttery_pools_calibration.json')
@@ -32,9 +38,22 @@ def log(msg):
 
 
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    """只读连接: 纯诊断脚本不写任何库。"""
+    uri = 'file:' + DB_PATH.replace('\\', '/') + '?mode=ro'
+    conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def wilson_ci(k, n, z=1.96):
+    """二项比例 Wilson 95% 置信区间; n=0 返回 None。"""
+    if n <= 0:
+        return None
+    p = k / n
+    d = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / d
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, center - half), min(1.0, center + half)
 
 
 def shin_method(odds):
@@ -95,9 +114,11 @@ def load_calibration():
 
 
 def compute_model_prob(home_odds, draw_odds, away_odds, league, cal):
-    """模拟模型概率计算流程 (简化版, 仅包含核心校准层)
+    """市场隐含概率 (Shin + 校准层) — 注意: 不是生产模型概率
 
-    返回: [pw, pd, pl] 模型概率
+    输入只有体彩三项赔率, 输出与被评测对象同源, 因此只能用于诊断
+    "市场概率自身偏不偏", 不能当作模型概率, 也不能据此产出修正因子。
+    返回: [pw, pd, pl] (缺失返回 None, 不估算)
     """
     if home_odds <= 1 or draw_odds <= 1 or away_odds <= 1:
         return None
@@ -253,11 +274,15 @@ def compute_calibration_analysis(c, cal):
         avg_predicted = sum(r['model_conf'] for r in bin_records) / n_bin
         avg_model_ll = sum(r['model_ll'] for r in bin_records) / n_bin
         avg_raw_ll = sum(r['raw_ll'] for r in bin_records) / n_bin
+        ci = wilson_ci(n_correct, n_bin)
         calibration_curve[label] = {
             'n': n_bin,
             'avg_predicted_pct': round(avg_predicted * 100, 1),
             'actual_rate_pct': round(actual_rate * 100, 1),
             'bias_pp': round((actual_rate - avg_predicted) * 100, 1),
+            'ci95_low_pct': round(ci[0] * 100, 1),
+            'ci95_high_pct': round(ci[1] * 100, 1),
+            'ci95_width_pp': round((ci[1] - ci[0]) * 100, 1),
             'n_correct': n_correct,
             'model_log_loss': round(avg_model_ll, 4),
             'raw_shin_log_loss': round(avg_raw_ll, 4),
@@ -433,108 +458,66 @@ def compute_calibration_analysis(c, cal):
 
 
 def print_report(results):
-    """打印分析报告"""
+    """打印诊断报告 (只写 stdout, 不产出任何因子)"""
     print("")
-    print("=" * 70)
-    print("  模型校准偏差分析报告 (闭环验证) — Ultra 11.0")
-    print("=" * 70)
+    print("=" * 80)
+    print("  市场概率校准诊断报告 — 纯诊断, 不生成修正因子")
+    print("=" * 80)
 
     r = results
-    print(f"\n📊 验证样本: {r['total_matches']} 场")
-    print(f"  Shin命中率: {r['overall']['raw_shin_hit_rate']}%")
-    print(f"  模型命中率: {r['overall']['model_hit_rate']}%")
-    print(f"  改进: {r['overall']['hit_rate_improvement_pp']:+.1f}pp")
-    print(f"\n  Brier:    模型{r['overall']['model_brier_score']} vs Shin {r['overall']['raw_shin_brier_score']} "
-          f"({r['overall']['brier_improvement']:+.1f}%)")
-    print(f"  Log Loss: 模型{r['overall']['model_log_loss']} vs Shin {r['overall']['raw_shin_log_loss']} "
-          f"({r['overall']['log_loss_improvement']:+.1f}%)")
+    print(f"\n  诊断样本: {r['total_matches']} 场 (由体彩 sp_had 赔率反推, 非模型概率)")
+    print(f"  市场概率命中率: {r['overall']['raw_shin_hit_rate']}%")
+    print(f"  叠加校准层后的改进: {r['overall']['hit_rate_improvement_pp']:+.1f}pp "
+          f"(0.0 = 校准层未引入任何模型信息)")
+    print(f"  同源对照 Brier: 校准层{r['overall']['model_brier_score']} vs raw Shin "
+          f"{r['overall']['raw_shin_brier_score']}")
+    print(f"  同源对照 LogLoss: 校准层{r['overall']['model_log_loss']} vs raw Shin "
+          f"{r['overall']['raw_shin_log_loss']}")
 
-    print(f"\n【1. 概率校准曲线 + Log Loss】")
-    print(f"{'概率区间':>12} | {'样本':>5} | {'命中%':>6} | {'偏差pp':>7} | "
-          f"{'Model LL':>9} | {'Shin LL':>8} | {'ΔLL':>7}")
-    print("-" * 70)
+    print(f"\n【1. 置信桶校准 (样本 / 标称 / 实际 / 偏差 / 95%CI)】")
+    print(f"{'概率区间':>12} | {'样本':>5} | {'标称%':>6} | {'实际%':>6} | {'偏差pp':>7} | "
+          f"{'95%CI':>15} | {'CI宽pp':>6}")
+    print("-" * 80)
     for label, data in r['calibration_curve'].items():
-        print(f"{label:>12} | {data['n']:>5} | {data['actual_rate_pct']:>5.1f}% | "
-              f"{data['bias_pp']:>+7.1f} | {data['model_log_loss']:>9.4f} | "
-              f"{data['raw_shin_log_loss']:>8.4f} | {data['log_loss_delta']:>+7.4f}")
+        print(f"{label:>12} | {data['n']:>5} | {data['avg_predicted_pct']:>5.1f}% | "
+              f"{data['actual_rate_pct']:>5.1f}% | {data['bias_pp']:>+7.1f} | "
+              f"[{data['ci95_low_pct']:>4.1f},{data['ci95_high_pct']:>5.1f}] | "
+              f"{data['ci95_width_pp']:>6.1f}")
+    print("  注: n<30 时 CI 宽于 ±18pp, 不足以支撑系数拟合; 本脚本不拟合、不写因子。")
 
-    print(f"\n【2. 方向校准 + Log Loss】")
-    print(f"{'方向':>8} | {'样本':>5} | {'命中%':>6} | {'偏差pp':>7} | {'Model LL':>9}")
-    print("-" * 45)
+    print(f"\n【2. 方向诊断】")
+    print(f"{'方向':>8} | {'样本':>5} | {'标称%':>6} | {'实际%':>6} | {'偏差pp':>7}")
+    print("-" * 48)
     for dir_name, data in r['direction_calibration'].items():
-        print(f"{dir_name:>8} | {data['n']:>5} | {data['actual_rate']:>5.1f}% | "
-              f"{data['bias_pp']:>+7.1f} | {data['model_log_loss']:>9.4f}")
+        print(f"{dir_name:>8} | {data['n']:>5} | {data['avg_predicted']:>5.1f}% | "
+              f"{data['actual_rate']:>5.1f}% | {data['bias_pp']:>+7.1f}")
 
-    print(f"\n【3. 按联赛命中率 + Log Loss (Top 15)】")
-    print(f"{'联赛':>14} | {'样本':>5} | {'命中%':>6} | {'Model LL':>9} | {'Shin LL':>8} | {'ΔLL':>7}")
+    print(f"\n【3. 按联赛命中率 (Top 15)】")
+    print(f"{'联赛':>14} | {'样本':>5} | {'命中%':>6} | {'LogLoss':>8} | {'ΔLL vs Shin':>11}")
     print("-" * 60)
     for league, data in sorted(r['by_league'].items(), key=lambda x: -x[1]['n'])[:15]:
         hr = data['hit_rate'] * 100
         print(f"{league:>14} | {data['n']:>5} | {hr:>5.1f}% | "
-              f"{data['model_log_loss']:>9.4f} | {data['raw_shin_log_loss']:>8.4f} | "
-              f"{data['log_loss_delta']:>+7.4f}")
+              f"{data['model_log_loss']:>8.4f} | {data['log_loss_delta']:>+11.4f}")
 
-    print(f"\n【4. 按赔率区间命中率 + Log Loss】")
-    print(f"{'区间':>10} | {'样本':>5} | {'命中%':>6} | {'Model LL':>9} | {'Shin LL':>8} | {'ΔLL':>7}")
+    print(f"\n【4. 按赔率区间命中率】")
+    print(f"{'区间':>10} | {'样本':>5} | {'命中%':>6} | {'平均置信':>8} | {'ΔLL vs Shin':>11}")
     print("-" * 55)
     for label, data in r['by_odds_range'].items():
         hr = data['hit_rate'] * 100
         print(f"{label:>10} | {data['n']:>5} | {hr:>5.1f}% | "
-              f"{data['model_log_loss']:>9.4f} | {data['raw_shin_log_loss']:>8.4f} | "
-              f"{data['log_loss_delta']:>+7.4f}")
+              f"{data['avg_model_conf']*100:>7.1f}% | {data['log_loss_delta']:>+11.4f}")
 
     print("")
-    print("=" * 70)
-
-
-def generate_correction_factors(results):
-    """生成模型偏差修正因子"""
-    cf = {
-        'version': 'Ultra 10.3',
-        'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'description': '模型校准偏差修正因子 — 修正模型概率为实际校准概率',
-        'overall': {
-            'model_hit_rate': results['overall']['model_hit_rate'],
-            'brier_score': results['overall']['model_brier_score'],
-        },
-        'probability_correction': {},
-        'direction_correction': {},
-        'league_correction': {},
-    }
-
-    # 概率校准修正: 每个区间的偏差
-    for label, data in results['calibration_curve'].items():
-        if abs(data['bias_pp']) > 1:
-            cf['probability_correction'][label] = {
-                'bias_pp': data['bias_pp'],
-                'correction_factor': round(1 + data['bias_pp'] / 100 / (data['avg_predicted_pct'] / 100 + 0.001), 3),
-            }
-
-    # 方向校准修正
-    for dir_name, data in results['direction_calibration'].items():
-        if abs(data['bias_pp']) > 2:
-            cf['direction_correction'][dir_name] = {
-                'bias_pp': data['bias_pp'],
-            }
-
-    # 联赛命中率修正 (低于整体命中率的联赛需要额外关注)
-    overall_hr = results['overall']['model_hit_rate'] / 100
-    for league, data in results['by_league'].items():
-        if data['n'] >= 20:
-            hr_diff = data['hit_rate'] - overall_hr
-            if abs(hr_diff) > 0.03:  # 偏差>3pp
-                cf['league_correction'][league] = {
-                    'n': data['n'],
-                    'hit_rate': round(data['hit_rate'] * 100, 1),
-                    'vs_overall_pp': round(hr_diff * 100, 1),
-                }
-
-    return cf
+    print("=" * 80)
 
 
 def main():
-    print("\n🚀 模型校准偏差分析 (闭环验证) — Ultra 10.3")
+    print("\n市场概率校准诊断 (纯诊断, 只读) — Ultra 10.4")
     print("=" * 60)
+    print("  概率口径: 体彩 sp_had 赔率反推 (Shin + 校准层), 非生产模型概率")
+    print("  本脚本不写 predictions/model_calibration.json")
+    print("  生产校准因子唯一写入者: recalibrate_model.py (verify_history 真实模型概率)")
 
     conn = get_conn()
     c = conn.cursor()
@@ -545,28 +528,22 @@ def main():
     conn.close()
 
     if 'error' in results:
-        print(f"❌ 分析失败: {results['error']}")
+        print(f"  分析失败: {results['error']}")
         return
 
     print_report(results)
 
-    correction = generate_correction_factors(results)
-
-    with open(OUTPUT_PATH, 'w', encoding='utf-8') as f:
-        json.dump(correction, f, ensure_ascii=False, indent=2)
-    print(f"✅ 校准修正因子已保存: {OUTPUT_PATH}")
-
-    # 关键发现
-    print("\n🔥 关键发现:")
+    print("\n  关键发现 (仅诊断, 不产出因子):")
     cc = results['calibration_curve']
     for label, data in cc.items():
         if abs(data['bias_pp']) > 2:
-            print(f"  {label}: 偏差{data['bias_pp']:+.1f}pp ({data['n']}场)")
+            print(f"    {label}: 偏差{data['bias_pp']:+.1f}pp (n={data['n']}, "
+                  f"95%CI [{data['ci95_low_pct']:.1f},{data['ci95_high_pct']:.1f}])")
 
     dc = results['direction_calibration']
     for dir_name, data in dc.items():
         if abs(data['bias_pp']) > 2:
-            print(f"  {dir_name}方向: 偏差{data['bias_pp']:+.1f}pp ({data['n']}场)")
+            print(f"    {dir_name}方向: 偏差{data['bias_pp']:+.1f}pp (n={data['n']})")
 
 
 if __name__ == '__main__':

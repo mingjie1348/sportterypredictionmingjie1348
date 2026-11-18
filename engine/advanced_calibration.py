@@ -5,7 +5,68 @@
 """
 from __future__ import annotations
 
+import math
+
 from .odds import odds_bin as _default_odds_bin
+
+# ===== 校准因子应用门槛 (生成端 recalibrate_model.py 共用同一口径) =====
+# 1) 生成文件时总样本不足 MIN_CALIB_TOTAL_SAMPLES: 所有非零因子停用 (因子=1.0, 只留诊断)
+# 2) 单桶需同时满足 n >= MIN_CALIB_BUCKET_N 且偏差 95%CI 不跨 0, 才允许非零因子
+MIN_CALIB_TOTAL_SAMPLES = 1000
+MIN_CALIB_BUCKET_N = 30
+MIN_CALIB_BIAS_PP = 2.0
+_CALIB_CI_Z = 1.96
+
+
+def wilson_ci(k, n, z=_CALIB_CI_Z):
+    """二项比例 Wilson 95% 置信区间; n<=0 返回 (None, None)。"""
+    if not n or n <= 0:
+        return None, None
+    p = k / n
+    d = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / d
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, center - half), min(1.0, center + half)
+
+
+def calib_total_samples(model_calib):
+    """生成该文件时的有效样本总量; 缺失返回 None (不估算)。"""
+    if not model_calib:
+        return None
+    n = (model_calib.get('gates') or {}).get('total_samples')
+    if n is None:
+        n = (model_calib.get('drift_recalibration') or {}).get('samples_total')
+    try:
+        return int(n) if n is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def calib_gate(entry, total_samples):
+    """校准因子应用门槛。返回 (是否应用, 停用原因)。
+
+    缺失字段一律视为不满足 (缺失不估算); 原因文本仅用于诊断输出。
+    """
+    if not entry:
+        return False, '该桶无条目'
+    if total_samples is None:
+        return False, '缺少总样本数, 无法校验门槛'
+    if total_samples < MIN_CALIB_TOTAL_SAMPLES:
+        return False, f'总样本{total_samples}<门槛{MIN_CALIB_TOTAL_SAMPLES}'
+    if entry.get('applied') is False:
+        return False, str(entry.get('gate_reason') or '生成端已标记停用')
+    n = entry.get('n')
+    if n is None or n < MIN_CALIB_BUCKET_N:
+        return False, f'桶样本{n}<门槛{MIN_CALIB_BUCKET_N}'
+    lo, hi = entry.get('ci95_low_pp'), entry.get('ci95_high_pp')
+    if lo is None or hi is None:
+        return False, '缺少偏差95%CI'
+    if lo <= 0 <= hi:
+        return False, f'偏差95%CI[{lo:+.1f},{hi:+.1f}]pp跨0'
+    bias = entry.get('bias_pp')
+    if bias is None or abs(bias) <= MIN_CALIB_BIAS_PP:
+        return False, f'偏差{bias}pp未超{MIN_CALIB_BIAS_PP}pp'
+    return True, None
 
 
 def apply_advanced_calibration(probs, sp, had, hhad,
@@ -203,10 +264,9 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                     f'(原始{h2h_decayed["raw_total"]}场, 主胜率{d_h_rate:.0%})'
                 )
 
-    # --- 7. 模型校准偏差修正 (Ultra 10.3) ---
-    # 基于3290场历史数据的闭环验证:
-    #   模型在所有置信度区间系统性高估概率 (偏差-4.5~-6.8pp)
-    #   修正方式: 按置信度区间将预测概率向实际校准概率调整
+    # --- 7. 模型校准偏差修正 (应用门槛见 calib_gate) ---
+    # 门槛: 总样本<1000 → 全部停用; 单桶需 n≥30 且偏差 95%CI 不跨 0 且 |bias|>2pp。
+    # 任一条件不满足则因子视为 1.0, 只保留诊断信息, 不改概率。
     if model_calib:
         mc = model_calib.get('probability_correction', {})
         if mc:
@@ -222,10 +282,10 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                     break
             if bin_label and bin_label in mc:
                 entry = mc[bin_label]
-                bias_pp = entry.get('bias_pp', 0)
-                # Ultra 13.4: 门槛 50→8 (旧文件无n字段导致修正从未生效=死代码;
-                # 漂移重标定基于150场验证数据, 8场以上区间的偏差已可信)
-                if abs(bias_pp) > 2 and entry.get('n', 0) >= 8:
+                bias_pp = entry.get('bias_pp')
+                apply_ok, gate_reason = calib_gate(
+                    entry, calib_total_samples(model_calib))
+                if apply_ok:
                     correction = bias_pp / 100.0 * 0.5
                     # 将最高概率向实际校准方向调整
                     if conf == pw:
@@ -241,6 +301,9 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                         pw -= correction * 0.6
                         pd -= correction * 0.4
                     notes.append(f'模型校准: {bin_label}偏差{bias_pp:+.1f}pp→{correction*100:+.1f}pp修正')
+                elif entry.get('applied') is True:
+                    # 生成端标记可用、应用端被拦: 留痕便于定位口径不一致
+                    notes.append(f'模型校准停用({bin_label}): {gate_reason}')
 
     # 归一化 + 边界保护
     s = pw + pd + pl
