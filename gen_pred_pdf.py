@@ -232,7 +232,7 @@ def extract_match(data, match_id):
     tg_main = tg.get('main_display') or tg.get('main', '')
     tg_top3 = tg.get('top3', '')
 
-    hf = res.get('half_full', {})
+    hf = res.get('half_full') or {}
     hf_main = hf.get('main', '')
     hf_top3 = hf.get('top3', '')
 

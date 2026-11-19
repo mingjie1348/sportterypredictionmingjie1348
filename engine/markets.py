@@ -13,6 +13,49 @@ from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, LEAGUE_RHO_PARA
 from .stats import dynamic_dc_rho
 
 
+def _blend_crs_market(probs, crs_market, weight=0.5):
+    """比分矩阵与竞彩 CRS 市场分布按质量守恒融合 (CRS 专有)。
+
+    市场只列出部分比分; 三个"其他"桶齐全时, 用市场给出的列出/未列出质量比
+    重分配, 否则保持模型自身的列出质量、只在列出比分内部按条件概率融合。
+    任一必要数据缺失 → 原样返回, 不做估算。
+    """
+    listed = {s: p for s, p in (crs_market.get('market') or {}).items()
+              if s in probs and p > 0}
+    if len(listed) < 6:
+        return probs, False
+    model_listed = sum(probs[s] for s in listed)
+    market_listed = sum(listed.values())
+    if model_listed <= 0 or market_listed <= 0:
+        return probs, False
+
+    other_total = crs_market.get('other_total')
+    if other_total is not None:
+        target_listed = (1.0 - weight) * model_listed + weight * market_listed
+    else:
+        target_listed = model_listed
+    target_listed = min(max(target_listed, 1e-6), 1.0 - 1e-6)
+
+    new = dict(probs)
+    for s, p in listed.items():
+        model_cond = probs[s] / model_listed
+        market_cond = p / market_listed
+        new[s] = target_listed * ((1.0 - weight) * model_cond + weight * market_cond)
+
+    unlisted_mass = 1.0 - model_listed
+    if unlisted_mass > 1e-9:
+        scale = (1.0 - target_listed) / unlisted_mass
+        for s in new:
+            if s not in listed:
+                new[s] *= scale
+    total = sum(new.values())
+    if total <= 0:
+        return probs, False
+    for s in new:
+        new[s] /= total
+    return new, True
+
+
 def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
                    use_dc=True, league=None, mu=None, upgrades=None):
     """泊松比分矩阵 — 动态多盘口概率 + 按盘口方向过滤的比分推荐"""
@@ -127,14 +170,49 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
     }
 
 
-def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
-    """半全场胜平负概率计算"""
-    ht_ratio = LEAGUE_HT_RATIO.get(league, 0.45) if league else 0.45
+def apply_crs_market(scores, crs_market):
+    """把竞彩比分市场分布融合进 CRS 专用网格 (CRS 专有)。
+
+    只更新 CRS 输出 (all_probs/top5/top3), 不改 poisson_wdl/hhad_wdl,
+    避免比分盘污染胜平负与让球玩法。缺失或无法融合时原样返回。
+    """
+    if not crs_market or not isinstance(scores, dict):
+        return scores, False
+    base = scores.get('all_probs')
+    if not base:
+        return scores, False
+    blended, used = _blend_crs_market(base, crs_market)
+    if not used:
+        return scores, False
+    out = dict(scores)
+    out['all_probs'] = blended
+    sorted_all = sorted(blended.items(), key=lambda x: x[1], reverse=True)
+    out['top5_raw'] = [[s, round(p * 100, 1)] for s, p in sorted_all[:5]]
+    out['top3_filtered'] = [[s, round(p * 100, 1)] for s, p in sorted_all[:3]]
+    out['high_top3'] = [[s, round(p * 100, 1)] for s, p in sorted_all[:3]]
+    out['crs_market_used'] = True
+    return out, True
+
+
+def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None,
+                      hafu_market=None, ht_ratio_home=None, ht_ratio_away=None,
+                      ht_transition=None):
+    """半全场胜平负概率计算 (HAFU 专有数据基础)
+
+    半场进球占比优先级: 球队级 > 联赛级; 两侧都取不到时返回 None,
+    不再用 0.45 固定值兜底。HAFU 九格按自身市场/联赛转移校准,
+    HAD 仅在没有 HAFU 市场数据时作为软锚 (权重 0.5)。
+    """
+    _league_ratio = LEAGUE_HT_RATIO.get(league) if league else None
+    _h_ratio = ht_ratio_home if ht_ratio_home is not None else _league_ratio
+    _a_ratio = ht_ratio_away if ht_ratio_away is not None else _league_ratio
+    if _h_ratio is None or _a_ratio is None:
+        return None
     _league_rho = LEAGUE_RHO_PARAM.get(league)  # P-B: None 时走原启发式 (零变化)
-    lam_h_half = lam_h * ht_ratio
-    lam_a_half = lam_a * ht_ratio
-    lam_h_second = lam_h * (1.0 - ht_ratio)
-    lam_a_second = lam_a * (1.0 - ht_ratio)
+    lam_h_half = lam_h * _h_ratio
+    lam_a_half = lam_a * _a_ratio
+    lam_h_second = lam_h * (1.0 - _h_ratio)
+    lam_a_second = lam_a * (1.0 - _a_ratio)
 
     total_lam = lam_h + lam_a
     r_base = LEAGUE_R_PARAM.get(league, 0)
@@ -233,56 +311,51 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
             combo_key = f"{ht_result}{ft_result}"
             combos[combo_key] += ht_p * sh_p
 
-    if fused_wdl and len(fused_wdl) == 3 and sum(fused_wdl) > 0.5:
-        model_ft = {'胜': 0.0, '平': 0.0, '负': 0.0}
-        for (ht_h, ht_a), ht_p in ht_probs.items():
-            if ht_p < 1e-9:
+    # HAFU 专有: 联赛 HT→FT 条件分布校准 (逐半场方向, 缺失跳过)
+    _ft_code = {'胜': 'H', '平': 'D', '负': 'A'}
+    _transition_used = False
+    if ht_transition and ht_transition.get('probs'):
+        for ht_label, ht_code in (('胜', 'H'), ('平', 'D'), ('负', 'A')):
+            row_keys = [k for k in combos if k[0] == ht_label]
+            row_total = sum(combos[k] for k in row_keys)
+            target = ht_transition['probs'].get(ht_code)
+            if row_total <= 0 or not target:
                 continue
-            if ht_h != ht_a and ht_p >= _HTL_HIGH_PROB_THRESHOLD:
-                if ht_h > ht_a:
-                    adj_sh_h = lam_h_second * 0.90
-                    adj_sh_a = lam_a_second * 1.10
-                else:
-                    adj_sh_h = lam_h_second * 1.10
-                    adj_sh_a = lam_a_second * 0.90
-                sh_probs = {}
-                for i in range(8):
-                    for j in range(8):
-                        sh_probs[(i, j)] = negbin_pmf(i, adj_sh_h, r=r_second) * negbin_pmf(j, adj_sh_a, r=r_second)
-                rho = dynamic_dc_rho(adj_sh_h, adj_sh_a, league_rho=_league_rho)
-                if (0, 0) in sh_probs:
-                    sh_probs[(0, 0)] *= (1 - adj_sh_h * adj_sh_a * rho)
-                if (1, 0) in sh_probs:
-                    sh_probs[(1, 0)] *= (1 + adj_sh_a * rho)
-                if (0, 1) in sh_probs:
-                    sh_probs[(0, 1)] *= (1 + adj_sh_h * rho)
-                if (1, 1) in sh_probs:
-                    sh_probs[(1, 1)] *= (1 - rho)
-                sh_total = sum(sh_probs.values())
-                if sh_total > 0:
-                    for k in sh_probs:
-                        sh_probs[k] /= sh_total
-            else:
-                sh_probs = sh_probs_base
+            t_sum = sum(target.values())
+            if t_sum <= 0:
+                continue
+            for k in row_keys:
+                model_share = combos[k] / row_total
+                market_share = target.get(_ft_code[k[1]], 0.0) / t_sum
+                combos[k] = row_total * (0.5 * model_share + 0.5 * market_share)
+        _transition_used = True
 
-            for (sh_h, sh_a), sh_p in sh_probs.items():
-                if sh_p < 1e-9:
-                    continue
-                ft_h, ft_a = ht_h + sh_h, ht_a + sh_a
-                r = '胜' if ft_h > ft_a else ('平' if ft_h == ft_a else '负')
-                model_ft[r] += ht_p * sh_p
+    # HAFU 专有: 竞彩半全场九格市场融合; 有市场数据时不再用 HAD 缩放
+    _market_used = False
+    if hafu_market:
+        total_m = sum(hafu_market.values())
+        if total_m > 0:
+            for k in combos:
+                combos[k] = 0.5 * combos[k] + 0.5 * (hafu_market.get(k, 0.0) / total_m)
+            _market_used = True
 
+    # HAD 软锚: 仅在没有 HAFU 市场数据时, 把全场边际向 HAD 融合 50%
+    _had_anchor_used = False
+    if (not _market_used) and fused_wdl and len(fused_wdl) == 3 and sum(fused_wdl) > 0.5:
         fw = {'胜': fused_wdl[0], '平': fused_wdl[1], '负': fused_wdl[2]}
-        for key in combos:
-            ft_r = key[1]
-            mp = model_ft.get(ft_r, 0)
-            if mp > 0.01:
-                w = max(0.5, min(2.0, fw[ft_r] / mp))
-                combos[key] *= w
-        total_c = sum(combos.values())
-        if total_c > 0:
-            for key in combos:
-                combos[key] /= total_c
+        group_mass = {'胜': 0.0, '平': 0.0, '负': 0.0}
+        for k, p in combos.items():
+            group_mass[k[1]] += p
+        for k in combos:
+            g = k[1]
+            if group_mass[g] > 0:
+                combos[k] *= 0.5 + 0.5 * (fw[g] / group_mass[g])
+        _had_anchor_used = True
+
+    total_c = sum(combos.values())
+    if total_c > 0:
+        for k in combos:
+            combos[k] /= total_c
 
     sorted_combos = sorted(combos.items(), key=lambda x: x[1], reverse=True)
     top1 = sorted_combos[0]
@@ -292,12 +365,19 @@ def compute_half_full(lam_h, lam_a, fused_wdl=None, league=None):
         'main': f"{top1[0]}({top1[1] * 100:.1f}%)",
         'lam_half': f"{lam_h_half:.1f}/{lam_a_half:.1f}",
         'probs': dict(combos),
+        'ht_ratio_home': round(_h_ratio, 4),
+        'ht_ratio_away': round(_a_ratio, 4),
+        'ht_ratio_source': ('team' if (ht_ratio_home is not None or ht_ratio_away is not None)
+                            else 'league'),
+        'market_used': _market_used,
+        'transition_used': _transition_used,
+        'had_anchor_used': _had_anchor_used,
     }
 
 
 def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=None,
                         mu=None, upgrades=None, pools_calib=None,
-                        league_patterns_calib=None):
+                        league_patterns_calib=None, ttg_market=None, ttg_team=None):
     """总进球数概率计算"""
     # 泊松底 + DC (同 compute_scores, 2026-11-17): TTG-LL 1.8959→1.8900
     dc_probs, _ = compute_dc_matrix(
@@ -338,7 +418,13 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
     f_model = 0.55
     f_market = 0.45
 
-    if ttg_odds and isinstance(ttg_odds, dict) and len(ttg_odds) >= 6:
+    # TTG 专有市场源: 优先使用 engine.market_data 只取实际存在档位的 Shin 分布
+    market_map = None
+    market_depth = 0
+    if ttg_market and ttg_market.get('probs'):
+        market_map = ttg_market['probs']
+        market_depth = ttg_market.get('depth') or len(market_map)
+    elif ttg_odds and isinstance(ttg_odds, dict) and len(ttg_odds) >= 6:
         ttg_keys = [0, 1, 2, 3, 4, 5, 6, 7]
         odds_list = [ttg_odds.get(k, 0) for k in ttg_keys]
         odds_list = [o for o in odds_list if o > 1]
@@ -350,34 +436,31 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                 label = f"{int(k)}球" if int(k) < 7 else "7+球"
                 if i < len(market_probs):
                     market_map[label] = market_probs[i]
+            market_depth = len(odds_list)
 
-            if market_map:
-                xg_boost = 0.0
-                if xg_cv_quality is not None:
-                    xg_boost = min(0.10, xg_cv_quality * 0.12)
-                r_sample_boost = 0.0
-                _r_n = LEAGUE_R_N.get(league, 0)
-                if _r_n >= 100:
-                    r_sample_boost = 0.05
-                elif _r_n >= 50:
-                    r_sample_boost = 0.03
-                market_depth = len(odds_list)
-                if market_depth < 7:
-                    f_market_penalty = 0.05
-                else:
-                    f_market_penalty = 0.0
-                # 下限 0.50: 基础值已到 0.55, 保留市场浅薄时的 -0.05 惩罚有效
-                f_model = min(0.85, max(0.50, 0.55 + xg_boost + r_sample_boost - f_market_penalty))
-                f_market = 1.0 - f_model
+    if market_map:
+        xg_boost = 0.0
+        if xg_cv_quality is not None:
+            xg_boost = min(0.10, xg_cv_quality * 0.12)
+        r_sample_boost = 0.0
+        _r_n = LEAGUE_R_N.get(league, 0)
+        if _r_n >= 100:
+            r_sample_boost = 0.05
+        elif _r_n >= 50:
+            r_sample_boost = 0.03
+        f_market_penalty = 0.05 if market_depth < 7 else 0.0
+        # 下限 0.50: 基础值已到 0.55, 保留市场浅薄时的 -0.05 惩罚有效
+        f_model = min(0.85, max(0.50, 0.55 + xg_boost + r_sample_boost - f_market_penalty))
+        f_market = 1.0 - f_model
 
-                for label in goals_probs:
-                    if label in market_map:
-                        goals_probs[label] = goals_probs[label] * f_model + market_map[label] * f_market
+        for label in goals_probs:
+            if label in market_map:
+                goals_probs[label] = goals_probs[label] * f_model + market_map[label] * f_market
 
-                total = sum(goals_probs.values())
-                if total > 0:
-                    for k in goals_probs:
-                        goals_probs[k] /= total
+        total = sum(goals_probs.values())
+        if total > 0:
+            for k in goals_probs:
+                goals_probs[k] /= total
 
     # Step 3: 体彩TTG池校准
     if pools_calib:
@@ -404,6 +487,28 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
                         goals_probs[k] /= total
 
     # Step 5: 联赛实际进球分布校准
+    def _shift_big_share(target_big, weight):
+        """把 3+ 球总质量向目标占比移动; target 缺失时不做任何调整。"""
+        if target_big is None:
+            return
+        pred_big = sum(goals_probs.get(f"{k}球", 0) for k in range(3, 8))
+        big_gap = target_big - pred_big
+        if abs(big_gap) < 0.05:
+            return
+        corr = big_gap * weight
+        small_total = sum(goals_probs.get(f"{k}球", 0) for k in range(3))
+        big_factor = 1.0 + corr
+        small_factor = (1.0 - corr * (pred_big / small_total)) if small_total > 0 else 1.0
+        for k in range(3, 8):
+            label = f"{k}球" if k < 7 else "7+球"
+            goals_probs[label] *= big_factor
+        for k in range(3):
+            goals_probs[f"{k}球"] *= small_factor
+        total = sum(goals_probs.values())
+        if total > 0:
+            for k in goals_probs:
+                goals_probs[k] /= total
+
     if league_patterns_calib and league:
         lg_goal_dist = league_patterns_calib.get('part1_goal_distribution', {}).get(league)
         if not lg_goal_dist:
@@ -411,27 +516,14 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
             if lg_short != league:
                 lg_goal_dist = league_patterns_calib.get('part1_goal_distribution', {}).get(lg_short)
         if lg_goal_dist and lg_goal_dist.get('n', 0) >= 30:
-            actual_big = lg_goal_dist.get('big_rate_3plus', 0.5)
-            pred_big = sum(goals_probs.get(f"{k}球", 0) for k in range(3, 8))
-            big_gap = actual_big - pred_big
-            if abs(big_gap) >= 0.05:
-                corr = big_gap * 0.30
-                small_total = sum(goals_probs.get(f"{k}球", 0) for k in range(3))
-                if big_gap > 0:
-                    big_factor = 1.0 + corr
-                    small_factor = 1.0 - corr * (pred_big / small_total) if small_total > 0 else 1.0
-                else:
-                    big_factor = 1.0 + corr
-                    small_factor = 1.0 - corr * (pred_big / small_total) if small_total > 0 else 1.0
-                for k in range(3, 8):
-                    label = f"{k}球" if k < 7 else "7+球"
-                    goals_probs[label] *= big_factor
-                for k in range(3):
-                    goals_probs[f"{k}球"] *= small_factor
-                total = sum(goals_probs.values())
-                if total > 0:
-                    for k in goals_probs:
-                        goals_probs[k] /= total
+            _shift_big_share(lg_goal_dist.get('big_rate_3plus'), 0.30)
+
+    # Step 6: TTG 专有 — 球队总进球倾向校准 (主队主场/客队客场最近场次)
+    if ttg_team:
+        _h_rate = ttg_team.get('home_big_rate')
+        _a_rate = ttg_team.get('away_big_rate')
+        if _h_rate is not None and _a_rate is not None:
+            _shift_big_share((_h_rate + _a_rate) / 2.0, 0.25)
 
     sorted_goals = sorted(goals_probs.items(), key=lambda x: x[1], reverse=True)
     top1 = sorted_goals[0]
@@ -457,4 +549,6 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
         'lam_total': f"{total_lam:.1f}",
         'probs': dict(goals_probs),
         'fusion_weight': round(f_model, 3),
+        'market_used': bool(market_map),
+        'team_profile_used': bool(ttg_team),
     }

@@ -313,7 +313,7 @@ def rank_match(key, meta, result):
     # 额外信息
     goals = result.get('goals', {})
     score_info = result.get('score', {})
-    half_full = result.get('half_full', {})
+    half_full = result.get('half_full') or {}
     total_goals = result.get('total_goals', {})
     data_quality = result.get('data_quality', {})
     
@@ -568,7 +568,7 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
         # 额外信息
         goals = m.get('goals', {})
         score_info = m.get('score_info', {})
-        half_full = m.get('half_full', {})
+        half_full = m.get('half_full') or {}
         total_goals = m.get('total_goals', {})
         data_quality = m.get('data_quality', {})
         

@@ -23,6 +23,8 @@ from engine.hhad_pipeline import run_hhad_pipeline
 from engine.confidence_calc import run_confidence_calc
 from presentation.result_builder import build_match_result
 from engine.prob_state import ProbState
+from engine.market_data import build_market_features
+from engine.markets import apply_crs_market
 
 
 def predict_match(match_num, data, *, runtime):
@@ -67,6 +69,14 @@ def predict_match(match_num, data, *, runtime):
     ouzhi_change_str = _op['ouzhi_change_str']; _euro_anchor_src = _op['_euro_anchor_src']
     home_form = _op['home_form']; away_form = _op['away_form']
     home_form_cache = _op['home_form_cache']; away_form_cache = _op['away_form_cache']
+
+    # ===== 五玩法专有数据基础 (HHAD/CRS/TTG/HAFU 各自取数; 缺失为 None) =====
+    _mf = build_market_features(
+        sp, league=league, match_date=sp.get('match_date', ''),
+        home_team=sp.get('home', ''), away_team=sp.get('away', ''),
+        hhad=hhad, adv_calib=runtime['_ADV_CALIB'],
+        conn_fn=runtime['_get_adv_db'], variants_fn=runtime['team_name_variants'])
+    _crs_market = _mf.get('crs')
 
     # Step 6-7: λ计算全流程编排 (engine.lambda_pipeline)
     _lp = run_lambda_pipeline(
@@ -135,6 +145,10 @@ def predict_match(match_num, data, *, runtime):
     fuse_weights = _fp['fuse_weights']; model_agreement = _fp['model_agreement']
     js_agreement = _fp['js_agreement']; dq = _fp['dq']; _xg_is_proxy = _fp['_xg_is_proxy']
     scores = _fp['scores']; lam_h = _fp['lam_h']; lam_a = _fp['lam_a']
+    # CRS 专有: 竞彩比分盘只融合进 CRS 网格, 不回写 HAD/HHAD/TTG 的共享矩阵
+    scores, _crs_used = apply_crs_market(scores, _crs_market)
+    if _crs_used:
+        print("  [CRS] 竞彩比分盘已融合 (仅 CRS 输出)")
     lam_recalibrated = _fp['lam_recalibrated']; lam_calib_note = _fp['lam_calib_note']
     lam_h_orig = _fp['lam_h_orig']; lam_a_orig = _fp['lam_a_orig']
     cup_leg_penalty_info = _fp['cup_leg_penalty_info']
@@ -149,7 +163,8 @@ def predict_match(match_num, data, *, runtime):
     _sp = build_score_predictions(
         {'lam_h': lam_h, 'lam_a': lam_a, 'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
          'sp': sp, '_xg_data': _xg_data, '_xg_home': _xg_home, '_xg_away': _xg_away,
-         'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line},
+         'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line,
+         'market_features': _mf},
         mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
         pools_calib=runtime['_POOLS_CALIB'],
         league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'], state=state)
@@ -167,6 +182,7 @@ def predict_match(match_num, data, *, runtime):
         '_xg_is_proxy': _xg_is_proxy, '_ppda_stab_factor': _ppda_stab_factor,
         '_xg_missing': not _xg_home or not _xg_away,  # P2: xG完全缺失真实性降权
         'sp': sp,
+        'market_features': _mf,
     }
     _hhad = run_hhad_pipeline(
         _hhad_ctx,

@@ -316,7 +316,7 @@ def build_match_card(m, styles):
     # 额外信息
     goals = m.get('goals', {})
     score_info = m.get('score_info', {})
-    half_full = m.get('half_full', {})
+    half_full = m.get('half_full') or {}
     total_goals = m.get('total_goals', {})
     data_quality = m.get('data_quality', {})
 

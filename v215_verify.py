@@ -640,7 +640,7 @@ def verify_prediction(pred_data, result_data):
     total_goals_str = str(actual_total)
 
     # 半全场验证 (Pro 3.2)
-    pred_hf = pred.get('half_full', {})
+    pred_hf = pred.get('half_full') or {}
     pred_hf_main = pred_hf.get('main', '')  # 如 "胜胜(35.2%)"
     # 提取预测组合 (前两个字)
     pred_hf_combo = pred_hf_main[:2] if len(pred_hf_main) >= 2 else ''

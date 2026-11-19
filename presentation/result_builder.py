@@ -120,7 +120,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             tg_picks.sort(key=lambda x: x['prob'], reverse=True)
             if tg_picks:
                 sporttery_pools['ttg'] = tg_picks[:3]
-        if bonus.get('hafu') and half_full.get('probs'):
+        if bonus.get('hafu') and half_full and half_full.get('probs'):
             hf_margin = pool_margin_fn(list(bonus['hafu'].values()))
             hf_picks = []
             for name, o in bonus['hafu'].items():
@@ -282,6 +282,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             # 口径显式化: 比分大小方向 = 概率口径(P(总进球>盘口线)>50%), P5起为唯一权威口径
             'judge_basis': 'probability_gt_50',
             'judge_line': scores.get('market_gl'),
+            'crs_market_used': scores.get('crs_market_used', False),
             'judge_basis_note': (
                 f"概率口径: P(总进球>盘口线{scores.get('market_gl_str')})={scores['over_main']}%, >50%判{scores['main_dir']}"
                 f"; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
@@ -296,14 +297,19 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'reason': lam_calib_note if lam_recalibrated else '无冲突',
         },
         'goals': goals,
-        'half_full': {
+        'half_full': None if not half_full else {
             'main': half_full['main'],
             'top3': half_full['top3'],
             'recalibrated': lam_recalibrated,
+            'market_used': half_full.get('market_used', False),
+            'transition_used': half_full.get('transition_used', False),
+            'ht_ratio_source': half_full.get('ht_ratio_source'),
         },
         'total_goals': {
             'main': total_goals_pred['main'],
             'top3': total_goals_pred['top3'],
+            'market_used': total_goals_pred.get('market_used', False),
+            'team_profile_used': total_goals_pred.get('team_profile_used', False),
         },
         'market_gl_source': market_gl_source,
         'initial_gl': None if initial_goal_line is None else round(initial_goal_line, 2),

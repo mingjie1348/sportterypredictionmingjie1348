@@ -88,7 +88,21 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_elo = None
         if _elo_lam_h and _elo_lam_a:
             hhad_elo = poisson_hhad(_elo_lam_h, _elo_lam_a, handicap)
-        if hhad_elo:
+        # HHAD 专有: 让球线历史基率 (同联赛 × 同盘口线; 样本不足时该源为 None)
+        _prior = ((ctx.get('market_features') or {}).get('hhad') or {}).get('prior')
+        _prior_probs = _prior.get('probs') if isinstance(_prior, dict) else None
+        _prior_n = _prior.get('n', 0) if isinstance(_prior, dict) else 0
+        if _prior_probs and _prior_n >= 60:
+            w_prior = 0.05 + 0.10 * min(1.0, max(0.0, (_prior_n - 60) / 240.0))
+            if hhad_elo:
+                _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, hhad_elo, _prior_probs]
+                _wts = [w * (1.0 - w_prior) for w in _hhad_weights[:4]] + [w_prior]
+            else:
+                _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, _prior_probs]
+                _wts = [w * (1.0 - w_prior) for w in _hhad_weights[:3]] + [w_prior]
+            print(f"  [HHAD] 让球线历史基率 n={_prior_n} scope={_prior.get('scope')} "
+                  f"权重={w_prior:.3f}")
+        elif hhad_elo:
             _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, hhad_elo]
             _wts = _hhad_weights[:4]
         else:
@@ -106,6 +120,8 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                          'poisson': hhad_poisson_cal}
                 if hhad_elo:
                     _snap['elo'] = hhad_elo
+                if _prior_probs:
+                    _snap['line_prior'] = _prior_probs
                 state.set_hhad_matrix_sources(_snap)
             except Exception:
                 pass

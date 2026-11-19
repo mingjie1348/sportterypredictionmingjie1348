@@ -26,12 +26,22 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
     _xg_data = ctx['_xg_data']; _xg_home = ctx['_xg_home']; _xg_away = ctx['_xg_away']
     home_stats = ctx['home_stats']; away_stats = ctx['away_stats']
     market_goal_line = ctx['market_goal_line']
+    # 五玩法专有数据 (engine.market_data 构造; 缺失项为 None)
+    _mf = ctx.get('market_features') or {}
 
     # ===== 半全场胜平负 (体彩第五种玩法) =====
+    # HAFU 专有输入: 球队半场比例 + 联赛 HT→FT 转移 + 竞彩九格市场
+    _hafu = _mf.get('hafu') or {}
+    _hafu_team = _hafu.get('team') or {}
     half_full = half_full_fn(lam_h, lam_a, fused_wdl=[p1_w, p1_d, p1_l],
-                             league=sp.get('league', ''))
+                             league=sp.get('league', ''),
+                             hafu_market=_hafu.get('market'),
+                             ht_ratio_home=_hafu_team.get('home_ratio'),
+                             ht_ratio_away=_hafu_team.get('away_ratio'),
+                             ht_transition=_hafu.get('transition'))
 
     # ===== 总进球数 (体彩第三种玩法) =====
+    _ttg = _mf.get('ttg') or {}
     _ttg_odds = sp.get('sporttery_bonus', {}).get('ttg') if sp.get('sporttery_bonus') else None
     _xg_quality = _xg_data['cv_quality_avg'] if _xg_data else None
     total_goals_pred = total_goals_fn(lam_h, lam_a, ttg_odds=_ttg_odds,
@@ -39,7 +49,9 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
                                       xg_cv_quality=_xg_quality,
                                       mu=mu, upgrades=upgrades,
                                       pools_calib=pools_calib,
-                                      league_patterns_calib=league_patterns_calib)
+                                      league_patterns_calib=league_patterns_calib,
+                                      ttg_market=_ttg.get('market'),
+                                      ttg_team=_ttg.get('team'))
 
     # ===== 进球预期分析 (goals字段) =====
     total_expected = round(lam_h + lam_a, 1)
