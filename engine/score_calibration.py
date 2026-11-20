@@ -1,8 +1,10 @@
 """engine.score_calibration — 比分概率校准 (0-0低估修正 + M1派生字段同步)
 
-从 v215_e2e.py `predict_match` 迁入，行为完全一致。
+从 v215_e2e.py `predict_match` 迁入。
 当模型0-0概率低于市场隐含50%时，上调低进球区间概率，并同步更新
-WDL/top3/over_*/main_dir/high_dir/top3_filtered/high_top3 等全部派生字段。
+top3/over_*/main_dir/high_dir/top3_filtered/high_top3 等 CRS 派生字段。
+隔离约定: 不回写共享的 poisson_wdl — HAD/HHAD 的 poisson 源保持校准前口径,
+本校准只影响比分展示链路 (all_probs/CRS/大小球)。
 """
 from engine.scenario import detect_zero_zero_mispricing
 
@@ -60,11 +62,9 @@ def apply_zero_zero_calibration(scores, sp, market_goal_line, *,
         for k in _scores_probs:
             _scores_probs[k] /= _total_p
         scores['all_probs'] = _scores_probs
-        # 更新WDL概率 (round 替代 int, 保持与 compute_scores 一致)
-        w_new = sum(p for s, p in _scores_probs.items() if int(s[0]) > int(s[2]))
-        d_new = sum(p for s, p in _scores_probs.items() if int(s[0]) == int(s[2]))
-        l_new = sum(p for s, p in _scores_probs.items() if int(s[0]) < int(s[2]))
-        scores['poisson_wdl'] = [round(w_new * 100, 1), round(d_new * 100, 1), round(l_new * 100, 1)]
+        # 隔离: 不再回写 scores['poisson_wdl']。
+        # 该校准只服务比分/CRS 展示, HAD 与 HHAD 的 poisson 源必须保持
+        # compute_scores 的原始口径, 否则 0-0 修正会泄漏进 HAD 融合与星级。
         # 更新top3比分
         _sorted = sorted(_scores_probs.items(), key=lambda x: x[1], reverse=True)
         scores['top3'] = ' '.join(f'{s}:{p*100:.1f}' for s, p in _sorted[:3])
