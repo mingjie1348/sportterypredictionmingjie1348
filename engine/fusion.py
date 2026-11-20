@@ -6,6 +6,8 @@
 
 import math
 
+from engine.thresholds import GOAL_LINE_TWO_CAP_ODDS
+
 
 def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
                          hist_elo=False, xg_proxy=False, ppda_stab=0.0,
@@ -71,30 +73,57 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
 
 
 def infer_goal_line_from_had(had):
-    """P4: HHAD让球盘口缺失/为0时, 从HAD赔率反推让球档
+    """P4: HHAD让球盘口缺失/为0时, 从HAD赔率反推让球档 (收紧版)
 
     竞彩让球为整数档, 主胜赔率与让球数强相关:
-      主胜<1.40 → 让2球(-2); 1.40~1.80 → 让1球(-1)
-      主胜>4.00 → 受让2球(+2); 2.60~4.00 → 受让1球(+1)
-      其余 → 0 (不让球, 不强行推断)
-    返回: 推断的goalLine (整数); 赔率缺失或无效返回 None (不补 0 档);
-          主/客赔率均在中间区间时返回 0 (不让球, 不强行推断)
+      主胜<1.20 → 让2球(-2); <1.40 → 让1球(-1)
+      客胜<1.20 → 受让2球(+2); <1.80 → 受让1球(+1)
+      其余 → None (赔率均衡, 无法判断, 不按平手盘处理)
+    返回: 推断的goalLine; 赔率缺失/无效/均衡均返回 None (不补 0 档)
+    """
+    return infer_goal_line_from_had_detail(had)['goal_line']
+
+
+def infer_goal_line_from_had_detail(had):
+    """同 infer_goal_line_from_had, 额外返回可追溯的反推过程
+
+    返回 dict:
+      raw       反推原始档位 (可能被封顶/丢弃; 无法反推为 None)
+      goal_line 最终采用的档位 (None=跳过 HHAD)
+      capped    是否发生 ±2 → ±1 封顶
+      reason    诊断原因
     """
     h, a = (had or {}).get('h'), (had or {}).get('a')
-    # 缺失保留 None: 任一赔率缺失/非法即无法反推, 不把 None 当 0 参与比较
     if not isinstance(h, (int, float)) or not isinstance(a, (int, float)):
-        return None
+        return {'raw': None, 'goal_line': None, 'capped': False,
+                'reason': 'HAD赔率缺失或非数值'}
     if h <= 1 or a <= 1:
-        return None
+        return {'raw': None, 'goal_line': None, 'capped': False,
+                'reason': 'HAD赔率非法(<=1)'}
+
+    def _two_or_cap(raw, side_odds):
+        # ±2 仅当触发侧赔率 <1.20 时保留; 否则封顶 ±1
+        if side_odds < GOAL_LINE_TWO_CAP_ODDS:
+            return raw, False
+        return (raw // 2), True
+
     if h < 1.40:
-        return -2
+        gl, capped = _two_or_cap(-2, h)
+        return {'raw': -2, 'goal_line': gl, 'capped': capped,
+                'reason': f'主胜@{h:.2f}' + ('(封顶)' if capped else '')}
     if h < 1.80:
-        return -1
+        return {'raw': -1, 'goal_line': -1, 'capped': False,
+                'reason': f'主胜@{h:.2f}'}
     if a < 1.40:
-        return 2
+        gl, capped = _two_or_cap(2, a)
+        return {'raw': 2, 'goal_line': gl, 'capped': capped,
+                'reason': f'客胜@{a:.2f}' + ('(封顶)' if capped else '')}
     if a < 1.80:
-        return 1
-    return 0
+        return {'raw': 1, 'goal_line': 1, 'capped': False,
+                'reason': f'客胜@{a:.2f}'}
+    # 历史库中竞彩真实盘口从不出现 0; 赔率均衡时属"无法判断", 不再当成平手盘
+    return {'raw': 0, 'goal_line': None, 'capped': False,
+            'reason': f'赔率均衡(主{h:.2f}/客{a:.2f}), 无法判断盘口'}
 
 
 def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement,

@@ -6,7 +6,9 @@
 """
 from engine.math import shin_method, normalize
 from engine.form import exponential_decay_form
-from engine.fusion import infer_goal_line_from_had
+from engine.fusion import (infer_goal_line_from_had,
+                           infer_goal_line_from_had_detail)
+from engine.thresholds import GOAL_LINE_TWO_CAP_ODDS
 from engine.odds_calibration import (calibrate_shin_probs, calibrate_global_odds_bias,
                                       calibrate_odds_change_signal)
 
@@ -22,6 +24,7 @@ def _pos(v):
 def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
                       form_fn=exponential_decay_form,
                       infer_gl_fn=infer_goal_line_from_had,
+                      infer_detail_fn=infer_goal_line_from_had_detail,
                       calibrate_shin_fn=calibrate_shin_probs,
                       calibrate_global_fn=calibrate_global_odds_bias,
                       calibrate_change_fn=calibrate_odds_change_signal,
@@ -136,18 +139,41 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     # 真实 0(平手盘)是有效盘口, 不触发反推; 反推失败保持 None → 下游显式跳过 HHAD
     handicap = hhad.get('goalLine') if hhad else None
     if handicap is None and _had_ok:
-        _inferred_gl = infer_gl_fn(had)
-        if _inferred_gl not in (None, 0):
-            handicap = float(_inferred_gl)
+        if infer_gl_fn is infer_goal_line_from_had:
+            _inf = infer_detail_fn(had)
+        else:
+            # 外部注入的自定义反推函数: 只有最终值, 无过程元数据
+            _d = infer_gl_fn(had)
+            _inf = {'raw': _d, 'goal_line': _d, 'capped': False,
+                    'reason': 'custom_fn'}
+        _raw = _inf.get('raw')
+        _gl = _inf.get('goal_line')
+        if _gl is not None:
+            handicap = float(_gl)
             if hhad is not None:
                 hhad['goalLine'] = handicap
                 hhad['goalLine_inferred'] = True
-            print(f"  [HHAD] goalLine缺失, 从HAD赔率反推让球档: {int(handicap):+d} "
-                  f"(inferred, 主胜@{had['h']:.2f})")
+                hhad['goalLine_inferred_raw'] = _raw
+                hhad['goalLine_inferred_capped'] = bool(_inf.get('capped'))
+                hhad['goalLine_inferred_reason'] = _inf.get('reason')
+            if _inf.get('capped'):
+                print(f"  [HHAD] goalLine缺失, 反推={_raw:+d} → 封顶为 {_gl:+d} "
+                      f"(触发侧赔率≥{GOAL_LINE_TWO_CAP_ODDS:.2f}, 历史一致率仅~2%~18%) "
+                      f"[{_inf.get('reason')}]")
+            else:
+                print(f"  [HHAD] goalLine缺失, 反推={_gl:+d} "
+                      f"(inferred, {_inf.get('reason')})")
+            v611_notes.append(
+                f"HHAD盘口反推: {_raw:+d}→{_gl:+d}"
+                + ("(封顶)" if _inf.get('capped') else "")
+                + f" [{_inf.get('reason')}]")
         else:
-            print(f"  [HHAD] goalLine缺失且HAD反推失败 → handicap=None, 跳过HHAD市场")
+            _raw_txt = (f"{_raw:+d}" if _raw else "0") if isinstance(_raw, int) else "失败"
+            print(f"  [HHAD] goalLine缺失, 反推={_raw_txt} "
+                  f"({_inf.get('reason')}) → handicap=None, 跳过HHAD市场")
+            v611_notes.append(f"HHAD盘口反推跳过: {_inf.get('reason')}")
     elif handicap is None:
-        print(f"  [HHAD] goalLine缺失且HAD赔率不全无法反推 → handicap=None, 跳过HHAD市场")
+        print("  [HHAD] goalLine缺失且HAD赔率不全无法反推 → handicap=None, 跳过HHAD市场")
 
     if had and 'h' in had:
         _sel_odds = had_list[had_min_idx]
