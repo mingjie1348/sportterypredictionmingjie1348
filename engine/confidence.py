@@ -5,6 +5,7 @@
 """
 from engine.formatting import format_stars
 from engine.fusion import match_difficulty_score
+from engine.thresholds import STRONG_DISAGREEMENT_PP
 
 
 def calibrate_hit_rate(p):
@@ -202,7 +203,8 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         consistency_note = "HHAD未开盘"
 
     # Ultra 3.0: 比赛可预测性评分
-    difficulty = match_difficulty_score(had_probs, poisson_wdl, dq['score'], model_agreement)
+    difficulty = match_difficulty_score(had_probs, poisson_wdl, dq.get('score'),
+                                        model_agreement, notes=notes)
 
     had_conf = format_stars(had_conf_score)
     # Ultra 6.0: 历史规律反馈
@@ -349,12 +351,13 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         _div_pp = (abs(had_probs[had_min_idx] - _mkt_p) * 100
                    if _mkt_p is not None else None)
         _guard_ok = (odds is not None and 1.0 < odds <= 2.20
-                     and _div_pp is not None and _div_pp <= 5.0
+                     and _div_pp is not None and _div_pp <= STRONG_DISAGREEMENT_PP
                      and dq['score'] >= 80)
         if not _guard_ok:
             had_conf_score = 4.0
             notes.append(
-                f"[星级护栏] 顶档★★★★½需 赔率≤2.20(实际{odds}) · 模型-市场分歧≤5pp"
+                f"[星级护栏] 顶档★★★★½需 赔率≤2.20(实际{odds}) · 模型-市场分歧"
+                f"≤{STRONG_DISAGREEMENT_PP:.0f}pp"
                 f"(实际{'—' if _div_pp is None else f'{_div_pp:.1f}pp'}) · 数据质量≥80"
                 f"(实际{dq['score']}), 封顶★★★★")
 

@@ -15,6 +15,7 @@ from engine.calibration import calibrate_probabilities, post_fusion_draw_calibra
 from engine.advanced_calibration import apply_advanced_calibration
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.markets import compute_scores
+from engine.thresholds import MARKET_ANCHOR_AGREE_PP, MARKET_ANCHOR_STRONG_PP
 from engine.bma_weights import dirichlet_ci_from_sources
 from data.history import compute_rest_days, compute_form_score, compute_h2h
 
@@ -240,15 +241,21 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _market_first['enabled'] = True
         _model_probs_pre = [p1_w, p1_d, p1_l]
         _market_first['model_probs_pre'] = [round(x, 4) for x in _model_probs_pre]
-        _dq_s = dq.get('score', 55) if isinstance(dq, dict) else 55
+        # 缺失不取中值兜底: 按最低档 0 计 (低质量), 并显式记录缺失
+        if isinstance(dq, dict) and isinstance(dq.get('score'), (int, float)):
+            _dq_s = dq['score']
+        else:
+            _dq_s = 0
+            notes.append("⚠️市场锚: 数据质量缺失, 按最低档0处理 (不取55中值)")
         _lam_base = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
         # P3: 市场锚λ自适应 — 按模型/锚分歧度(最大单方向差)调节:
         # 分歧<8pp 互相印证 → 模型+0.10; >20pp 强分歧=不确定信号 → 退向市场-0.15
         # (与禁平/偏离门槛"回跟市场"哲学一致), 基础限幅[0.25,0.65]
+        # 阈值单一来源: engine.thresholds (数值锁定 8/20)
         _div_pp = max(abs(a - b) for a, b in zip(_model_probs_pre, _mkt_anchor)) * 100
-        if _div_pp < 8:
+        if _div_pp < MARKET_ANCHOR_AGREE_PP:
             _lam_m = _lam_base + 0.10
-        elif _div_pp > 20:
+        elif _div_pp > MARKET_ANCHOR_STRONG_PP:
             _lam_m = _lam_base - 0.15
         else:
             _lam_m = _lam_base

@@ -97,7 +97,8 @@ def infer_goal_line_from_had(had):
     return 0
 
 
-def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement):
+def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement,
+                           notes=None):
     """比赛可预测性评分 (Ultra 3.0)
 
     综合评估一场比赛的可预测性, 用于:
@@ -122,7 +123,13 @@ def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement):
     consistency_score = agreement * 100
 
     # 3. 数据质量 (0-100)
-    dq_score = data_quality if isinstance(data_quality, (int, float)) else 50
+    # 缺失不取中值兜底: 按最低档 0 计 (低质量), 并在诊断中显式记录缺失
+    if isinstance(data_quality, (int, float)):
+        dq_score = data_quality
+    else:
+        dq_score = 0
+        if notes is not None:
+            notes.append("[难度] 数据质量缺失, 按最低档0计入难度评分 (不取50中值)")
 
     # 4. 方向集中度: 熵的逆指标 (0-100)
     # 熵越低 → 概率越集中 → 越可预测

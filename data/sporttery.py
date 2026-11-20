@@ -123,8 +123,31 @@ def fetch_match_results(date_range):
                               detail=f'page={page}; {e}',
                               content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
             raise
-        val = data.get('value', {})
-        results = val.get('matchResult', [])
+        # 结构校验: 顶层可能不是对象
+        if not isinstance(data, dict):
+            fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.STRUCTURE_CHANGED,
+                              stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'page={page}; root_type={type(data).__name__}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            break
+        # 结构校验: value 可能为 null/数组/字符串, 直接 .get 会 AttributeError
+        val = data.get('value')
+        if not isinstance(val, dict):
+            fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.STRUCTURE_CHANGED,
+                              stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'page={page}; value_type={type(val).__name__}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            break
+        results = val.get('matchResult')
+        if not isinstance(results, list):
+            fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.STRUCTURE_CHANGED,
+                              stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'page={page}; matchResult_type={type(results).__name__}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+            break
         if not results:
             fetch_diag.record(SOURCE, 'sporttery_result_api', fetch_diag.RECORD_ABSENT,
                               stage='parse', url=SPORTTERY_RESULT_URL, http_status=200,
@@ -134,13 +157,18 @@ def fetch_match_results(date_range):
             break
 
         for m in results:
+            if not isinstance(m, dict):
+                continue
             key = m.get('matchNumStr', '')
             match_date = m.get('matchDate', '')
             if key:
                 if key not in all_results or match_date > all_results[key].get('matchDate', ''):
                     all_results[key] = m
 
-        total_pages = val.get('pages', 1)
+        try:
+            total_pages = int(val.get('pages') or 1)
+        except (TypeError, ValueError):
+            total_pages = 1
         if page >= total_pages:
             break
         page += 1
@@ -174,14 +202,20 @@ def _fetch_live_score(match_id):
                           url=ZQBFZB_LIVE_API_URL, fixture_id=match_id,
                           elapsed_ms=(time.perf_counter() - t0) * 1000, detail=detail)
         return None
-    if data.get('errorCode') != '0':
+    if not isinstance(data, dict) or data.get('errorCode') != '0':
         fetch_diag.record(SOURCE, 'sporttery_live_api', fetch_diag.FIELD_MISSING,
                           stage='parse', url=ZQBFZB_LIVE_API_URL, fixture_id=match_id,
                           elapsed_ms=(time.perf_counter() - t0) * 1000,
-                          detail=f'errorCode={data.get("errorCode")}',
+                          detail=('root_type=%s' % type(data).__name__)
+                          if not isinstance(data, dict) else f'errorCode={data.get("errorCode")}',
                           content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         return None
-    for item in data.get('value', []):
+    items = data.get('value')
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
         if item.get('matchId') == match_id:
             return {
                 'sectionsNo999': item.get('sectionsNo999', ''),
@@ -220,15 +254,31 @@ def fetch_zqbfzb_results(match_keys):
                           elapsed_ms=(time.perf_counter() - t0) * 1000, detail=detail)
         return {}
 
-    if data.get('errorCode') != '0':
+    if not isinstance(data, dict) or data.get('errorCode') != '0':
         fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.FIELD_MISSING,
                           stage='parse', url=ZQBFZB_API_URL, http_status=200,
                           elapsed_ms=(time.perf_counter() - t0) * 1000,
-                          detail=f'errorCode={data.get("errorCode")}',
+                          detail=('root_type=%s' % type(data).__name__)
+                          if not isinstance(data, dict) else f'errorCode={data.get("errorCode")}',
                           content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
         return {}
 
-    match_info_list = data.get('value', {}).get('matchInfoList', [])
+    val = data.get('value')
+    if not isinstance(val, dict):
+        fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.STRUCTURE_CHANGED,
+                          stage='parse', url=ZQBFZB_API_URL, http_status=200,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          detail=f'value_type={type(val).__name__}',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+        return {}
+    match_info_list = val.get('matchInfoList')
+    if not isinstance(match_info_list, list):
+        fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.STRUCTURE_CHANGED,
+                          stage='parse', url=ZQBFZB_API_URL, http_status=200,
+                          elapsed_ms=(time.perf_counter() - t0) * 1000,
+                          detail=f'matchInfoList_type={type(match_info_list).__name__}',
+                          content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
+        return {}
     if not match_info_list:
         fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.RECORD_ABSENT,
                           stage='parse', url=ZQBFZB_API_URL, http_status=200,
@@ -239,7 +289,14 @@ def fetch_zqbfzb_results(match_keys):
 
     all_matches = {}
     for grp in match_info_list:
-        for m in grp.get('subMatchList', []):
+        if not isinstance(grp, dict):
+            continue
+        sub_list = grp.get('subMatchList')
+        if not isinstance(sub_list, list):
+            continue
+        for m in sub_list:
+            if not isinstance(m, dict):
+                continue
             key = m.get('matchNumStr', '')
             if key:
                 all_matches[key] = m
@@ -247,47 +304,62 @@ def fetch_zqbfzb_results(match_keys):
     results = {}
     for key in match_keys:
         m = all_matches.get(key)
-        if not m:
+        if not isinstance(m, dict):
+            continue
+        try:
+            results[key] = _parse_zqbfzb_match(key, m)
+        except Exception as e:
+            # 单场解析异常隔离到该场, 不影响整批; 与取数失败分开记录
+            fetch_diag.record(SOURCE, 'sporttery_zqbfzb_api', fetch_diag.PARSE_ERROR,
+                              stage='parse', url=ZQBFZB_API_URL, http_status=200,
+                              match_num=key,
+                              elapsed_ms=(time.perf_counter() - t0) * 1000,
+                              detail=f'{key}; {type(e).__name__}: {e}',
+                              content_type=(getattr(r, 'headers', None) or {}).get('Content-Type'))
             continue
 
-        score = m.get('sectionsNo999', '')
-        half = m.get('sectionsNo1', '')
-        status = m.get('matchStatusName', '')
-
-        if ':' not in score:
-            live = _fetch_live_score(m.get('matchId'))
-            if live:
-                score = live.get('sectionsNo999', score)
-                half = live.get('sectionsNo1', half)
-                if not status:
-                    status = live.get('matchStatusName', '')
-
-        result = {
-            'matchNumStr': key,
-            'homeTeam': m.get('homeTeamAllName') or m.get('homeTeamAbbName', ''),
-            'awayTeam': m.get('awayTeamAllName') or m.get('awayTeamAbbName', ''),
-            'leagueNameAbbr': m.get('leagueAbbName', ''),
-            'matchDate': m.get('matchDate', ''),
-            'sectionsNo999': score,
-            'sectionsNo1': half,
-            'h': m.get('h', ''),
-            'd': m.get('d', ''),
-            'a': m.get('a', ''),
-            'matchResultStatus': status,
-            'matchId': m.get('matchId'),
-            'source': 'zqbfzb',
-        }
-
-        if ':' in score:
-            parts = score.split(':')
-            h_s, a_s = int(parts[0]), int(parts[1])
-            result['winFlag'] = 'H' if h_s > a_s else ('D' if h_s == a_s else 'A')
-        else:
-            result['winFlag'] = ''
-
-        results[key] = result
-
     return results
+
+
+def _parse_zqbfzb_match(key, m):
+    """单场赛果转换 (纯解析, 不吞异常); 结构/比分非法由调用方隔离到该场"""
+    score = m.get('sectionsNo999', '')
+    half = m.get('sectionsNo1', '')
+    status = m.get('matchStatusName', '')
+
+    # score 可能为 None/字典, 先用类型守卫再判断是否含比分
+    if not isinstance(score, str) or ':' not in score:
+        live = _fetch_live_score(m.get('matchId'))
+        if live:
+            score = live.get('sectionsNo999', score)
+            half = live.get('sectionsNo1', half)
+            if not status:
+                status = live.get('matchStatusName', '')
+
+    result = {
+        'matchNumStr': key,
+        'homeTeam': m.get('homeTeamAllName') or m.get('homeTeamAbbName', ''),
+        'awayTeam': m.get('awayTeamAllName') or m.get('awayTeamAbbName', ''),
+        'leagueNameAbbr': m.get('leagueAbbName', ''),
+        'matchDate': m.get('matchDate', ''),
+        'sectionsNo999': score,
+        'sectionsNo1': half,
+        'h': m.get('h', ''),
+        'd': m.get('d', ''),
+        'a': m.get('a', ''),
+        'matchResultStatus': status,
+        'matchId': m.get('matchId'),
+        'source': 'zqbfzb',
+    }
+
+    if isinstance(score, str) and ':' in score:
+        parts = score.split(':')
+        h_s, a_s = int(parts[0]), int(parts[1])
+        result['winFlag'] = 'H' if h_s > a_s else ('D' if h_s == a_s else 'A')
+    else:
+        result['winFlag'] = ''
+
+    return result
 
 
 def _float_or_none(value):
@@ -336,24 +408,29 @@ def parse_result(match_data):
             'source': '500.com',
         }
 
-    full_score = match_data.get('sectionsNo999', '')
+    full_score = match_data.get('sectionsNo999')
     home_score = None
     away_score = None
-    if ':' in full_score:
+    # 结构校验 + 受保护 int(): 非字符串/非法比分 → None (走"数据未获取"分支), 不抛异常
+    if isinstance(full_score, str) and ':' in full_score:
         parts = full_score.split(':')
-        home_score = int(parts[0])
-        away_score = int(parts[1])
-    else:
-        match_score = match_data.get('matchScore', '')
-        if ':' in match_score:
+        try:
+            home_score, away_score = int(parts[0]), int(parts[1])
+        except (TypeError, ValueError):
+            home_score = away_score = None
+    if home_score is None:
+        match_score = match_data.get('matchScore')
+        if isinstance(match_score, str) and ':' in match_score:
             parts = match_score.split(':')
-            home_score = int(parts[0])
-            away_score = int(parts[1])
+            try:
+                home_score, away_score = int(parts[0]), int(parts[1])
+            except (TypeError, ValueError):
+                home_score = away_score = None
 
     half_score = match_data.get('sectionsNo1', '')
     # 半场缺失 → None (与真实半场 0:0 区分)
     half_home = half_away = None
-    if ':' in (half_score or ''):
+    if isinstance(half_score, str) and ':' in half_score:
         parts = str(half_score).split(':')
         try:
             half_home, half_away = int(parts[0]), int(parts[1])

@@ -697,18 +697,14 @@ def link_history():
     return n
 
 
-def record_snapshots(match_key, match_date, league, home, away, markets,
-                     engine_version=None, history_match_id=None,
-                     star_inputs=None):
-    """写入一场比赛的多市场快照 (幂等), 返回写入行数
+def _build_rows(match_key, match_date, league, home, away, markets,
+                engine_version=None, history_match_id=None, star_inputs=None):
+    """把一场比赛的各市场快照组装为待写入行 (纯组装, 不碰数据库)
 
-    markets: {market: {'probs', 'pick', 'pick_p', 'pick_odds', 'stars', 'handicap'}}
-    history_match_id: historical_matches.id, 未关联为 None
-    star_inputs: build_star_inputs 的结果, 逐市场行冗余存储 (每行自洽可查)
-    任何异常只打印一行警告, 绝不抛出。
+    缺失概率/主推的市场直接跳过 (逐市场可选); 任何字段缺失保持 None。
     """
     if not match_key or not isinstance(markets, dict) or not markets:
-        return 0
+        return []
     now = time.strftime('%Y-%m-%d %H:%M:%S')
     try:
         star_json = (json.dumps(star_inputs, ensure_ascii=False)
@@ -736,6 +732,21 @@ def record_snapshots(match_key, match_date, league, home, away, markets,
             _fnum(m.get('stars')), engine_version, now,
             history_match_id, star_json,
         ))
+    return rows
+
+
+def record_snapshots(match_key, match_date, league, home, away, markets,
+                     engine_version=None, history_match_id=None,
+                     star_inputs=None):
+    """写入一场比赛的多市场快照 (幂等), 返回写入行数
+
+    markets: {market: {'probs', 'pick', 'pick_p', 'pick_odds', 'stars', 'handicap'}}
+    history_match_id: historical_matches.id, 未关联为 None
+    star_inputs: build_star_inputs 的结果, 逐市场行冗余存储 (每行自洽可查)
+    任何异常只打印一行警告, 绝不抛出。
+    """
+    rows = _build_rows(match_key, match_date, league, home, away, markets,
+                       engine_version, history_match_id, star_inputs)
     if not rows:
         return 0
     try:
@@ -752,40 +763,97 @@ def record_snapshots(match_key, match_date, league, home, away, markets,
 
 
 def log_pred_snapshots(pred_data):
-    """把一次预测产物中的五市场概率写入快照库, 返回写入行数
+    """把一次预测产物中的五市场概率写入快照库 (整批一个事务)
 
-    与 data.hhad_log.log_pred_snapshots 同风格: 缺 meta 的场次跳过,
+    返回 dict:
+      written       成功写入行数
+      total_matches 参与批次的场次数
+      ok_matches    成功场次数
+      failed        [{'match_key', 'error'}] 失败场次明细
+      batch_ok      True=全部成功且有写入; 部分失败/全失败均为 False
+    调用方据此区分"全失败"(written=0 且 failed 含全部场次) 与"部分成功"。
+    单场解析/写库异常只回滚该场 (SAVEPOINT), 其余场次继续, 最后统一 commit;
+    整批提交失败则整体回滚并把 written/ok_matches 归零。
     任何异常只打印警告, 绝不抛出 (保存预测文件不能因数据层失败而中断)。
     """
-    n = 0
-    try:
-        if not isinstance(pred_data, dict):
-            return 0
-        results = pred_data.get('results') or {}
-        meta = pred_data.get('meta') or {}
-        ver = pred_data.get('engine_version')
-        for match_key, res in results.items():
-            if not isinstance(res, dict):
-                continue
-            m = meta.get(match_key) or {}
-            home, away = m.get('home'), m.get('away')
-            match_date = m.get('match_date')
-            if not (home and away and match_date):
-                continue
+    stats = {'written': 0, 'total_matches': 0, 'ok_matches': 0,
+             'failed': [], 'batch_ok': False}
+    if not isinstance(pred_data, dict):
+        return stats
+    results = pred_data.get('results') or {}
+    meta = pred_data.get('meta') or {}
+    ver = pred_data.get('engine_version')
+
+    tasks = []
+    for match_key, res in results.items():
+        stats['total_matches'] += 1
+        if not isinstance(res, dict):
+            stats['failed'].append({'match_key': match_key, 'error': 'result_not_dict'})
+            continue
+        m = meta.get(match_key) or {}
+        home, away = m.get('home'), m.get('away')
+        match_date = m.get('match_date')
+        if not (home and away and match_date):
+            stats['failed'].append({'match_key': match_key,
+                                    'error': 'meta_missing(home/away/match_date)'})
+            continue
+        try:
             markets = build_markets(res)
-            if not markets:
-                continue
-            n += record_snapshots(
-                match_key, match_date, m.get('league'), home, away, markets, ver,
-                history_match_id=resolve_history_match_id(match_date, match_key),
-                star_inputs=build_star_inputs(res, m.get('league'), m))
-            # λ 冲突 A/B: 旧网格/旧λ + 四玩法完整分布另行归档 (无冲突不写)
-            record_shadow_grid(match_key, match_date, m.get('league'), home, away,
-                               res, ver)
+        except Exception as e:
+            stats['failed'].append({'match_key': match_key, 'error': f'build_markets: {e}'})
+            continue
+        tasks.append((match_key, match_date, m, res, markets))
+
+    if not tasks:
+        stats['batch_ok'] = not stats['failed']
+        return stats
+
+    try:
+        conn = connect()
     except Exception as e:
-        print(f"[快照] 记录失败(已忽略): {e}")
-        return 0
-    return n
+        print(f"[快照] 连接失败(已忽略): {e}")
+        stats['failed'].append({'match_key': '<db>', 'error': f'connect: {e}'})
+        return stats
+
+    try:
+        for match_key, match_date, m, res, markets in tasks:
+            conn.execute('SAVEPOINT match_snap')
+            try:
+                rows = _build_rows(
+                    match_key, match_date, m.get('league'), m.get('home'), m.get('away'),
+                    markets, ver,
+                    history_match_id=resolve_history_match_id(match_date, match_key),
+                    star_inputs=build_star_inputs(res, m.get('league'), m))
+                if rows:
+                    conn.executemany(_UPSERT, rows)
+                conn.execute('RELEASE match_snap')
+                stats['written'] += len(rows)
+                stats['ok_matches'] += 1
+            except Exception as e:
+                conn.execute('ROLLBACK TO match_snap')
+                conn.execute('RELEASE match_snap')
+                stats['failed'].append({'match_key': match_key, 'error': str(e)})
+                print(f"[快照] {match_key} 写入失败(该场回滚, 其余继续): {e}")
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        print(f"[快照] 整批提交失败(已回滚): {e}")
+        stats['written'] = 0
+        stats['ok_matches'] = 0
+        stats['failed'].append({'match_key': '<batch>', 'error': f'commit: {e}'})
+    finally:
+        conn.close()
+
+    # λ 冲突 A/B 归档: 独立连接, 在主事务提交后执行 (无冲突不写)
+    for match_key, match_date, m, res, _ in tasks:
+        try:
+            record_shadow_grid(match_key, match_date, m.get('league'),
+                               m.get('home'), m.get('away'), res, ver)
+        except Exception as e:
+            print(f"[快照] {match_key} λ冲突归档失败(已忽略): {e}")
+
+    stats['batch_ok'] = (not stats['failed']) and stats['written'] > 0
+    return stats
 
 
 def unsettled(limit=None, include_today=False):

@@ -46,6 +46,8 @@ EMPTY_BUT_HEALTHY = 'empty_but_healthy'
 RECORD_ABSENT = 'record_absent'
 NOT_FOUND = 'not_found'
 INVALID_JSON = 'invalid_json'
+# 解析异常 (结构/字段可读但单场转换失败), 与取数失败(http/timeout/dns)区分
+PARSE_ERROR = 'parse_error'
 LEGACY_FALLBACK = 'legacy_fallback'
 SOURCE_UNAVAILABLE = 'source_unavailable'
 

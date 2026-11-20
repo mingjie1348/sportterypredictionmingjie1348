@@ -92,7 +92,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
         odds_bin_fn: 赔率分箱函数, 默认 engine.odds.odds_bin
     """
     if not adv_calib:
-        return probs, []
+        return probs, ['校准跳过: 无高级标定参数(adv_calib)']
     if odds_bin_fn is None:
         odds_bin_fn = _default_odds_bin
 
@@ -123,6 +123,8 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     # --- 2. 休息天数效应 ---
     if rest_days_fn is not None:
         home_rest, away_rest = rest_days_fn(home_team, away_team, match_date)
+        if home_rest is None or away_rest is None:
+            notes.append('校准跳过[休息天数]: 缺主/客休息天数')
         if home_rest is not None and away_rest is not None:
             rest_diff_data = adv_calib.get('rest_days', {}).get('rest_diff', {}).get(league)
             if rest_diff_data:
@@ -169,6 +171,8 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                 pd -= bias * 0.30
                 if abs(bias) > 0.05:
                     notes.append(f'球队偏差: {away_team}(客){a_label} {bias:+.0%}')
+    else:
+        notes.append('校准跳过[球队偏差]: HAD赔率缺失')
 
     # --- 4. 跨市场一致性信号 ---
     cross_market_cal = adv_calib.get('cross_market', {})
@@ -197,6 +201,15 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                             notes.append(f'跨市场矛盾: HAD与盘口不一致→主{h_shift*100:+.0f}pp')
             except (ValueError, TypeError, KeyError, ZeroDivisionError):
                 pass
+        else:
+            if not (isinstance(home_odds, (int, float)) and home_odds > 1):
+                notes.append('校准跳过[跨市场]: HAD主赔缺失')
+            elif goal_line is None:
+                notes.append('校准跳过[跨市场]: 让球盘口缺失')
+            elif not goal_line:
+                notes.append('校准跳过[跨市场]: 盘口为0(按现有口径不参与)')
+    else:
+        notes.append('校准跳过[跨市场]: 缺 HAD 或 HHAD 盘口字段')
 
     # --- 5. 近期状态序列 ---
     if form_score_fn is not None:
@@ -216,12 +229,16 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                     pd -= h_shift * 0.35
                     if abs(h_shift) > 0.05:
                         notes.append(f'状态差异: 主{home_form:.1f}/客{away_form:.1f}→主{h_shift*100:+.0f}pp')
+        else:
+            notes.append('校准跳过[近期状态]: 缺主/客近5场状态')
+    else:
+        notes.append('校准跳过[近期状态]: 无数据源函数')
 
     # --- 6. H2H历史交锋 ---
     h2h = None
     if h2h_fn is not None:
         h2h = h2h_fn(home_team, away_team)
-        if h2h and h2h['total'] >= 2:
+        if h2h and h2h.get('total', 0) >= 2:
             total = h2h['total']
             h_rate = h2h['home_wins'] / total
             d_rate = h2h['draws'] / total
@@ -233,6 +250,10 @@ def apply_advanced_calibration(probs, sp, had, hhad,
             pl = pl * (1 - prior_w) + a_rate * prior_w
             if total >= 3:
                 notes.append(f'H2H: {h2h["home_wins"]}-{h2h["draws"]}-{h2h["away_wins"]}(n={total})')
+        else:
+            notes.append('校准跳过[H2H]: 交锋样本不足(<2场)')
+    else:
+        notes.append('校准跳过[H2H]: 无数据源函数')
 
     # --- 6b. H2H 时间衰减 (Ultra 6.12: qiumiwu 增强) ---
     qe = sp.get('qiumiwu_enhancements')
@@ -304,6 +325,15 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                 elif entry.get('applied') is True:
                     # 生成端标记可用、应用端被拦: 留痕便于定位口径不一致
                     notes.append(f'模型校准停用({bin_label}): {gate_reason}')
+                else:
+                    # 未应用的桶同样留痕, 避免"静默未校准"
+                    notes.append(f'模型校准未应用({bin_label}): {gate_reason}')
+            else:
+                notes.append(f'校准跳过[模型校准]: 无{bin_label or "匹配"}置信度区间标定桶')
+        else:
+            notes.append('校准跳过[模型校准]: 缺 probability_correction')
+    else:
+        notes.append('校准跳过[模型校准]: 无模型标定参数')
 
     # 归一化 + 边界保护
     s = pw + pd + pl

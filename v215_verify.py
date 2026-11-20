@@ -7003,14 +7003,8 @@ def main():
         print(f"  ✗ 自动结算未执行: {_e}")
 
 
-# M串N 容错串关表 (与 v215_simulate.PARLAY_FOLDS 保持一致)
-_PARLAY_FOLDS = {
-    2: {'2串1': [2]},
-    3: {'3串1': [3], '3串3': [2], '3串4': [2, 3]},
-    4: {'4串1': [4], '4串4': [3], '4串5': [3, 4], '4串6': [2], '4串11': [2, 3, 4]},
-    5: {'5串1': [5], '5串5': [4], '5串6': [4, 5], '5串10': [2],
-        '5串16': [3, 4, 5], '5串20': [2, 3], '5串26': [2, 3, 4, 5]},
-}
+# M串N 容错串关表 — 单一来源: engine.bet_decision.PARLAY_FOLDS
+from engine.bet_decision import PARLAY_FOLDS as _PARLAY_FOLDS
 
 
 def settle_sim_bets(verified_matches):

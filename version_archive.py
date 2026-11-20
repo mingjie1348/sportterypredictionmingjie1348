@@ -208,6 +208,77 @@ def list_versions(predictions_dir, base=None):
     return manifest
 
 
+# ------------------------------------------------------------
+# 归档失败台账 (Ultra 13.17)
+# 归档钩子失败时除打印外落一条 JSONL, 供日常检查列出"未归档批次"。
+# 台账为运行产物 (predictions/archive/archive_failures.jsonl), 不入库。
+# ------------------------------------------------------------
+def _failure_log_path(predictions_dir, create=False):
+    d = os.path.join(predictions_dir, 'archive')
+    if create:
+        os.makedirs(d, exist_ok=True)
+    return os.path.join(d, 'archive_failures.jsonl')
+
+
+def record_archive_failure(pred_file, stage, error, expected_keys=None,
+                           match_keys=None):
+    """记录一次归档失败 (JSONL 追加, 幂等失败静默)。绝不抛出。
+
+    stage: 'version' (覆盖前版本快照) / 'snapshot' (星级票单归档)
+    返回写入记录 dict; 写入失败返回 None。
+    """
+    try:
+        predictions_dir = os.path.dirname(pred_file) or '.'
+        if isinstance(error, BaseException):
+            err = f'{type(error).__name__}: {error}'
+        else:
+            err = str(error)
+        rec = {
+            'time': _bjnow(),
+            'pred_file': os.path.abspath(pred_file),
+            'stage': stage,
+            'error': err,
+            'expected_keys': list(expected_keys) if expected_keys else None,
+            'match_keys': list(match_keys) if match_keys else None,
+        }
+        with open(_failure_log_path(predictions_dir, create=True), 'a',
+                  encoding='utf-8') as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+        return rec
+    except Exception:
+        return None
+
+
+def list_archive_failures(predictions_dir='predictions'):
+    """列出归档失败批次 (日常检查用), 按时间倒序。只读, 不抛出。
+
+    返回 [{time, pred_file, stage, error, expected_keys, match_keys}]
+    """
+    p = _failure_log_path(predictions_dir)
+    out = []
+    if not os.path.exists(p):
+        return out
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+    except Exception:
+        return out
+    out.sort(key=lambda r: r.get('time') or '', reverse=True)
+    return out
+
+
+def archive_failure_log_path(predictions_dir='predictions'):
+    """台账路径 (供提示信息/日常检查脚本引用)"""
+    return _failure_log_path(predictions_dir)
+
+
 if __name__ == '__main__':
     import sys
     d = sys.argv[1] if len(sys.argv) > 1 else '/workspace/sporttery/predictions'

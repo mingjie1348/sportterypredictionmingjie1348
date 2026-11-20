@@ -4413,6 +4413,16 @@ def main():
         archive_before_save(pred_file, pred_data, expected_keys=MATCH_NUMBERS)
     except Exception as _ve:
         print(f"  [版本归档] ⚠️ 归档失败(不影响保存): {_ve}")
+        try:
+            from version_archive import record_archive_failure
+            if record_archive_failure(pred_file, 'version', _ve,
+                                      expected_keys=MATCH_NUMBERS,
+                                      match_keys=list(results.keys())):
+                print("  [版本归档] 已登记失败台账: "
+                      + os.path.join(os.path.dirname(pred_file) or '.', 'archive',
+                                     'archive_failures.jsonl'))
+        except Exception:
+            pass
 
     with open(pred_file, 'w', encoding='utf-8') as f:
         json.dump(pred_data, f, ensure_ascii=False, indent=1)
@@ -4427,9 +4437,19 @@ def main():
     # P2: 多市场预测快照持久化 (HAD/HHAD/TTG/CRS, 数据层失败不影响预测保存)
     try:
         from data.pred_log import log_pred_snapshots
-        _n_mkt = log_pred_snapshots(pred_data)
-        if _n_mkt:
-            print(f"  [快照] 已记录 {_n_mkt} 行市场概率 → predictions/pred_snapshots.db")
+        _mkt = log_pred_snapshots(pred_data)
+        if isinstance(_mkt, dict):
+            _failed = _mkt.get('failed') or []
+            if _mkt.get('written'):
+                print(f"  [快照] 已记录 {_mkt['written']} 行市场概率 "
+                      f"({_mkt.get('ok_matches', 0)}/{_mkt.get('total_matches', 0)} 场)"
+                      f" → predictions/pred_snapshots.db")
+            if _failed:
+                _tag = '部分失败' if _mkt.get('written') else '全部失败'
+                print(f"  [快照] ⚠️ {_tag} {len(_failed)} 场: " + '; '.join(
+                    f"{f.get('match_key')}({f.get('error')})" for f in _failed[:10]))
+        elif _mkt:
+            print(f"  [快照] 已记录 {_mkt} 行市场概率 → predictions/pred_snapshots.db")
     except Exception as _pe:
         print(f"  [快照] ⚠️ 记录失败(不影响保存): {_pe}")
     # P3: 星级/票单结构快照归档 (只新增归档表, 失败不影响预测)
@@ -4443,6 +4463,16 @@ def main():
                   f"票单 {_ar['ticket_rows']} 张")
     except Exception as _ae:
         print(f"  [星级归档] ⚠️ 归档失败(不影响预测): {_ae}")
+        try:
+            from version_archive import record_archive_failure
+            if record_archive_failure(pred_file, 'snapshot', _ae,
+                                      expected_keys=MATCH_NUMBERS,
+                                      match_keys=list(results.keys())):
+                print("  [星级归档] 已登记失败台账: "
+                      + os.path.join(os.path.dirname(pred_file) or '.', 'archive',
+                                     'archive_failures.jsonl'))
+        except Exception:
+            pass
     _uc = pred_data.get('update_count', 0)
     print(f"  已保存: {pred_file} (共{len(results)}场, 含{len(cache)}场缓存, 模式={PRED_MODE}, 第{_uc}次更新)")
 
