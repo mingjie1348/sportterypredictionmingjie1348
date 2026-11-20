@@ -564,8 +564,18 @@ def build_match_card(m, styles):
 # 构建校准分析区
 # ============================================================
 def build_calibration_section(data, styles):
-    """构建置信度校准和Brier分数区"""
+    """构建置信度校准和Brier分数区
+
+    星级口径: 置信度分档来自验证产物里的预测文件字段 ——
+    HAD.conf=post_swot (SWOT 融合后), HHAD.conf=pre_swot (SWOT 融合前);
+    与 pred_snapshots.stars (pre_swot) 不是同一口径, 不得混算。
+    """
     elements = []
+
+    elements.append(Paragraph(
+        '<b>星级口径</b>: HAD.conf=post_swot (预测文件 SWOT 融合后) / '
+        'HHAD.conf=pre_swot (SWOT 融合前); 库内 pred_snapshots.stars=pre_swot, '
+        '两种口径不混读。', styles['callout']))
 
     adv = data.get('advanced', {})
     cal = data.get('calibration', {})

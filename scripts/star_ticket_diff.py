@@ -3,21 +3,27 @@
 """星级/票单快照归档与 diff 工具 (只读生产数据, 只新增归档)
 
 用法:
-  python scripts/star_ticket_diff.py archive <预测文件...> [--label 变体名]
+  python scripts/star_ticket_diff.py archive <预测文件...> [--label 变体名] [--caliber post_swot]
   python scripts/star_ticket_diff.py archive --all [--include-versions]
   python scripts/star_ticket_diff.py runs [--limit 20]
-  python scripts/star_ticket_diff.py diff <RUN_A> <RUN_B> [--caliber file|pred] [--json]
+  python scripts/star_ticket_diff.py diff <RUN_A> <RUN_B> [--caliber pre_swot|post_swot] [--json]
   python scripts/star_ticket_diff.py coverage
 
 对比口径:
   星级 —— 键 (match_date, match_key, market), 数值比较(0.5星步进): 升/降/不变;
-          --caliber file 取归档文件 conf (SWOT 后), --caliber pred 取预测时点
-          冻结行 pred_snapshots.stars (SWOT 前)。一次 diff 只用一种口径, 不混用;
-          pred 口径缺冻结行/星级为 NULL 记 caliber_na, 不参与升/降/不变;
-          另附"口径自查"说明两种口径差多少、是否会翻转升降方向。
+          --caliber 与库内 stars_caliber 同名:
+            pre_swot (别名 pred) 取 pred_row_archive 冻结的生产星级 (SWOT 前);
+            post_swot (别名 file) 取归档文件的 conf (SWOT 后)。
+          一次 diff 只用一种口径, 不混用; 行级口径不符(含 unknown) 记 caliber_na,
+          不参与升/降/不变; 无星级市场记 none。
+          另附"口径自查", 只统计 file=post_swot 且 pred=pre_swot 的键,
+          说明两种口径差多少、是否会翻转升降方向。
           任一值缺失/NULL → 不可比(None), 不填 0、不用均值估算。
   票单 —— 槽位配对(单关按成员身份 / 主串 / 容错 / 高赔按玩法), 成员进出、
           串型、注数、注额、赔率连乘逐项比较; 缺失字段保持 None。
+          票单来源口径(ticket_caliber): 选场读 HAD.conf/HHAD.conf —— 生产内存
+          归档为 pre_swot; 常规文件归档 HAD 已融合、HHAD 未融合 → mixed。
+          两侧口径不一致/unknown 时 tickets.comparable=False, 只列槽位不判变化。
 """
 import argparse
 import glob
@@ -38,11 +44,22 @@ def _fmt_stars(v):
 
 def _print_diff(res):
     a, b = res['run_a'], res['run_b']
-    caliber = res.get('caliber', 'file')
-    cal_desc = ('file_conf (归档预测文件 conf, SWOT 融合后)' if caliber == 'file'
-                else 'pred_snapshot (pred_snapshots 冻结行, 预测时点/SWOT 前)')
+    caliber = res.get('caliber', 'pre_swot')
+    cal_desc = ('post_swot (归档预测文件 conf, SWOT 融合后)'
+                if caliber == 'post_swot'
+                else 'pre_swot (pred_snapshots 冻结行, 预测时点/SWOT 前)')
     print(f'=== 星级 diff (口径={caliber}: {cal_desc}) ===')
-    print('  (单一 diff 只用一种口径; pred 口径缺冻结行记为 caliber_na, 不参与升降)')
+    print('  (单一 diff 只用一种口径; 行级口径不符含 unknown 记为口径缺失, 不参与升降)')
+    if res.get('caliber_input') != caliber:
+        print(f"  (输入别名 --caliber {res.get('caliber_input')} → 库内口径 {caliber})")
+    inv = res.get('caliber_inventory') or {}
+    for side, run_id in (('a', a), ('b', b)):
+        d = (inv.get(side) or {})
+        print(f"  {side.upper()} 归档口径: run={d.get('run')} | "
+              f"ticket={d.get('ticket')} | "
+              f"star_snapshots={d.get('star_snapshots')} | "
+              f"pred_row_archive={d.get('pred_row_archive')} | "
+              f"ticket_snapshots={d.get('ticket_snapshots')}")
     print(f'A: {a}')
     print(f'B: {b}')
     st = res['stars']
@@ -64,8 +81,9 @@ def _print_diff(res):
                       f"({'升' if r['status'] == 'up' else '降'})")
             elif r['status'] == 'caliber_na':
                 print(f"  {r['match_date']} {r['match_key']}: 口径缺失 "
-                      f"{_fmt_stars(r['stars_a'])} → {_fmt_stars(r['stars_b'])} "
-                      f"(该口径至少一侧无冻结值, 不计入升降)")
+                      f"{_fmt_stars(r['stars_a'])}[{r.get('caliber_a') or '-'}] → "
+                      f"{_fmt_stars(r['stars_b'])}[{r.get('caliber_b') or '-'}] "
+                      f"(与所选口径 {caliber} 不符, 不计入升降)")
             elif r['status'] == 'none' and (r['text_a'] or '') != (r['text_b'] or ''):
                 print(f"  {r['match_date']} {r['match_key']}: 不可比 "
                       f"{r['text_a'] or 'NULL'} → {r['text_b'] or 'NULL'}")
@@ -82,15 +100,29 @@ def _print_diff(res):
 
     cc = st.get('caliber_check') or {}
     m = cc.get('file_pred_mismatch') or {}
-    print(f"\n=== 口径自查 (同一运行 文件conf vs 预测时点星级) === "
+    sk = cc.get('skipped') or {}
+    print(f"\n=== 口径自查 (同一运行 file=post_swot vs pred=pre_swot) === "
           f"A 不一致 {m.get('a', 0)} 场 / B 不一致 {m.get('b', 0)} 场 "
-          f"(仅统计两侧均有值的键, 提示两套口径相差多少)")
+          f"(口径不符跳过 A {sk.get('a', 0)} / B {sk.get('b', 0)}; "
+          f"只比较两侧口径都已标注的键)")
     for s in cc.get('samples') or []:
         print(f"  [{'A' if s['side'] == 'a' else 'B'}] {s['match_date']} {s['match_key']} "
               f"{s['market']}: file {_fmt_stars(s['file'])} vs pred {_fmt_stars(s['pred'])}")
 
-    tc = res['tickets']['counts']
-    print(f"\n=== 票单 diff === 变化 {tc['changed']} / 一致 {tc['same']} / "
+    tinfo = res['tickets']
+    tc = tinfo['counts']
+    print(f"\n=== 票单 diff === 口径 A={tinfo.get('caliber_a')} / "
+          f"B={tinfo.get('caliber_b')}")
+    if not tinfo.get('comparable', True):
+        print(f"  不直接比较: {tinfo.get('reason')}")
+        print(f"  {len(tinfo['pairs'])} 个槽位记为口径缺失 (caliber_na), 不判变化")
+        for p in tinfo['pairs']:
+            t = p.get('only_a') or p.get('only_b')
+            desc = (f"{t.get('bet_type')} {t.get('n_bets')}注" if t
+                    else '两侧均存在')
+            print(f"  [{p['slot']}] {desc}")
+        return
+    print(f"  变化 {tc['changed']} / 一致 {tc['same']} / "
           f"仅A {tc['only_a']} / 仅B {tc['only_b']}")
     for p in res['tickets']['pairs']:
         if p['status'] == 'same':
@@ -137,7 +169,8 @@ def cmd_archive(args):
             return 1
         for p in paths:
             try:
-                r = sa.archive_pred_file(p, label=args.label)
+                r = sa.archive_pred_file(p, label=args.label,
+                                         stars_caliber=args.caliber)
             except Exception as e:
                 print(f"  ⚠️ {os.path.basename(p)} 归档失败: {e}")
                 continue
@@ -153,6 +186,7 @@ def cmd_archive(args):
                          f" / 无行 {b['no_db_row']})")
             print(f"  {tag} {os.path.basename(p)} -> {r['run_id']} "
                   f"星级 {r['star_rows']} 行 / 票单 {r['ticket_rows']} 张"
+                  f" | ticket_caliber={r.get('ticket_caliber')}"
                   + extra + (f" | {r['note']}" if r['note'] else ''))
         return 0
     finally:
@@ -166,7 +200,9 @@ def cmd_runs(args):
         return 0
     for r in rows:
         print(f"{r['run_id']} | {r['created_at']} | {os.path.basename(r['source_path'] or '-')}"
-              f" | {r['match_count']}场 | label={r['label']} | {r['engine_version']}"
+              f" | {r['match_count']}场 | caliber={r.get('stars_caliber') or 'unknown'}"
+              f" | ticket={r.get('ticket_caliber') or 'unknown'}"
+              f" | label={r['label']} | {r['engine_version']}"
               + (f" | {r['note']}" if r['note'] else ''))
     return 0
 
@@ -250,6 +286,9 @@ def main():
     p_arc.add_argument('--all', action='store_true', help='归档 predictions/pred_*.json 全部')
     p_arc.add_argument('--include-versions', action='store_true', help='同时归档 archive/versions')
     p_arc.add_argument('--label', help='变体标签 (如 baseline / draw-cover)')
+    p_arc.add_argument('--caliber', choices=('pre_swot', 'post_swot'), default='post_swot',
+                       help='归档星级口径: 正常预测文件已过 SWOT 融合 → post_swot (默认); '
+                            '融合前文件 → pre_swot')
     p_arc.set_defaults(func=cmd_archive)
 
     p_runs = sub.add_parser('runs', help='列出已归档运行')
@@ -259,8 +298,12 @@ def main():
     p_diff = sub.add_parser('diff', help='两次运行/两个变体的星级与票单 diff')
     p_diff.add_argument('run_a')
     p_diff.add_argument('run_b')
-    p_diff.add_argument('--caliber', choices=('file', 'pred'), default='file',
-                        help='星级口径: file=归档文件conf(SWOT后) / pred=预测时点冻结行(SWOT前)')
+    p_diff.add_argument('--caliber',
+                        choices=('pre_swot', 'post_swot', 'pred', 'file'),
+                        default='pre_swot',
+                        help='星级口径 (与库内 stars_caliber 同名): '
+                             'pre_swot=预测时点冻结行(SWOT前, 默认, 别名 pred); '
+                             'post_swot=归档文件conf(SWOT后, 别名 file)')
     p_diff.add_argument('--json', action='store_true')
     p_diff.set_defaults(func=cmd_diff)
 

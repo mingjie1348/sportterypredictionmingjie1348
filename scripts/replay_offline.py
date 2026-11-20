@@ -11,6 +11,14 @@ selfcheck: 用当前生产代码 (apply_draw_coverage + compute_confidence) 在�
 ab: 同一份输入跑规则开/关两个变体, 输出两套星级与票单及差异。
 
 变体赔率只从"同分布同盘口"的另一份落盘快照读取; 取不到保持 None 并标注。
+
+星级/概率口径声明:
+  本工具重放的星级 = 当前生产 compute_confidence 在落盘输入上的复算值,
+  概率 = 由落盘模型输入重算的分布, 两者都对应 pred_snapshots 的 SWOT 前口径
+  STARS_CALIBER_PRE_SWOT。
+  比对时星级只接受 DB 行 stars_caliber == pre_swot, 概率只接受
+  probs_caliber == pre_swot; 库行为 post_swot/unknown/NULL 一律记"口径缺失",
+  不参与一致/不一致判定, 绝不混读 (同一行 stars/probs 口径可能不同)。
 """
 import argparse
 import glob
@@ -24,7 +32,10 @@ if ROOT not in sys.path:
 
 from data import offline_replay as rep  # noqa: E402
 from data import snapshot_archive as sa  # noqa: E402
-from data.pred_log import _hhad_key  # noqa: E402
+from data.pred_log import _hhad_key, STARS_CALIBER_PRE_SWOT  # noqa: E402
+
+# 重放星级口径: 与生产落库同源 (SWOT 融合前), 不是归档文件 conf
+REPLAY_STARS_CALIBER = STARS_CALIBER_PRE_SWOT
 
 HAD_DIRS = ('胜', '平', '负')
 HHAD_DIRS = ('让胜', '让平', '让负')
@@ -37,16 +48,21 @@ def _fmt_stars(v):
 
 def _load_db_rows(conn, match_date, match_key):
     cur = conn.execute(
-        "SELECT market, probs, pick, pick_p, pick_odds, stars, created_at, engine_version "
-        "FROM pred_snapshots WHERE match_date=? AND match_key=?", (match_date, match_key))
+        "SELECT market, probs, pick, pick_p, pick_odds, stars, created_at, engine_version, "
+        "stars_caliber, probs_caliber FROM pred_snapshots "
+        "WHERE match_date=? AND match_key=?",
+        (match_date, match_key))
     out = {}
-    for market, probs, pick, pick_p, pick_odds, stars, created_at, ev in cur.fetchall():
+    for (market, probs, pick, pick_p, pick_odds, stars, created_at, ev,
+         caliber, probs_caliber) in cur.fetchall():
         try:
             d = json.loads(probs) if probs else None
         except ValueError:
             d = None
         out[market] = {'probs': d, 'pick': pick, 'pick_p': pick_p, 'pick_odds': pick_odds,
-                       'stars': stars, 'created_at': created_at, 'engine_version': ev}
+                       'stars': stars, 'stars_caliber': caliber,
+                       'probs_caliber': probs_caliber,
+                       'created_at': created_at, 'engine_version': ev}
     return out
 
 
@@ -94,6 +110,8 @@ def _locked_to_rows(locked, match_date, match_key):
             continue
         out[market] = {
             'probs': row['probs'], 'pick': row['pick'], 'stars': row['stars'],
+            'stars_caliber': row.get('stars_caliber'),
+            'probs_caliber': row.get('probs_caliber'),
             'pick_p': row['pick_p'], 'pick_odds': row['pick_odds'],
             'created_at': row['row_created_at'], 'bind_status': row['bind_status'],
             'bind_note': row['bind_note'], 'input_sha1': row['input_sha1'],
@@ -102,28 +120,43 @@ def _locked_to_rows(locked, match_date, match_key):
 
 
 def _compare_rows(rows, r, res):
-    bad, parts, prob_diff = [], [], []
+    bad, parts, prob_diff, caliber_na = [], [], [], []
     for market, rp, rs in (('HAD', r['had_probs'], r['had_stars']),
                            ('HHAD', r['hhad_probs'], r['hhad_stars'])):
         db = rows.get(market)
         if not db:
             continue
-        p_ok, p_txt = _cmp_probs(db['probs'], rp,
-                                 HAD_DIRS if market == 'HAD' else HHAD_DIRS)
+        # 概率: 只有 DB 口径与重放口径一致才比; 否则显式记口径缺失
+        db_pcal = db.get('probs_caliber')
+        probs_gap = db.get('probs') is not None and db_pcal != REPLAY_STARS_CALIBER
+        if probs_gap:
+            p_ok, p_txt = None, None
+            caliber_na.append(f"{market}.probs(DB口径={db_pcal or 'NULL'})")
+        else:
+            p_ok, p_txt = _cmp_probs(db['probs'], rp,
+                                     HAD_DIRS if market == 'HAD' else HHAD_DIRS)
         if p_ok is False:
             prob_diff.append(f'{market}.probs {p_txt}')
         k_ok, k_txt = _cmp_pick(db['pick'], r['pick'] if market == 'HHAD'
                                 else (res.get('HAD') or {}).get('dir'), market)
-        s_ok, s_txt = _cmp_stars(db['stars'], rs)
+        # 星级: 只有 DB 口径与重放口径一致才比; 否则显式记口径缺失, 不当一致/不一致
+        db_cal = db.get('stars_caliber')
+        caliber_gap = db['stars'] is not None and db_cal != REPLAY_STARS_CALIBER
+        if caliber_gap:
+            s_ok, s_txt = None, None
+            caliber_na.append(f"{market}.stars(DB口径={db_cal or 'NULL'})")
+        else:
+            s_ok, s_txt = _cmp_stars(db['stars'], rs)
         for name, ok, txt in (('pick', k_ok, k_txt), ('stars', s_ok, s_txt)):
             if ok is False:
                 bad.append(f'{market}.{name} {txt}')
-        s_mark = ('—' if (s_ok and db['stars'] is None)
-                  else ('✓' if s_ok else ('✗' if s_ok is False else '?')))
+        s_mark = ('口径缺失' if caliber_gap
+                  else ('—' if (s_ok and db['stars'] is None)
+                        else ('✓' if s_ok else ('✗' if s_ok is False else '?'))))
         parts.append(f"{market} probs{'✓' if p_ok else ('✗' if p_ok is False else '?')} "
                      f"pick={'✓' if k_ok else ('✗' if k_ok is False else '?')} "
                      f"stars={s_mark}")
-    return bad, parts, prob_diff
+    return bad, parts, prob_diff, caliber_na
 
 
 def _selfcheck_from_archive(conn, run_id, args):
@@ -134,10 +167,12 @@ def _selfcheck_from_archive(conn, run_id, args):
         print(f"  该批次无 star_inputs 可用; 无法脱离预测文件重放")
         return 1
     print(f"输入来源: 归档 star_inputs (不读预测文件) | 冻结行 "
-          f"{sum(1 for v in locked.values() if v['bind_status'] == 'bound')}/{len(locked)}")
+          f"{sum(1 for v in locked.values() if v['bind_status'] == 'bound')}/{len(locked)}"
+          f" | 口径: 重放={REPLAY_STARS_CALIBER} vs 冻结行 "
+          f"stars_caliber/probs_caliber")
     pairs = sorted({(md, key) for md, key, _ in si_map} |
                    {(md, key) for md, key, _ in locked})
-    n_ok = n_bad = n_unbound = 0
+    n_ok = n_bad = n_unbound = n_cal = 0
     for md, key in pairs:
         si = si_map.get((md, key, 'HAD')) or si_map.get((md, key, 'HHAD'))
         rows = _locked_to_rows(locked, md, key)
@@ -153,19 +188,25 @@ def _selfcheck_from_archive(conn, run_id, args):
             n_unbound += 1
             print(f"  UNBOUND {label} | {r.get('missing')}")
             continue
-        bad, parts, prob_diff = _compare_rows(
+        bad, parts, prob_diff, caliber_na = _compare_rows(
             bound, r, {'HAD': {'dir': si.get('had_dir')}})
         note = ''
         if 'HHAD变体赔率' in r.get('missing', []):
             note = ' | 变体方向赔率未归档=None'
+        if caliber_na:
+            note += f" | 口径缺失 {','.join(caliber_na)}"
         if prob_diff or bad:
             n_bad += 1
             print(f"  FAIL {label} | rule={rule} | {' | '.join(parts)}"
                   f" | {'; '.join(prob_diff + bad)}{note}")
+        elif caliber_na:
+            n_cal += 1
+            print(f"  CAL  {label} | rule={rule} | {' | '.join(parts)}{note}")
         else:
             n_ok += 1
             print(f"  ARCH {label} | rule={rule} | {' | '.join(parts)}{note}")
-    print(f"汇总: 一致 {n_ok} / 不一致 {n_bad} / 冻结行缺失 {n_unbound}")
+    print(f"汇总: 一致 {n_ok} / 不一致 {n_bad} / 口径缺失不可比 {n_cal}"
+          f" / 冻结行缺失 {n_unbound}")
     return 0 if n_bad == 0 else 2
 
 
@@ -189,7 +230,9 @@ def cmd_selfcheck(args):
             print(f"冻结行: {n_bound}/{len(locked)} 个市场行 bound (来源 pred_row_archive)")
         mode_note = '冻结行' if locked_mode else '当前DB(自动回退冻结行)'
         print(f"比对基准: {mode_note}")
-        n_ok = n_bad = n_norow = n_skip = n_diff_input = n_rule_diff = n_unbound = 0
+        print(f"口径: 重放={REPLAY_STARS_CALIBER} vs 生产 stars_caliber/probs_caliber; "
+              f"口径不符/unknown/NULL 的行记口径缺失, 不参与一致判定")
+        n_ok = n_bad = n_norow = n_skip = n_diff_input = n_rule_diff = n_unbound = n_cal = 0
         for key, res in (data.get('results') or {}).items():
             meta = (data.get('meta') or {}).get(key) or {}
             md = meta.get('match_date')
@@ -223,7 +266,7 @@ def cmd_selfcheck(args):
                 n_unbound += 1
                 print(f"  INPUT {label} | 冻结行输入指纹不一致 {fp_bad}, 拒绝比对")
                 continue
-            bad, parts, prob_diff = _compare_rows(rows, r, res)
+            bad, parts, prob_diff, caliber_na = _compare_rows(rows, r, res)
             db_at = sorted({rows[m]['created_at'] for m in ('HAD', 'HHAD')
                             if m in rows and rows[m]['created_at']})
             if prob_diff:
@@ -240,11 +283,15 @@ def cmd_selfcheck(args):
             if bad and not locked_mode and any(t != data.get('saved_at') for t in db_at):
                 # 当前DB行来自另一时点/另一规则: 优先用本批次冻结行复核
                 if lk and all(v.get('bind_status') == 'bound' for v in lk.values()):
-                    lbad, lparts, _ = _compare_rows(lk, r, res)
-                    if not lbad:
+                    lbad, lparts, _lpd, lcal = _compare_rows(lk, r, res)
+                    if not lbad and not lcal:
                         n_ok += 1
                         print(f"  LOCK {label} | 当前DB为异时点行, 已用冻结行复核通过"
                               f" | {' | '.join(lparts)}")
+                    elif not lbad:
+                        n_cal += 1
+                        print(f"  LOCK {label} | 冻结行复核: 概率/pick 一致, "
+                              f"口径缺失 {','.join(lcal)} | {' | '.join(lparts)}")
                     else:
                         n_bad += 1
                         print(f"  LOCK {label} | 冻结行复核不一致 | {'; '.join(lbad)}")
@@ -254,16 +301,22 @@ def cmd_selfcheck(args):
                       f"文件 {data.get('saved_at')}), 且本批次无冻结行, 不可比"
                       f" | {'; '.join(bad)}")
                 continue
-            tag = 'OK  ' if not bad else 'FAIL'
+            if caliber_na and not bad:
+                n_cal += 1
+                print(f"  CAL  {label} | {' | '.join(parts)}"
+                      f" | 写入={','.join(db_at) or 'NULL'}"
+                      f" | 口径缺失 {','.join(caliber_na)}")
+                continue
             if not bad:
                 n_ok += 1
             else:
                 n_bad += 1
-            print(f"  {src} {label} | {' | '.join(parts)}"
+            print(f"  {src if not bad else 'FAIL'} {label} | {' | '.join(parts)}"
                   f" | 写入={','.join(db_at) or 'NULL'}"
                   + ('' if not bad else ' | ' + '; '.join(bad)))
         print(f"汇总: 一致 {n_ok} / 不一致 {n_bad} / 输入不同不可比 {n_diff_input}"
               f" / 规则不同不可比 {n_rule_diff} / 冻结行缺失 {n_unbound}"
+              f" / 口径缺失不可比 {n_cal}"
               f" / 无DB行 {n_norow} / 输入不足跳过 {n_skip}")
         return 0 if n_bad == 0 else 2
     finally:

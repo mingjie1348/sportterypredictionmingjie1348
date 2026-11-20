@@ -14,6 +14,17 @@
   - 风险画像: 每票附 rho / p_win; ev / roi 依赖资金配置, 未配置时为 None
   - 金额: 资金未配置, stake / multiplier / potential_payout 一律 None
 
+星级口径 (重要, 不混读):
+  build_candidates 直接读结果里的 conf 字符串 —— 对已落盘的预测文件,
+  HAD.conf 是 SWOT 融合后 (post_swot), HHAD.conf 是 SWOT 融合前 (pre_swot);
+  对生产运行内存中的同一份结果 (Phase 5 之前), 两者都是 pre_swot。
+  因此同一场在"预测时点内存"与"落盘文件"上可能选中不同候选, 这是口径差,
+  不是随机差异。归档时记录运行的 ticket_caliber: 生产内存归档 pre_swot,
+  常规文件归档 mixed (HAD post_swot + HHAD pre_swot), 无法判定 unknown;
+  与生产归档 (pre_swot) 口径不同的票单不可直接对比。
+  pred_snapshots.stars/probs 只记录 SWOT 前 (pre_swot), 不参与本模块选场;
+  其 probs_caliber 与 stars_caliber 独立标注, 同行可能不同时点。
+
 资金与注额未配置: 选场/方向/串关结构不受影响。
 
 票内去重 (通用规则): 容错串会剔除其中的「全串注」(size == 场数), 即 4串5 → 4串4

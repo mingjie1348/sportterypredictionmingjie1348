@@ -16,6 +16,12 @@ engine/confidence.py 的 `calibrate_hit_rate` 原实现对 HAD 概率 p>=0.60 �
 - 结果口径: HAD 按 主胜/平/客胜; HHAD 按 (主分-客分+让球数) >0/=0/<0。
 - 选场模拟: 每个比赛日把当日全部可推荐场次按星级排序取 top-k, 只统计 >=2★ 的场次。
 - 恒等映射: 与保序 (PAVA) 拟合表在三个年份上表现并列, 取恒等以避免过拟合。
+- 星级口径: 本脚本不读 pred_snapshots.stars, 而是用"概率 + 命中率映射"复算星级,
+  等价于 SWOT 融合前口径 (pre_swot)。若同一场改用 SWOT 后星级, 需另行标注,
+  不得与本脚本结果拼接比较。
+- 概率口径: load_model_probs 同时返回 probs_caliber (与 stars_caliber 独立标注);
+  历史生产行为 pre_swot, BACKFILL 行为 unknown。本脚本保持既有取数范围不过滤,
+  需要口径纯净样本时调用方应先按 probs_caliber='pre_swot' 过滤。
 
 用法
 ----

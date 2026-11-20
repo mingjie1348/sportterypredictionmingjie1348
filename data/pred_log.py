@@ -26,6 +26,23 @@ shadow_grid_runs 说明: 同一批冲突的中间产物归档 —— 冲突前�
 输入不重复写入, 输入变化则新增行保留历史。可事后直接做配对检验, 无需等下次运行。
 HAFU 说明: 判定需要半场比分, 由 settle(..., half_home, half_away) 传入;
 半场比分缺失时 hit/actual 保持 NULL (不估算)。
+
+星级口径 (stars_caliber): stars 列与 star_inputs.had_conf_score 都是"写库时点"的
+星级。生产写库 (log_pred_snapshots) 位于 v215_e2e Phase 5 SWOT 融合之前, 因此
+落库星级是 SWOT 前口径 'pre_swot'; SWOT 融合只改预测文件里的 HAD.conf, 不改库。
+若归档的是已融合的预测文件, 星级可能为 'post_swot', 必须由调用方显式传入。
+历史行: 由 log_pred_snapshots 写入 (所有版本均先于 Phase 5) → pre_swot;
+engine_version 含 BACKFILL 的行来源无法证明确切时点 → unknown。
+stars 为 NULL 的行不声明口径 (stars_caliber 保持 NULL), 避免"无星级"被误读。
+
+概率口径 (probs_caliber): probs 列与 stars 独立判定来源, 同一行两者可能不同时点。
+  - prob_state (模型最终概率) / plays / shadow → 恒为 'pre_swot' (SWOT 不改写);
+  - HAD/HHAD 展示字段回退 (HAD.p/HHAD.p) → 跟随写库时点, 生产为 'pre_swot',
+    归档已融合文件时应由调用方显式传 'post_swot';
+  - 无法判定来源 → 'unknown'; probs 为 NULL → NULL。
+历史行回填与 stars_caliber 同证据: 非 BACKFILL 行 pre_swot, BACKFILL 行 unknown。
+消费方需按 (stars_caliber, probs_caliber) 双口径校验, 不存在"行内口径必然一致"的假设。
+
 历史库关联: history_match_id = historical_matches.id, 关联键为
 (match_date, sp_match_num==match_key); 赛前预测时该场尚未入库则为 NULL,
 结算/回补时补齐。
@@ -37,6 +54,13 @@ import sqlite3
 import time
 from datetime import datetime
 
+
+# 星级口径词表 (与 data.snapshot_archive / 各消费方的 --caliber 保持一致)
+STARS_CALIBER_PRE_SWOT = 'pre_swot'      # SWOT 融合前 (生产落库时点)
+STARS_CALIBER_POST_SWOT = 'post_swot'    # SWOT 融合后 (已融合的预测文件)
+STARS_CALIBER_UNKNOWN = 'unknown'        # 历史行, 无法证明星级来源时点
+STARS_CALIBERS = (STARS_CALIBER_PRE_SWOT, STARS_CALIBER_POST_SWOT,
+                  STARS_CALIBER_UNKNOWN)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS pred_snapshots(
@@ -52,6 +76,8 @@ CREATE TABLE IF NOT EXISTS pred_snapshots(
     pick_p REAL,                   -- 主推概率
     pick_odds REAL,                -- 主推对应赔率 (可空)
     stars REAL,                    -- 该市场星级 (可空)
+    stars_caliber TEXT,            -- 星级口径: pre_swot/post_swot/unknown (无星级为 NULL)
+    probs_caliber TEXT,            -- 概率口径: pre_swot/post_swot/unknown (无概率为 NULL)
     engine_version TEXT,
     created_at TEXT,
     history_match_id INTEGER,      -- historical_matches.id (未入库为 NULL)
@@ -107,6 +133,8 @@ _SHADOW_INSERT = (
 _MIGRATIONS = (
     ('history_match_id', 'INTEGER'),
     ('star_inputs', 'TEXT'),
+    ('stars_caliber', 'TEXT'),
+    ('probs_caliber', 'TEXT'),
 )
 
 # 旧库唯一键为 (match_key, market), 同一编号跨周会互相覆盖 (周一001 每周重现),
@@ -114,10 +142,10 @@ _MIGRATIONS = (
 _CREATE_REBUILD = _SCHEMA.replace('pred_snapshots', 'pred_snapshots_rebuild')
 
 _COLS = ('match_key, match_date, league, home, away, market, probs, pick, '
-         'pick_p, pick_odds, stars, engine_version, created_at, '
-         'history_match_id, star_inputs')
+         'pick_p, pick_odds, stars, stars_caliber, probs_caliber, engine_version, '
+         'created_at, history_match_id, star_inputs')
 
-_PLACEHOLDERS = ', '.join(['?'] * 15)
+_PLACEHOLDERS = ', '.join(['?'] * 17)
 
 # 幂等写入: 同 (比赛日, 场次, 市场) 覆盖概率字段, 已结算列一律不动
 _UPSERT = (
@@ -126,6 +154,7 @@ _UPSERT = (
     "league=excluded.league, home=excluded.home, "
     "away=excluded.away, probs=excluded.probs, pick=excluded.pick, "
     "pick_p=excluded.pick_p, pick_odds=excluded.pick_odds, stars=excluded.stars, "
+    "stars_caliber=excluded.stars_caliber, probs_caliber=excluded.probs_caliber, "
     "engine_version=excluded.engine_version, created_at=excluded.created_at, "
     "history_match_id=COALESCE(excluded.history_match_id, pred_snapshots.history_match_id), "
     "star_inputs=excluded.star_inputs"
@@ -148,11 +177,31 @@ def history_db_path():
 
 
 def _migrate(conn):
-    """存量库补齐新增列 (幂等)"""
+    """存量库补齐新增列 (幂等); 口径列按实际来源回填历史行 (幂等)
+
+    历史回填只做有证据的判定, 不猜:
+      - 生产写库函数 log_pred_snapshots 从引入起就在 v215_e2e Phase 5 SWOT
+        融合之前调用 (git: c383bfc/b20a9e3/8f1548d/aa5178c 均如此), 因此
+        非 BACKFILL 行按 'pre_swot' 标注 (星级与概率同一时点, 均在 SWOT 前);
+      - engine_version 含 'BACKFILL' 的行由库外/临时脚本回填, 写入时点不可证明,
+        标 'unknown' (不假定为 pre/post);
+      - 对应值为 NULL 的行 (该市场本无星级/无概率) 保持 NULL, 不赋予口径。
+    回填只命中 caliber IS NULL, 新写入行不受影响; 即使列已存在但未回填也会补齐。
+    """
     cols = {row[1] for row in conn.execute('PRAGMA table_info(pred_snapshots)')}
     for name, typ in _MIGRATIONS:
         if name not in cols:
             conn.execute(f'ALTER TABLE pred_snapshots ADD COLUMN {name} {typ}')
+    for name, value_col in (('stars_caliber', 'stars'), ('probs_caliber', 'probs')):
+        conn.execute(
+            f"UPDATE pred_snapshots SET {name}=? "
+            f"WHERE {value_col} IS NOT NULL AND {name} IS NULL "
+            "AND (engine_version IS NULL OR engine_version NOT LIKE '%BACKFILL%')",
+            (STARS_CALIBER_PRE_SWOT,))
+        conn.execute(
+            f"UPDATE pred_snapshots SET {name}=? "
+            f"WHERE {value_col} IS NOT NULL AND {name} IS NULL",
+            (STARS_CALIBER_UNKNOWN,))
 
 
 def _unique_cols(conn):
@@ -306,13 +355,17 @@ def build_markets(result):
     out = {}
 
     # HAD: 最终融合概率 (prob_state.had.final 为未取整口径, 缺失时回退展示字符串)
-    probs = (ps.get('had') or {}).get('final') or _pct_vec(had.get('p'))
+    # probs_source: prob_state=模型最终概率 (SWOT 不改); display=展示字段回退,
+    #   其口径取决于调用时点 (生产落库在 SWOT 前; 归档已融合文件在 SWOT 后)。
+    _had_final = (ps.get('had') or {}).get('final')
+    probs = _had_final or _pct_vec(had.get('p'))
     if probs and len(probs) == 3:
         d = dict(zip(_HAD_DIRS, probs))
         pick = had.get('dir')
         out['HAD'] = {
             'probs': d, 'pick': pick, 'pick_p': d.get(pick),
             'pick_odds': _fnum(had.get('odds')), 'stars': _stars(had.get('conf')),
+            'probs_source': 'prob_state' if _had_final else 'display',
         }
 
     # HAD_MODELDIR: 纯模型 pre-anchor argmax (与生产"跟锚"主推并行对照)
@@ -323,11 +376,12 @@ def build_markets(result):
         pick = max(_HAD_DIRS, key=lambda k: d[k])
         out['HAD_MODELDIR'] = {
             'probs': d, 'pick': pick, 'pick_p': d.get(pick),
-            'pick_odds': None, 'stars': None,
+            'pick_odds': None, 'stars': None, 'probs_source': 'prob_state',
         }
 
     # HHAD: 最终融合概率 + 让球盘 (结算必需)
-    probs = (ps.get('hhad') or {}).get('final_probs') or _pct_vec(hhad.get('p'))
+    _hhad_final = (ps.get('hhad') or {}).get('final_probs')
+    probs = _hhad_final or _pct_vec(hhad.get('p'))
     if probs and len(probs) == 3:
         d = dict(zip(_HHAD_DIRS, probs))
         pick = hhad.get('dir')
@@ -336,6 +390,7 @@ def build_markets(result):
             'probs': d, 'pick': pick, 'pick_p': d.get(key),
             'pick_odds': _fnum(hhad.get('odds')), 'stars': _stars(hhad.get('conf')),
             'handicap': _fnum(hhad.get('handicap')),
+            'probs_source': 'prob_state' if _hhad_final else 'display',
         }
 
     # HHAD_ARGMAX: 让平覆盖规则的 A/B 对照 —— 旧纯 argmax 主推 (同一分布/盘口)
@@ -349,6 +404,7 @@ def build_markets(result):
             # 影子参照: 无独立赔率, 缺失即 None (不估算)
             'pick_odds': None, 'stars': None,
             'handicap': _fnum(hhad.get('handicap')),
+            'probs_source': 'prob_state',
         }
 
     # HHAD_NOPULL: A/B 对照 —— 未做"可靠性降权"的同口径概率
@@ -366,6 +422,7 @@ def build_markets(result):
             'probs': d, 'pick': pick, 'pick_p': d.get(key),
             # 影子无独立参照赔率, 缺失即 None (不估算)
             'pick_odds': None, 'stars': None, 'handicap': hcap,
+            'probs_source': 'prob_state',
         }
 
     # TTG: compute_total_goals 的完整档位概率
@@ -375,6 +432,7 @@ def build_markets(result):
         out['TTG'] = {
             'probs': probs, 'pick': pick, 'pick_p': _fnum(probs.get(pick)),
             'pick_odds': _pool_odds(pools, 'ttg', pick), 'stars': None,
+            'probs_source': 'play',
         }
 
     # CRS: compute_scores 的 all_probs 概率最高的前 20 个比分
@@ -385,6 +443,7 @@ def build_markets(result):
         out['CRS'] = {
             'probs': dict(items), 'pick': pick, 'pick_p': _fnum(pick_p),
             'pick_odds': _pool_odds(pools, 'crs', pick), 'stars': None,
+            'probs_source': 'play',
         }
 
     # HAFU: compute_half_full 的九格联合概率 (键如 胜胜/平负)
@@ -394,6 +453,7 @@ def build_markets(result):
         out['HAFU'] = {
             'probs': probs, 'pick': pick, 'pick_p': _fnum(probs.get(pick)),
             'pick_odds': _pool_odds(pools, 'hafu', pick), 'stars': None,
+            'probs_source': 'play',
         }
 
     # *_OLDGRID: λ 方向冲突重建网格的 A/B 对照 —— 下游沿用重建前网格/λ 的结果
@@ -410,6 +470,7 @@ def build_markets(result):
                 # 影子无独立参照赔率, 缺失即 None (不估算)
                 'pick_odds': None, 'stars': None,
                 'handicap': _fnum(shadow.get('hhad_handicap')),
+                'probs_source': 'shadow',
             }
         tg = shadow.get('total_goals') or {}
         if isinstance(tg.get('probs'), dict) and tg['probs']:
@@ -418,6 +479,7 @@ def build_markets(result):
                 'probs': tg['probs'], 'pick': pick,
                 'pick_p': _fnum(tg['probs'].get(pick)),
                 'pick_odds': None, 'stars': None,
+                'probs_source': 'shadow',
             }
         sp_probs = shadow.get('score_probs')
         if isinstance(sp_probs, dict) and sp_probs:
@@ -425,6 +487,7 @@ def build_markets(result):
             out['CRS_OLDGRID'] = {
                 'probs': dict(items), 'pick': items[0][0],
                 'pick_p': _fnum(items[0][1]), 'pick_odds': None, 'stars': None,
+                'probs_source': 'shadow',
             }
         hf = shadow.get('half_full') or {}
         if isinstance(hf.get('probs'), dict) and hf['probs']:
@@ -433,6 +496,7 @@ def build_markets(result):
                 'probs': hf['probs'], 'pick': pick,
                 'pick_p': _fnum(hf['probs'].get(pick)),
                 'pick_odds': None, 'stars': None,
+                'probs_source': 'shadow',
             }
 
     return out
@@ -698,10 +762,21 @@ def link_history():
 
 
 def _build_rows(match_key, match_date, league, home, away, markets,
-                engine_version=None, history_match_id=None, star_inputs=None):
+                engine_version=None, history_match_id=None, star_inputs=None,
+                stars_caliber=STARS_CALIBER_PRE_SWOT,
+                probs_caliber=STARS_CALIBER_PRE_SWOT):
     """把一场比赛的各市场快照组装为待写入行 (纯组装, 不碰数据库)
 
     缺失概率/主推的市场直接跳过 (逐市场可选); 任何字段缺失保持 None。
+    stars_caliber 显式声明本批星级取自哪个阶段; 该市场无星级时写 NULL,
+    不把"无星级"误标成某个口径。
+
+    probs_caliber 按每行实际来源逐个判定:
+      - prob_state (模型最终概率/影子概率) 与 play/shadow → pre_swot,
+        这些字段不被 SWOT 融合改写;
+      - HAD/HHAD 展示字段回退 (display) → 跟随调用方声明的 probs_caliber
+        (生产落库在 SWOT 前=pre_swot; 归档已融合文件应显式传 post_swot);
+      - 来源未知 → unknown; probs 为 NULL → NULL。
     """
     if not match_key or not isinstance(markets, dict) or not markets:
         return []
@@ -725,28 +800,46 @@ def _build_rows(match_key, match_date, league, home, away, markets,
             if handicap is not None:
                 probs = dict(probs)
                 probs['_handicap'] = handicap
+        stars = _fnum(m.get('stars'))
+        p_cal = _probs_caliber(m.get('probs_source'), probs_caliber)
+        probs_json = _jprob(probs)
         rows.append((
             str(match_key), str(match_date) if match_date else None,
-            league, home, away, market, _jprob(probs), pick,
+            league, home, away, market, probs_json, pick,
             _fnum(m.get('pick_p')), _fnum(m.get('pick_odds')),
-            _fnum(m.get('stars')), engine_version, now,
-            history_match_id, star_json,
+            stars, (stars_caliber if stars is not None else None),
+            (p_cal if probs_json is not None else None),
+            engine_version, now, history_match_id, star_json,
         ))
     return rows
 
 
+def _probs_caliber(source, display_caliber):
+    """probs 来源 → 口径: 模型/玩法/影子字段永为 pre_swot; 展示回退跟随调用方"""
+    if source in ('prob_state', 'play', 'shadow'):
+        return STARS_CALIBER_PRE_SWOT
+    if source == 'display':
+        return display_caliber
+    return STARS_CALIBER_UNKNOWN
+
+
 def record_snapshots(match_key, match_date, league, home, away, markets,
                      engine_version=None, history_match_id=None,
-                     star_inputs=None):
+                     star_inputs=None,
+                     stars_caliber=STARS_CALIBER_PRE_SWOT,
+                     probs_caliber=STARS_CALIBER_PRE_SWOT):
     """写入一场比赛的多市场快照 (幂等), 返回写入行数
 
     markets: {market: {'probs', 'pick', 'pick_p', 'pick_odds', 'stars', 'handicap'}}
     history_match_id: historical_matches.id, 未关联为 None
     star_inputs: build_star_inputs 的结果, 逐市场行冗余存储 (每行自洽可查)
+    stars_caliber: 星级口径 (pre_swot/post_swot/unknown), 调用方必须显式声明
+    probs_caliber: 展示字段回退时的概率口径; 模型/玩法/影子字段恒为 pre_swot
     任何异常只打印一行警告, 绝不抛出。
     """
     rows = _build_rows(match_key, match_date, league, home, away, markets,
-                       engine_version, history_match_id, star_inputs)
+                       engine_version, history_match_id, star_inputs, stars_caliber,
+                       probs_caliber)
     if not rows:
         return 0
     try:
@@ -762,8 +855,16 @@ def record_snapshots(match_key, match_date, league, home, away, markets,
     return len(rows)
 
 
-def log_pred_snapshots(pred_data):
+def log_pred_snapshots(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT,
+                       probs_caliber=STARS_CALIBER_PRE_SWOT):
     """把一次预测产物中的五市场概率写入快照库 (整批一个事务)
+
+    stars_caliber: 本批星级口径。生产链路在 Phase 5 SWOT 融合前调用, 默认
+    'pre_swot'; 若调用方拿到的是已融合文件 (HAD.conf 已写回), 必须显式传
+    'post_swot', 不允许沿用默认值混读。stars 为 NULL 的市场仍写 NULL。
+
+    probs_caliber: 展示字段回退 (HAD/HHAD.p) 的概率口径, 语义同上;
+    prob_state / plays / shadow 来源恒为 pre_swot, 完全不受此参数影响。
 
     返回 dict:
       written       成功写入行数
@@ -823,7 +924,9 @@ def log_pred_snapshots(pred_data):
                     match_key, match_date, m.get('league'), m.get('home'), m.get('away'),
                     markets, ver,
                     history_match_id=resolve_history_match_id(match_date, match_key),
-                    star_inputs=build_star_inputs(res, m.get('league'), m))
+                    star_inputs=build_star_inputs(res, m.get('league'), m),
+                    stars_caliber=stars_caliber,
+                    probs_caliber=probs_caliber)
                 if rows:
                     conn.executemany(_UPSERT, rows)
                 conn.execute('RELEASE match_snap')
@@ -1012,8 +1115,13 @@ def load_model_probs(start=None, end=None, markets=None, path=None):
     返回按 (match_date, match_key) 排序的列表, 每项:
       match_key / match_date / league / home / away / engine_version /
       history_match_id / star_inputs /
-      probs{market: dict} / pick / pick_p / pick_odds / stars / hit / actual /
-      home_score / away_score
+      probs{market: dict} / pick / pick_p / pick_odds / stars / stars_caliber /
+      probs_caliber / hit / actual / home_score / away_score
+    stars_caliber{market}: 该市场星级口径 (pre_swot/post_swot/unknown),
+    无星级的市场为 None —— 消费方必须按口径取用, 不得跨口径混算。
+    probs_caliber{market}: 该市场概率口径, 与 stars_caliber 独立判定;
+    同一行 probs 与 stars 可能不同时点 (如 probs 已有 prob_state 而 stars 缺失),
+    无概率的市场为 None。
     start/end: match_date 闭区间 (YYYY-MM-DD); markets: 市场白名单 (如 ['HAD']).
     只读; 库不存在返回 []。缺失字段保持 None。
     """
@@ -1057,7 +1165,8 @@ def load_model_probs(start=None, end=None, markets=None, path=None):
                 'history_match_id': r.get('history_match_id'),
                 'star_inputs': _jobj_load(r.get('star_inputs')),
                 'probs': {}, 'pick': {}, 'pick_p': {}, 'pick_odds': {},
-                'stars': {}, 'hit': {}, 'actual': {},
+                'stars': {}, 'stars_caliber': {}, 'probs_caliber': {},
+                'hit': {}, 'actual': {},
                 'home_score': None, 'away_score': None,
             }
         mkt = r.get('market')
@@ -1066,6 +1175,8 @@ def load_model_probs(start=None, end=None, markets=None, path=None):
         rec['pick_p'][mkt] = r.get('pick_p')
         rec['pick_odds'][mkt] = r.get('pick_odds')
         rec['stars'][mkt] = r.get('stars')
+        rec['stars_caliber'][mkt] = r.get('stars_caliber')
+        rec['probs_caliber'][mkt] = r.get('probs_caliber')
         rec['hit'][mkt] = r.get('hit')
         rec['actual'][mkt] = r.get('actual')
         if r.get('home_score') is not None:

@@ -276,6 +276,7 @@ def build_match_card(m, styles):
         name = normalize_text(rec['name'])
         odds = rec['odds']
         conf = normalize_text(rec['conf'])
+        # 星级口径: rec 来自预测文件 —— HAD=post_swot, HHAD=pre_swot (见 README 口径说明)
         prob = rec.get('prob', 0)
         market = normalize_text(rec.get('market', ''))
         cov = normalize_text(rec.get('coverage_type', ''))

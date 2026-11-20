@@ -10,8 +10,11 @@ bookmaker_intent / historical_feedback / sporttery_pools), 在"同一份输入"�
     (on=覆盖规则开; off=纯 argmax), 不复制阈值。
   - 星级: 调用生产 compute_confidence, 入参从落盘字段还原; 任何缺失输入
     记入 missing, 不填 0/均值/估算。还原不了星级就明确标注, 不用展示字段冒充。
+    口径 = pre_swot (SWOT 融合前的生产星级), 与 pred_snapshots.stars_caliber
+    为 pre_swot 的行同源; 不读取预测文件里 SWOT 融合后的 HAD.conf。
   - 票单: 生产 build_candidates + build_all_bets 同一路径; 仅把 HHAD 方向/赔率/
-    星级替换为变体值, 不改 60/30/10 与 2/3/5 结构。
+    星级替换为变体值, 不改 2/3/5 串关结构; 金额未配置时 stake/potential_payout
+    为 None, 不参与对比。
   - 变体赔率: 只从"同分布同盘口"的另一份落盘快照读取 (had.final 与
     hhad.final_probs 均在 1e-6 内一致); 找不到就保持 None 并标注, 不估算。
 """

@@ -100,6 +100,14 @@ if MANUAL_SCORES:
 # Phase 1: Sporttery 赛果API / zqbfzb 比分直播API
 # Phase 2 (架构重构): 常量已迁入 data.sporttery，通过顶部 import 引入
 
+# 星级口径声明 (与 data.pred_log.STARS_CALIBER_* 同词表):
+#   验证脚本读取的是预测文件字段, 不是 pred_snapshots.stars:
+#     HAD.conf  → post_swot (文件已在 Phase 5 SWOT 融合后写回, 原值在 conf_old)
+#     HHAD.conf → pre_swot  (SWOT 融合不调整 HHAD)
+#   报表/校准分档使用这些 conf 时必须按此口径解读, 不得与库内 pre_swot 星级混算。
+PRED_HAD_STAR_CALIBER = 'post_swot'
+PRED_HHAD_STAR_CALIBER = 'pre_swot'
+
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 PREDICTIONS_DIR = os.path.join(_WORKSPACE, 'predictions')
@@ -590,10 +598,12 @@ def verify_prediction(pred_data, result_data):
     meta = pred_data['meta']
 
     # 预测的HAD方向
+    # 星级口径: HAD.conf 取预测文件 (已过 Phase 5 SWOT 融合, 原值在 conf_old)
+    #           → post_swot; HHAD 不受 SWOT 调整 → pre_swot。两者不可互换。
     pred_had = pred.get('HAD', {})
     pred_had_dir = pred_had.get('dir', '')  # 胜/平/负
 
-    # 预测的HHAD方向
+    # 预测的HHAD方向 (conf 口径 pre_swot, 见上)
     pred_hhad = pred.get('HHAD', {})
     pred_hhad_dir = pred_hhad.get('dir', '')  # 让胜/让平/让负
 
@@ -5011,6 +5021,7 @@ def generate_html_report(verified_matches, stats, date_str, brier_result=None, c
 
 <div class="section">
   <h2><span class="num">03</span> 置信度校准 & Brier分数</h2>
+  <div class="meta">星级口径: HAD.conf={PRED_HAD_STAR_CALIBER} (预测文件 SWOT 融合后) / HHAD.conf={PRED_HHAD_STAR_CALIBER} (SWOT 融合前)，两口径不可互换。</div>
   <div class="callout">
     <strong>Brier分数: {brier_value} ({brier_interp})</strong> — 3 分类全量口径, 越低越好(0=完美, 均匀基准=0.667, 气候基准见下表)。
   </div>
@@ -6815,7 +6826,8 @@ def main():
         print(f"  [Ultra20.1] xG/λ质量: {xg_out.get('note')}")
     roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
     print(f"  [Pro3.0] 累计ROI(固定1单位): {roi_str} (投注{len(bet_ms)}场)")
-    print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}")
+    print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}"
+          f" (星级口径 HAD={PRED_HAD_STAR_CALIBER}/HHAD={PRED_HHAD_STAR_CALIBER})")
     # Ultra 19.0: 校准显著性 / 分层 / 重校准
     if cal_analysis.get('available'):
         _csl = cal_analysis.get('slope') or {}

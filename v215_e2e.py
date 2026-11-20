@@ -4435,9 +4435,11 @@ def main():
     except Exception as _he:
         print(f"  [HHAD快照] ⚠️ 记录失败(不影响保存): {_he}")
     # P2: 多市场预测快照持久化 (HAD/HHAD/TTG/CRS, 数据层失败不影响预测保存)
+    # 口径: 此处位于 Phase 5 SWOT 融合之前, 落库星级/概率明确为 SWOT 前 (pre_swot)
     try:
-        from data.pred_log import log_pred_snapshots
-        _mkt = log_pred_snapshots(pred_data)
+        from data.pred_log import (log_pred_snapshots, STARS_CALIBER_PRE_SWOT)
+        _mkt = log_pred_snapshots(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT,
+                                  probs_caliber=STARS_CALIBER_PRE_SWOT)
         if isinstance(_mkt, dict):
             _failed = _mkt.get('failed') or []
             if _mkt.get('written'):
@@ -4453,14 +4455,18 @@ def main():
     except Exception as _pe:
         print(f"  [快照] ⚠️ 记录失败(不影响保存): {_pe}")
     # P3: 星级/票单结构快照归档 (只新增归档表, 失败不影响预测)
+    # 口径: 仍在 Phase 5 SWOT 融合前 → 归档星级标 pre_swot
     try:
         from data.snapshot_archive import archive_pred_data
-        _ar = archive_pred_data(pred_data, source_path=pred_file)
+        from data.pred_log import STARS_CALIBER_PRE_SWOT
+        _ar = archive_pred_data(pred_data, source_path=pred_file,
+                                stars_caliber=STARS_CALIBER_PRE_SWOT)
         if _ar.get('reused'):
             print(f"  [星级归档] 已存在 {_ar['run_id']}")
         else:
             print(f"  [星级归档] {_ar['run_id']}: 星级 {_ar['star_rows']} 行 / "
-                  f"票单 {_ar['ticket_rows']} 张")
+                  f"票单 {_ar['ticket_rows']} 张 "
+                  f"(ticket_caliber={_ar.get('ticket_caliber')})")
     except Exception as _ae:
         print(f"  [星级归档] ⚠️ 归档失败(不影响预测): {_ae}")
         try:

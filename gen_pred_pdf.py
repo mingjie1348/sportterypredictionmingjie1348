@@ -207,6 +207,8 @@ def extract_match(data, match_id):
     # P1-4 (Ultra 13.10): odds=None/0(SWOT翻转或档位停售) → 显示"以盘口为准", 不渲染"@0"
     _had_odds_raw = had.get('odds', '?')
     had_odds = _had_odds_raw if _had_odds_raw else '以盘口为准'
+    # 星级口径: 预测文件 HAD.conf = post_swot (SWOT 融合后, 原值 conf_old);
+    #          HHAD.conf = pre_swot (SWOT 融合前); 展示不混读、不改写
     had_conf = had.get('conf', '')
     had_p = had.get('p', '')
     if isinstance(had_p, str):

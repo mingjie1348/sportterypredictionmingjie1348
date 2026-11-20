@@ -164,7 +164,7 @@ def rank_match(key, meta, result):
         swot_adjust_val = -0.5
     
     def apply_swot_adj(conf_str, conf_old_present):
-        """应用SWOT调整到置信度星号
+        """应用SWOT调整到置信度星号 (输出口径一律 post_swot)
         Ultra 6.4: 融合时已把调整写回conf(并存conf_old), 此处不得重复调整;
         仅旧版融合(仅建议文案未写回)的文件才在此处应用"""
         if swot_adjust_val == 0 or conf_old_present:

@@ -12,6 +12,8 @@ engine/bet_decision.py (与 v215_simulate.py 共用同一口径), 这里只负�
   - 串数: 由选中场次最低星级决定 (5★→5串1 / ≥4★→4串1 / ≥3★→3串1 / 否则2串1)
   - 金额: 资金未配置, stake/multiplier/potential_payout 一律 None, 页面显示 —
   - 容错串: 3场≥★★★½→3串4 / 4场≥★★★★→4串5 / 5场≥★★★★½→5串6, 命中第一条即止
+  - 星级口径: 页面置信度取预测文件 conf —— HAD.conf=post_swot (SWOT 融合后),
+    HHAD.conf=pre_swot (SWOT 融合前); 库内 pred_snapshots.stars=pre_swot, 不混读
 
 资金与注额未配置: 页面不再输出金额, 只展示注单结构。
 容错串已剔除与主串完全重合的全串注 (4串5→4串4 / 3串4→3串3 / 5串6→5串5),
@@ -162,6 +164,7 @@ def generate(pred_json=None):
         c = cand_map.get(key)
         if c:
             rec = f'{c["market"]} {c["option"]} @{c["odds"]:.2f}'
+            # 星级口径: build_candidates 取预测文件 conf —— HAD=post_swot, HHAD=pre_swot
             conf = c.get('conf', '')
             role = ' + '.join(roles.get(key, [])) or '—'
             cls = 'single'
@@ -272,6 +275,9 @@ h1{{font-size:21px;font-weight:800}}
 <div class="card"><div class="sec" style="margin-top:0">📏 口径规则</div>
 <div class="ins" style="border-color:#94a3b8;background:#f8fafc">
 <b>选场</b>：横向比较预测文件里的 primary_bet 与 HHAD 方向，置信度高者入选；primary_bet 需概率 ≥30% 且置信度不低于 HHAD 半星；最低 ★★，否则不入注。<br>
+<b>星级口径</b>：本页置信度取预测文件字段——HAD.conf 为 SWOT 融合后（post_swot，原值见 conf_old），HHAD.conf 为 SWOT 融合前（pre_swot）；pred_snapshots.stars 落库口径为 SWOT 前（pre_swot）。两种口径不混读、不互换。<br>
+<b>票单来源口径</b>：本页票单由预测文件的 HAD.conf（post_swot）+ HHAD.conf（pre_swot）共同选出，归档口径记为 mixed；生产归档（Phase 5 前）为 pre_swot。两者口径不同，票单成员/串型不可直接对比。<br>
+<b>概率口径</b>：pred_snapshots.probs 与 stars 独立标注来源（probs_caliber / stars_caliber），同一行两者可能不同时点；跨口径不混算。<br>
 <b>方向</b>：优先级 primary_bet &gt; HHAD 方向 &gt; HAD 方向；缺失赔率/赔率 ≤1.0 一律不入注（缺失即 None，不用固定值兜底）。<br>
 <b>串数</b>：由选中场次的最低星级决定——全 ★★★★★→5串1，≥★★★★→4串1，≥★★★→3串1，否则 2串1；主串最多取置信度最高的 5 场。<br>
 <b>金额</b>：资金未配置，stake / multiplier / potential_payout 一律为 None（展示 —），不设固定注额。<br>

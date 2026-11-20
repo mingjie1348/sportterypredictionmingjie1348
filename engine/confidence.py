@@ -2,6 +2,11 @@
 
 从 v215_e2e.py `predict_match` 置信度段迁入，行为完全一致。
 所有输入通过 ctx 字典传入，所有输出通过返回字典 + notes/flags 返回。
+
+星级口径: 本模块输出即生产落库口径 pre_swot (SWOT 融合前)。
+v215_e2e 在 Phase 5 SWOT 之前调用并把结果写入 pred_snapshots /
+star_snapshots; SWOT 融合只会改写预测文件里的 HAD.conf (原值存 conf_old),
+不会回头改这里的星级。下游消费方读 star 时必须确认库内 stars_caliber。
 """
 from engine.formatting import format_stars
 from engine.fusion import match_difficulty_score
