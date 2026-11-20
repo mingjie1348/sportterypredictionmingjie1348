@@ -190,11 +190,13 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
         odds_bin_fn = _default_odds_bin
 
     pw, pd, pl = probs
-    home_odds = had.get('h', 0)
-    draw_odds = had.get('d', 0)
-    away_odds = had.get('a', 0)
+    # 缺失赔率保留 None (不补 0): 主赔无效直接跳过校准;
+    # 平赔/客赔缺失时只用其余可用信号, 不把 None 当成 0 参与比较
+    home_odds = had.get('h')
+    draw_odds = had.get('d')
+    away_odds = had.get('a')
 
-    if home_odds <= 1:
+    if not isinstance(home_odds, (int, float)) or home_odds <= 1:
         return probs
 
     # --- 1. 主赔区间历史平局率 ---
@@ -205,7 +207,7 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
     d_label = None
     for lo, hi, lbl in [(2.5, 3.0, '2.5-3.0'), (3.0, 3.3, '3.0-3.3'),
                          (3.3, 3.5, '3.3-3.5'), (3.5, 4.0, '3.5-4.0'), (4.0, 99, '4.0+')]:
-        if draw_odds > 1 and lo <= draw_odds < hi:
+        if isinstance(draw_odds, (int, float)) and draw_odds > 1 and lo <= draw_odds < hi:
             d_label = lbl
             break
     d_draw_cal = calibration.get('draw_by_d_odds_range', {}).get(d_label) if d_label else None
@@ -246,7 +248,8 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
 
     # --- 4. 势均力敌加成 ---
     # 主客赔接近时(|h-a|<0.3), 平局概率更高
-    is_close = abs(home_odds - away_odds) < 0.3 if away_odds > 1 else False
+    is_close = (abs(home_odds - away_odds) < 0.3
+                if isinstance(away_odds, (int, float)) and away_odds > 1 else False)
     if is_close:
         target_draw = min(0.40, target_draw + 0.03)
 
@@ -359,8 +362,8 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
         return probs
 
     pw, pd, pl = probs
-    home_odds = had.get('h', 0)
-    if home_odds <= 1:
+    home_odds = had.get('h')
+    if not isinstance(home_odds, (int, float)) or home_odds <= 1:
         return probs
 
     # 获取该盘口的标定数据

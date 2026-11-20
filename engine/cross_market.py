@@ -16,6 +16,14 @@ HYBRID_PROB_TOLERANCE = 3.0
 DOUBLE_QUALIFY_PROB = 75.0
 
 
+def _triple_ok(d):
+    """h/d/a 三项均为有效赔率才参与 EV/双选计算; 缺失字段保留 None, 不补 0"""
+    try:
+        return bool(d) and all(float(d.get(k)) > 0 for k in ('h', 'd', 'a'))
+    except (TypeError, ValueError):
+        return False
+
+
 def _hhad_display_label(option, handicap):
     """HHAD选项/洞察文案术语规范化 (Ultra 11.10 铁律, 与 gen_pred_pdf._hhad_option_label 一致)
 
@@ -95,7 +103,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   主队-1让球: 让负=平+负(伪), 让胜=仅赢2+(真), 让平=仅赢1球(真)
     # 半球盘口(±0.5)无让平, 所有方向都是真单选
     # HAD胜/平/负 永远是真单选
-    is_integer_handicap = (handicap == int(handicap))
+    is_integer_handicap = (handicap is not None and float(handicap) == int(handicap))
     
     def get_selection_type(market, option_idx, handicap):
         """返回 (selection_type, coverage_desc, cost_advantage)"""
@@ -120,7 +128,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 体彩规则: 每注2元, 单选=1注=2元, 赔率含义=每元含本金回报
     # 单注中奖 = 2元 × 赔率, 净赚 = 2×赔率 - 2
     # ROI = P×赔率 - 1 (每元投入的期望收益率)
-    if had_dict and 'h' in had_dict:
+    if _triple_ok(had_dict):
         had_odds_list = [had_dict['h'], had_dict['d'], had_dict['a']]
         had_margin = pool_margin(had_odds_list)
         for i in range(3):
@@ -143,7 +151,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             })
 
     # HHAD选项EV
-    if hhad_dict and 'h' in hhad_dict:
+    if hhad_probs and _triple_ok(hhad_dict):
         hhad_odds_list = [hhad_dict['h'], hhad_dict['d'], hhad_dict['a']]
         hhad_margin = pool_margin(hhad_odds_list)
         for i in range(3):
@@ -173,7 +181,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   EV金额 = P1×2×odds1 + P2×2×odds2 - 4 = 2×(P1×odds1 + P2×odds2 - 2)
     #   ROI% = EV金额/4×100 = (P1×odds1 + P2×odds2 - 2)/2 × 100
     #   与单选ROI%可直接比较 (均为每元投入的期望收益率)
-    if had_dict and 'h' in had_dict:
+    if had_dict and _triple_ok(had_dict):
         had_odds_list_dbl = [had_dict['h'], had_dict['d'], had_dict['a']]
         had_double_configs = [
             ('HAD胜平双选', 0, 1, '主队不败'),
@@ -218,7 +226,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 体彩规则同HAD双选: 2注=4元, ROI% = (P1×odds1 + P2×odds2 - 2)/2 × 100
     # 让球三结果: 让胜/让平/让负 (受让+1时依次=主不败/恰输1/输2+; 让球-1时=赢2+/恰赢1/平+负)
     # 作用: 让HHAD双选与HAD双选同台竞争, 主推在让球盘有价值时(double_recommend选型)可选让球双选
-    if hhad_dict and 'h' in hhad_dict:
+    if hhad_probs and _triple_ok(hhad_dict):
         hhad_odds_list_dbl = [hhad_dict['h'], hhad_dict['d'], hhad_dict['a']]
         hhad_double_configs = [
             ('HHAD让胜让平双选', 0, 1),
@@ -488,12 +496,12 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   (补充场让平率30.2% +5.6pp, 与主信号同向, 不稀释)
     #   最终: 主信号未去margin HHAD让平P≥0.30 OR 辅助恰1球≥0.26
     let_draw_hotspot = False
-    _shou_rang = (handicap > 0)  # 受让盘
+    _shou_rang = (handicap is not None and handicap > 0)  # 受让盘
     # Ultra 11.15: HHAD让平隐含概率 (1/让平赔率) — 大规模验证的最强让平信号
     _hhad_draw_odds = hhad_dict.get('d') if hhad_dict else None
     _hhad_draw_impl = (1.0 / _hhad_draw_odds) if _hhad_draw_odds and _hhad_draw_odds > 1.0 else 0.0
 
-    if handicap < 0:  # 主队让球
+    if handicap is not None and handicap < 0:  # 主队让球
         abs_h = abs(int(handicap))
         pass_risk_prob = margin_probs.get(abs_h, 0)
         if pass_risk_prob >= 0.25:
@@ -508,7 +516,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         # Ultra 11.16: 让球盘触发 = HHAD让平P≥0.30(主信号) OR 恰1球≥0.26(收紧辅助)
         if _hhad_draw_impl >= 0.30 or pass_risk_prob >= 0.26:
             let_draw_hotspot = True
-    elif handicap > 0:  # 主队受让
+    elif handicap is not None and handicap > 0:  # 主队受让
         abs_h = abs(int(handicap))
         pass_risk_prob = margin_probs.get(-abs_h, 0)
         if pass_risk_prob >= 0.25:
@@ -551,7 +559,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
                 )
 
         # 低赔率薄利提示
-        if primary_bet['odds'] < 1.60:
+        if primary_bet['odds'] is not None and primary_bet['odds'] < 1.60:
             if not risk_assessment:
                 risk_assessment = ''
             risk_assessment += (
@@ -616,10 +624,10 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   即 让球盘→HAD胜平双选, 受让盘→HAD平负双选 (让平侧+平, 兜住让平+平局)
     #   不改变主推方向(让胜/让负仍是概率最高), 双选作为并列保险输出
     let_draw_double = None
-    if let_draw_hotspot and had_dict and 'h' in had_dict:
+    if let_draw_hotspot and _triple_ok(had_dict):
         _ld_odds_list = [had_dict['h'], had_dict['d'], had_dict['a']]
         # 让平对应的HAD侧 + 平, 构成覆盖双选
-        if handicap < 0:  # 让球盘: 让平=HAD胜 → 胜平双选
+        if handicap is not None and handicap < 0:  # 让球盘: 让平=HAD胜 → 胜平双选
             _ld_cover_idx = 0  # HAD胜
             _ld_cover_label = 'HAD胜平双选'
             _ld_cover_desc = '主队让球,让平=主队恰好赢1球=HAD胜,胜平双选兜住让平+平局'
@@ -709,22 +717,28 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     draw_attention = None
     if had_probs and len(had_probs) >= 3:
         _dar_p = had_probs[1]  # HAD平局融合概率
-        _dar_odds = had_dict.get('d', 0) if had_dict else 0
+        # 平赔缺失保留 None (不补 0), 缺失时展示 "—" 且 EV 不计算
+        _dar_odds = had_dict.get('d') if had_dict else None
+        if _dar_odds is not None:
+            try:
+                _dar_odds = float(_dar_odds) if float(_dar_odds) > 0 else None
+            except (TypeError, ValueError):
+                _dar_odds = None
         _primary_is_draw = (primary_bet or {}).get('option') == 'HAD平'
         # 回测定参 (2026-08, 4449场): 平局≥30% 强信号; ≥26% 且 top2差≤10pp 为"平局价值单"
         # (26-30%区间平局率33%, 虽低于argmax但EV优于热门方向, 值得并列提示而非藏进双选)
         _dar_gap = max(had_probs[0], had_probs[2]) - _dar_p
         _dar_trigger = _dar_p >= 0.30 or (_dar_p >= 0.26 and _dar_gap <= 0.10)
         if _dar_trigger and not _primary_is_draw:
-            _dar_ev = (_dar_p * _dar_odds - 1) if _dar_odds else 0
+            _dar_ev = (_dar_p * _dar_odds - 1) if _dar_odds is not None else None
             _dar_strong = _dar_p >= 0.30
             draw_attention = {
                 'market': 'HAD',
                 'option': 'HAD平',
                 'prob': round(_dar_p * 100, 1),
                 'odds': _dar_odds,
-                'odds_detail': str(_dar_odds),
-                'ev_pct': round(_dar_ev * 100, 1),
+                'odds_detail': f'{_dar_odds}' if _dar_odds is not None else '—',
+                'ev_pct': round(_dar_ev * 100, 1) if _dar_ev is not None else None,
                 'draw_attention': True,
                 'draw_value': _dar_strong,  # 强信号 vs 价值单
                 'direction': '平',
@@ -732,9 +746,11 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
                          if _dar_strong else
                          '平局价值单: P平≥26%且差≤10pp, 平局与热门方向接近, EV优于热门'),
             }
+            _dar_odds_s = f"@{_dar_odds}" if _dar_odds is not None else "@—(平赔缺失)"
+            _dar_ev_s = f"EV={_dar_ev*100:+.0f}%" if _dar_ev is not None else "EV=—"
             insight_parts.append(
-                f"平局{'关注' if _dar_strong else '价值单'}@{_dar_odds}(P={_dar_p*100:.0f}%,"
-                f"EV={_dar_ev*100:+.0f}%,差{_dar_gap*100:.0f}pp"
+                f"平局{'关注' if _dar_strong else '价值单'}{_dar_odds_s}(P={_dar_p*100:.0f}%,"
+                f"{_dar_ev_s},差{_dar_gap*100:.0f}pp"
                 f"{'平局概率显著偏高高发' if _dar_strong else '平局与热门接近值得并列考虑'})"
             )
 
@@ -768,12 +784,14 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     if draw_attention is not None:
         draw_window_hhad_priority = True
         _hhad_dir_val = (hhad_primary_bet or {}).get('option', '')
-        _hhad_odds_val2 = (hhad_primary_bet or {}).get('odds', 0)
+        _hhad_odds_val2 = (hhad_primary_bet or {}).get('odds')
         # Ultra 11.19: HHAD主推缺失(未开盘)时, 给出通用让球盘优先提示, 避免"参考@0"
         if _hhad_dir_val and _hhad_odds_val2 and _hhad_odds_val2 > 0:
             _dw_ref = f"HHAD参考{_hhad_dir_val}@{_hhad_odds_val2}"
         else:
-            _dw_ref = ("让球盘方向优先参考HHAD" if (hhad_dict or {}).get('h', 0) > 0
+            _hhad_h = (hhad_dict or {}).get('h')
+            _dw_ref = ("让球盘方向优先参考HHAD"
+                       if isinstance(_hhad_h, (int, float)) and _hhad_h > 0
                        else "让球盘未开盘, 平局概率偏高注意提防")
         insight_parts.append(
             f"平局窗口HHAD优先: HAD平局P={_dar_p*100:.0f}%(差{_dar_gap*100:.0f}pp),让球盘判别力更稳"

@@ -56,8 +56,15 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     historical_feedback = ctx['historical_feedback']
 
     # ===== 证据收集 =====
-    had_str = f"{had['h']}/{had['d']}/{had['a']}" if had_open else "未开"
-    hhad_str = f"{handicap} {hhad['h']}/{hhad['d']}/{hhad['a']}" if hhad and 'h' in hhad else f"{handicap} 未开"
+    def _odds_str(d):
+        """赔率三件套展示: 缺失字段显示 — (不用 0 占位)"""
+        return '/'.join('—' if d.get(k) is None else f"{d.get(k)}" for k in ('h', 'd', 'a'))
+
+    _hhad_odds_ok = bool(hhad) and all(hhad.get(k) is not None for k in ('h', 'd', 'a'))
+    _had_odds_ok = bool(had) and all(had.get(k) is not None for k in ('h', 'd', 'a'))
+    had_str = _odds_str(had) if had_open else "未开"
+    hhad_str = (f"{handicap if handicap is not None else '—'} {_odds_str(hhad)}"
+                if _hhad_odds_ok else f"{handicap if handicap is not None else '—'} 未开")
     _odds_tag = f"@{odds}" if odds else "(赔率以盘口为准)"  # P1-4: odds=None 渲染兜底
     evidence = [
         f"HAD {had_str}→{had_dir}{_odds_tag}" if had_open else f"HAD 未开→不推荐",
@@ -89,11 +96,13 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     top3_str = ' '.join(f"{s}:{p}" for s, p in scores['top3_filtered'][:3])
     high_top3_str = ' '.join(f"{s}:{p}" for s, p in scores['high_top3'][:3])
     wdl_str = '/'.join(f"{v}" for v in scores['poisson_wdl'])
-    hhad_wdl_str = '/'.join(f"{v}" for v in scores['hhad_wdl'])
+    hhad_wdl_str = ('/'.join(f"{v}" for v in scores['hhad_wdl'])
+                    if scores.get('hhad_wdl') else None)
 
     # ===== Pro 3.0: Kelly公式 (四分之一Kelly) =====
+    _hhad_ok_out = bool(hhad_final_probs) and hhad_final_idx is not None
     p_for_had_dir = had_probs[had_min_idx]
-    p_for_hhad_dir = hhad_final_probs[hhad_final_idx]
+    p_for_hhad_dir = hhad_final_probs[hhad_final_idx] if _hhad_ok_out else None
 
     # ===== Pro 3.9: 跨玩法价值分析 (概率优先, EV仅参考) =====
     cross_market = cross_market_fn(
@@ -238,7 +247,8 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'conf': had_conf if had_open else '—',
             'conf_hit_rate': round(had_hit_rate * 100, 1) if had_open else None,
             'p': f"{p1_w:.0%}/{p1_d:.0%}/{p1_l:.0%}" if had_open else '未开盘',
-            'draw_odds': (round(float(had.get('d') or 0), 2) or None) if had_open else None,
+            'draw_odds': (round(float(had['d']), 2)
+                          if had_open and had.get('d') is not None else None),
             'had_open': had_open,
             'draw_override': _draw_override,
             'market_first': _market_first if had_open else None,
@@ -252,9 +262,11 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'dir': hhad_dir,
             'handicap': handicap,
             'odds': hhad_odds_val,
-            'conf': hhad_conf,
-            'conf_hit_rate': round(hhad_hit_rate * 100, 1),
-            'p': f"{hhad_final_probs[0]:.0%}/{hhad_final_probs[1]:.0%}/{hhad_final_probs[2]:.0%}",
+            # 盘口缺失 → HHAD 显式跳过: conf/p 用缺失展示, 不输出 0 价值
+            'conf': hhad_conf if _hhad_ok_out else '—',
+            'conf_hit_rate': round(hhad_hit_rate * 100, 1) if hhad_hit_rate is not None else None,
+            'p': (f"{hhad_final_probs[0]:.0%}/{hhad_final_probs[1]:.0%}/{hhad_final_probs[2]:.0%}"
+                  if _hhad_ok_out else '未开盘'),
             'poisson': hhad_wdl_str,
             # 让平覆盖 A/B: 旧纯 argmax 方向与是否触发 (只供落库对照, 不改展示)
             'argmax_dir': ctx.get('hhad_argmax_dir'),
@@ -266,12 +278,14 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         'diagnostics': ctx.get('diagnostics'),
         'kelly': {
             'HAD': kelly_fn(p_for_had_dir, odds,
-                            pool_margin_fn([had['h'], had['d'], had['a']]) if had_open else 0.0) if (had_open and odds) else {'stake_pct': 0, 'ev': 0, 'value': False},
+                            pool_margin_fn([had['h'], had['d'], had['a']]) if _had_odds_ok else 0.0)
+                   if (had_open and odds and _had_odds_ok) else {'stake_pct': 0, 'ev': 0, 'value': False},
             # 记录层: hhad_odds_val 可能为 None(未开盘); Kelly 缺失返回 0 仓位,
             # 与 odds=0 时的原返回值完全一致, 不改变任何数值结果
             'HHAD': kelly_fn(p_for_hhad_dir, hhad_odds_val,
-                             pool_margin_fn([hhad['h'], hhad['d'], hhad['a']]) if hhad and 'h' in hhad else 0.0)
-                    if (hhad_odds_val and hhad_odds_val > 0) else {'stake_pct': 0, 'ev': 0, 'value': False},
+                             pool_margin_fn([hhad['h'], hhad['d'], hhad['a']]) if _hhad_odds_ok else 0.0)
+                    if (_hhad_ok_out and hhad_odds_val and hhad_odds_val > 0
+                        and _hhad_odds_ok) else {'stake_pct': 0, 'ev': 0, 'value': False},
         },
         'data_quality': dq,
         'difficulty': difficulty,

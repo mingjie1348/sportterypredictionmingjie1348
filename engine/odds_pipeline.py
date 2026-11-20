@@ -11,6 +11,14 @@ from engine.odds_calibration import (calibrate_shin_probs, calibrate_global_odds
                                       calibrate_odds_change_signal)
 
 
+def _pos(v):
+    """赔率有效: 可转 float 且 > 0; 缺失/0/None 一律 False"""
+    try:
+        return float(v) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
                       form_fn=exponential_decay_form,
                       infer_gl_fn=infer_goal_line_from_had,
@@ -34,13 +42,15 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     v611_notes = ctx['v611_notes']; v611_flags = ctx['v611_flags']
 
     # Step 2: P0 (体彩 + 500.com融合)
-    if had and had.get('h', 0) > 0 and had.get('d', 0) > 0 and had.get('a', 0) > 0:
+    # HAD 三项任一缺失 → 不参与 P0 融合 (缺失保留 None, 不用 0 兜底)
+    _had_ok = bool(had) and all(_pos(had.get(k)) for k in ('h', 'd', 'a'))
+    if _had_ok:
         shin_probs = shin_fn([had['h'], had['d'], had['a']])
-        shin_probs = calibrate_shin_fn(shin_probs, league, had.get('h', 0),
+        shin_probs = calibrate_shin_fn(shin_probs, league, had['h'],
                                        calibration=calibration)
         pw_s, pd_s, pl_s = shin_probs[0], shin_probs[1], shin_probs[2]
     else:
-        pw_s = pd_s = pl_s = 0
+        pw_s = pd_s = pl_s = None
 
     # 获取500.com欧指
     avg_odds = shuju.get('avg_odds')
@@ -71,13 +81,15 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
             ow, od, ol = float(_init_euro[0]), float(_init_euro[1]), float(_init_euro[2])
             _euro_anchor_src = '初赔AJAX平均欧指'
             print(f"  [市场锚] HAD未开盘且无500欧指, 回退初赔AJAX: {ow:.2f}/{od:.2f}/{ol:.2f}")
-        elif had and had.get('h'):
-            ow = float(had.get('h')); od = float(had.get('d', 3.2)); ol = float(had.get('a', 3.0))
+        elif _had_ok:
+            ow = float(had['h']); od = float(had['d']); ol = float(had['a'])
             _euro_anchor_src = '体彩HAD直用'
         else:
             ow, od, ol = 2.0, 3.2, 3.0
             _euro_anchor_src = '默认值(⚠️无真实市场锚)'
             v611_flags['market_anchor_degraded'] = True
+            if had and not _had_ok:
+                v611_notes.append("⚠️HAD赔率不全(缺失字段保留None), 不参与体彩Shin融合, 市场锚退回默认赔率")
             v611_notes.append("⚠️降级预测: HAD未开盘且欧指/初赔全部缺失, 市场源为默认赔率(2.0/3.2/3.0), 概率以模型源为主, 建议开盘后update重算")
             print(f"  [市场锚] ⚠️ {match_num} 无任何真实赔率, 用默认值锚(降级预测)")
 
@@ -86,7 +98,7 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
         shin_probs5 = calibrate_shin_fn(shin_probs5, league, ow, calibration=calibration)
         pw5, pd5, pl5 = shin_probs5[0], shin_probs5[1], shin_probs5[2]
 
-    if had and had.get('h', 0) > 0:
+    if _had_ok:
         p0_w = pw_s * 0.5 + pw5 * 0.5
         p0_d = pd_s * 0.5 + pd5 * 0.5
         p0_l = pl_s * 0.5 + pl5 * 0.5
@@ -120,18 +132,26 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
         had_list = [ow, od, ol]
         had_min_idx = had_list.index(min(had_list))
 
-    handicap = hhad.get('goalLine', 0) if hhad else 0
-    if not handicap and had and 'h' in had:
+    # 让球盘: goalLine 缺失(None)时先尝试从 HAD 反推;
+    # 真实 0(平手盘)是有效盘口, 不触发反推; 反推失败保持 None → 下游显式跳过 HHAD
+    handicap = hhad.get('goalLine') if hhad else None
+    if handicap is None and _had_ok:
         _inferred_gl = infer_gl_fn(had)
-        if _inferred_gl != 0:
-            handicap = _inferred_gl
+        if _inferred_gl not in (None, 0):
+            handicap = float(_inferred_gl)
             if hhad is not None:
-                hhad['goalLine'] = _inferred_gl
+                hhad['goalLine'] = handicap
                 hhad['goalLine_inferred'] = True
-            print(f"  [HHAD] goalLine缺失, 从HAD赔率反推让球档: {_inferred_gl:+d} (主胜@{had['h']:.2f})")
+            print(f"  [HHAD] goalLine缺失, 从HAD赔率反推让球档: {int(handicap):+d} "
+                  f"(inferred, 主胜@{had['h']:.2f})")
+        else:
+            print(f"  [HHAD] goalLine缺失且HAD反推失败 → handicap=None, 跳过HHAD市场")
+    elif handicap is None:
+        print(f"  [HHAD] goalLine缺失且HAD赔率不全无法反推 → handicap=None, 跳过HHAD市场")
 
     if had and 'h' in had:
-        odds = round(had_list[had_min_idx], 2)
+        _sel_odds = had_list[had_min_idx]
+        odds = round(float(_sel_odds), 2) if _pos(_sel_odds) else None
     elif ouzhi and ouzhi_is_rr:
         odds = round(1 / max(pw5, pd5, pl5), 2)
     else:
@@ -157,7 +177,10 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     p0_w, p0_d, p0_l = normalize_fn(p0_w, p0_d, p0_l)
 
     # Step 5a: 全局赔率区间偏差校准
-    _home_odds_for_cal = had.get('h', 0) if had and 'h' in had else (ow if ow > 0 else 0)
+    # 缺失保留 None (不补 0): 无 HAD 主赔时退回 500 欧指, 仍缺则跳过该步校准
+    _home_odds_for_cal = (had or {}).get('h')
+    if not _home_odds_for_cal:
+        _home_odds_for_cal = ow if ow > 0 else None
     if _home_odds_for_cal and _home_odds_for_cal > 1:
         _cal = calibrate_global_fn([p0_w, p0_d, p0_l], _home_odds_for_cal,
                                    calibration=calibration)

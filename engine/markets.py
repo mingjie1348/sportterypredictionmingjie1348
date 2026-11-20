@@ -113,11 +113,16 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
     top3_filtered = sorted_all[:top_n]
     high_top3 = sorted_all[:top_n]
 
-    hw = sum(v for k, v in margin_probs.items() if k + goal_line > 0)
-    hd = sum(v for k, v in margin_probs.items() if k + goal_line == 0)
-    hl = sum(v for k, v in margin_probs.items() if k + goal_line < 0)
+    if goal_line is None:
+        # 盘口未知: 让球三项无法判定, 一律 None (禁止用 0 盘口伪装成让球市场)
+        hw = hd = hl = None
+    else:
+        hw = sum(v for k, v in margin_probs.items() if k + goal_line > 0)
+        hd = sum(v for k, v in margin_probs.items() if k + goal_line == 0)
+        hl = sum(v for k, v in margin_probs.items() if k + goal_line < 0)
 
-    if mu and (upgrades or {}).get('hhad_same_source') and (upgrades or {}).get('bivariate_poisson'):
+    if (goal_line is not None and mu and (upgrades or {}).get('hhad_same_source')
+            and (upgrades or {}).get('bivariate_poisson')):
         try:
             hw = sum(p for s, p in probs.items()
                      if (int(s.split('-')[0]) - int(s.split('-')[1])) + goal_line > 0)
@@ -166,7 +171,8 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
         'gl_high_str': _gls(gl_high),
         'main_dir': main_dir,
         'high_dir': high_dir,
-        'hhad_wdl': [round(hw * 100, 1), round(hd * 100, 1), round(hl * 100, 1)],
+        'hhad_wdl': ([round(hw * 100, 1), round(hd * 100, 1), round(hl * 100, 1)]
+                     if hw is not None else None),
     }
 
 

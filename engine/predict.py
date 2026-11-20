@@ -173,7 +173,7 @@ def predict_match(match_num, data, *, runtime):
     # ===== 三条预测: HAD方向 + HHAD让球融合 (engine.hhad_pipeline) =====
     _hhad_ctx = {
         'had': had, 'hhad': hhad, 'handicap': handicap,
-        'had_min_idx': had_min_idx, 'had_dirs': had_dirs,
+        'had_min_idx': had_min_idx, 'had_dirs': had_dirs, 'odds': odds,
         'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
         'scores': scores, 'lam_h': lam_h, 'lam_a': lam_a, 'lam_total': lam_total,
         '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,

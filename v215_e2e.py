@@ -631,6 +631,26 @@ SPORTTERY_HEADERS = {
     'Accept': 'application/json',
 }
 
+def _fopt(v):
+    """安全转 float; 缺失/非法一律 None (不用 0 兜底)"""
+    if v is None or v == '':
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _odds_triplet(raw):
+    """赔率三件套 h/d/a → dict; 主胜缺失/非正返回 {}，其余缺失字段保留 None"""
+    if not raw:
+        return {}
+    out = {k: _fopt(raw.get(k)) for k in ('h', 'd', 'a')}
+    if out['h'] is None or out['h'] <= 0:
+        return {}
+    return out
+
+
 def fetch_sporttery_matches(match_numbers, target_date=None):
     """从 sporttery.cn Calculator API 获取指定场次的赔率和基本信息
     Ultra 8.2: 使用 getMatchCalculatorV1.qry (不受 WAF 拦截)
@@ -677,19 +697,24 @@ def fetch_sporttery_matches(match_numbers, target_date=None):
                     continue
                 
                 # Calculator API 赔率字段: had/hhad 直接返回 (字符串, 需转float)
+                # 缺失字段一律 None (不补 0): 下游遇到缺字段显式跳过该市场
                 had_raw = s.get('had') or {}
                 hhad_raw = s.get('hhad') or {}
                 
-                had = {}
-                if had_raw.get('h'):
-                    had = {'h': float(had_raw['h']), 'd': float(had_raw.get('d', 0)),
-                           'a': float(had_raw.get('a', 0))}
+                had = _odds_triplet(had_raw)
+                if had and any(had.get(k) is None for k in ('h', 'd', 'a')):
+                    print(f"  [数据缺失] {weekday}{match_num} HAD 缺字段 "
+                          f"{[k for k in ('h','d','a') if had.get(k) is None]} → 保留 None(不补0)")
                 
-                hhad = {}
-                if hhad_raw.get('h'):
-                    hhad = {'h': float(hhad_raw['h']), 'd': float(hhad_raw.get('d', 0)),
-                            'a': float(hhad_raw.get('a', 0)),
-                            'goalLine': float(hhad_raw.get('goalLine', 0) or 0)}
+                hhad = _odds_triplet(hhad_raw)
+                if hhad:
+                    hhad['goalLine'] = _fopt(hhad_raw.get('goalLine'))
+                    if any(hhad.get(k) is None for k in ('h', 'd', 'a')):
+                        print(f"  [数据缺失] {weekday}{match_num} HHAD 缺字段 "
+                              f"{[k for k in ('h','d','a') if hhad.get(k) is None]} → 保留 None(不补0)")
+                    if hhad['goalLine'] is None:
+                        print(f"  [数据缺失] {weekday}{match_num} HHAD goalLine 缺失 → 保留 None")
+
                 
                 # 趋势标志 (涨跌: 1=升 0=平 -1=降)
                 def _tr(flag):
@@ -912,22 +937,17 @@ def fetch_sporttery_matches_from_results(match_numbers, target_date=None):
         
         had = {}
         hhad = {}
-        try:
-            had = {'h': float(m.get('h') or 0), 'd': float(m.get('d') or 0), 'a': float(m.get('a') or 0)}
-        except:
-            pass
-        # HHAD让球赔率: 结果API可能含hhadH/hhadD/hhadA字段, 否则留空(后续getFixedBonusV1会补充)
-        try:
-            _hhad_h = float(m.get('hhadH') or 0)
-            _hhad_d = float(m.get('hhadD') or 0)
-            _hhad_a = float(m.get('hhadA') or 0)
-            _gl = float(m.get('goalLine', 0) or 0)
-            if _hhad_h > 0:
-                hhad = {'h': _hhad_h, 'd': _hhad_d, 'a': _hhad_a, 'goalLine': _gl}
-            else:
-                hhad = {'goalLine': _gl}  # 仅有让球数, 赔率由getFixedBonusV1补充
-        except:
-            pass
+        # 缺失字段一律 None (不补 0); 无让球数时 goalLine 保持 None, 不写 0
+        had = _odds_triplet(m)
+        _hhad_h = _fopt(m.get('hhadH'))
+        _hhad_d = _fopt(m.get('hhadD'))
+        _hhad_a = _fopt(m.get('hhadA'))
+        _gl = _fopt(m.get('goalLine'))
+        if _hhad_h is not None and _hhad_h > 0:
+            hhad = {'h': _hhad_h, 'd': _hhad_d, 'a': _hhad_a, 'goalLine': _gl}
+        elif _gl is not None:
+            hhad = {'goalLine': _gl}  # 仅有让球数, 赔率由getFixedBonusV1补充
+
         
         matches[key] = {
             'match_num': match_num,
@@ -973,39 +993,44 @@ def fetch_sporttery_fixed_bonus(match_id):
         # 初赔=第一条(seq=0), 终赔=最新一条(最后)
         had_list = v.get('hadList') or []
         if had_list:
-            # 终赔
+            # 终赔 (缺失字段保留 None, 不补 0)
             had_latest = had_list[-1]
-            had_h = float(had_latest.get('h', 0)) if had_latest.get('h') else 0
-            had_d = float(had_latest.get('d', 0)) if had_latest.get('d') else 0
-            had_a = float(had_latest.get('a', 0)) if had_latest.get('a') else 0
-            if had_h > 0:
+            had_h = _fopt(had_latest.get('h'))
+            had_d = _fopt(had_latest.get('d'))
+            had_a = _fopt(had_latest.get('a'))
+            if had_h is not None and had_h > 0:
                 out['had'] = {'h': had_h, 'd': had_d, 'a': had_a}
             # 初赔 (第一条)
             had_first = had_list[0]
-            had_init_h = float(had_first.get('h', 0)) if had_first.get('h') else 0
-            had_init_d = float(had_first.get('d', 0)) if had_first.get('d') else 0
-            had_init_a = float(had_first.get('a', 0)) if had_first.get('a') else 0
-            if had_init_h > 0:
+            had_init_h = _fopt(had_first.get('h'))
+            had_init_d = _fopt(had_first.get('d'))
+            had_init_a = _fopt(had_first.get('a'))
+            if had_init_h is not None and had_init_h > 0:
                 out['had_init'] = {'h': had_init_h, 'd': had_init_d, 'a': had_init_a}
 
         # HHAD 让球胜平负终赔+初赔 (从hhadList提取)
         hhad_list = v.get('hhadList') or []
         if hhad_list:
-            # 终赔
+            # 终赔 (goalLine 缺失保持 None, 不写 0)
             hhad_latest = hhad_list[-1]
-            hhad_h = float(hhad_latest.get('h', 0)) if hhad_latest.get('h') else 0
-            hhad_d = float(hhad_latest.get('d', 0)) if hhad_latest.get('d') else 0
-            hhad_a = float(hhad_latest.get('a', 0)) if hhad_latest.get('a') else 0
-            gl = float(hhad_latest.get('goalLine', 0) or 0)
-            if hhad_h > 0:
+            hhad_h = _fopt(hhad_latest.get('h'))
+            hhad_d = _fopt(hhad_latest.get('d'))
+            hhad_a = _fopt(hhad_latest.get('a'))
+            gl = _fopt(hhad_latest.get('goalLine'))
+            if hhad_h is not None and hhad_h > 0:
                 out['hhad'] = {'h': hhad_h, 'd': hhad_d, 'a': hhad_a, 'goalLine': gl}
             # 初赔 (第一条)
             hhad_first = hhad_list[0]
-            hhad_init_h = float(hhad_first.get('h', 0)) if hhad_first.get('h') else 0
-            hhad_init_d = float(hhad_first.get('d', 0)) if hhad_first.get('d') else 0
-            hhad_init_a = float(hhad_first.get('a', 0)) if hhad_first.get('a') else 0
-            if hhad_init_h > 0:
-                out['hhad_init'] = {'h': hhad_init_h, 'd': hhad_init_d, 'a': hhad_init_a, 'goalLine': gl}
+            hhad_init_h = _fopt(hhad_first.get('h'))
+            hhad_init_d = _fopt(hhad_first.get('d'))
+            hhad_init_a = _fopt(hhad_first.get('a'))
+            gl_init = _fopt(hhad_first.get('goalLine'))
+            if gl_init is None:
+                gl_init = gl
+            if hhad_init_h is not None and hhad_init_h > 0:
+                out['hhad_init'] = {'h': hhad_init_h, 'd': hhad_init_d,
+                                    'a': hhad_init_a, 'goalLine': gl_init}
+
 
         # TTG 总进球: s0..s7 (7=7+球), f后缀为停售标记
         ttg_raw = (v.get('ttgList') or [{}])[0]
@@ -3755,8 +3780,15 @@ def compare_and_adjust_for_update(prev_results, new_results):
         had_odds_changed = False
         had_odds_shift = 0.0  # 正=赔率上升(概率下降), 负=赔率下降(概率上升)
         for ok in ('h', 'd', 'a'):
-            po = prev_had.get(ok, 0) or 0
-            no = new_had.get(ok, 0) or 0
+            po = prev_had.get(ok)
+            no = new_had.get(ok)
+            # 缺失赔率保留 None: 不拿 0 参与比较, 显式跳过该字段的变动计算
+            if po is None or no is None:
+                if po != no:
+                    changes_for_key.append(
+                        f"HAD.{ok}: {po if po is not None else '缺失'}→"
+                        f"{no if no is not None else '缺失'} (不参与变动比较)")
+                continue
             if po > 0 and no > 0:
                 pct = (no - po) / po
                 if abs(pct) > 0.05:
@@ -3805,9 +3837,9 @@ def compare_and_adjust_for_update(prev_results, new_results):
             cur_stars = _star_score(cur_conf)
             _dir_odds_key = {'胜': 'h', '平': 'd', '负': 'a'}.get(new_had_dir, '')
             if _dir_odds_key:
-                _po = prev_had.get(_dir_odds_key, 0) or 0
-                _no = new_had.get(_dir_odds_key, 0) or 0
-                if _po > 0 and _no > 0:
+                _po = prev_had.get(_dir_odds_key)
+                _no = new_had.get(_dir_odds_key)
+                if _po is not None and _no is not None and _po > 0 and _no > 0:
                     _pred_pct = (_no - _po) / _po
                     # 预测方向赔率下降(概率上升) → 市场确认, 微升
                     if _pred_pct < -0.05 and cur_stars < 5 and cur_stars > 0:
@@ -3847,6 +3879,35 @@ def main():
     # ===== Phase 1: Sporttery API (核心 — 体彩场次+赔率基准+固定奖金) =====
     t1 = time.time()
     matches = fetch_sporttery_matches(MATCH_NUMBERS, TARGET_DATE)
+    # ===== P1-2: 空批次 / 请求场次缺失 — 显式失败或显式标注, 不静默产出空批次 =====
+    batch_status = {
+        'mode': PRED_MODE,
+        'requested': list(MATCH_NUMBERS) if MATCH_NUMBERS else None,
+        'fetched': len(matches),
+        'missing': [],
+        'complete': True,
+        'note': None,
+    }
+    if not matches:
+        _msg = "核心接口(Calculator + 结果API回退)返回空批次, 本批未取到任何比赛数据"
+        print(f"\n[失败] {_msg}")
+        if PRED_MODE == 'predict':
+            print("  [失败] pred 模式禁止产出 0 场次批次文件, 已中止 (exit 1)")
+            raise SystemExit(1)
+        print("  [警告] update 模式继续: 本批未取到数据, 不覆盖既有预测文件")
+        return
+    if MATCH_NUMBERS:
+        _req = {str(n).zfill(3) for n in MATCH_NUMBERS}
+        _got = {str(v.get('match_num') or '').zfill(3) for v in matches.values()}
+        _missing = sorted(_req - _got)
+        batch_status['missing'] = _missing
+        batch_status['complete'] = not _missing
+        if _missing:
+            batch_status['note'] = f"缺失{len(_missing)}场: {','.join(_missing)}"
+            print(f"  [批次] 请求{len(_req)}场, 实际返回{len(_req & _got)}场, "
+                  f"缺失{len(_missing)}场: {','.join(_missing)} (接口未返回, 不计入本批结果)")
+        else:
+            print(f"  [批次] 请求{len(_req)}场, 实际返回{len(_req & _got)}场, 场次完整")
     # Ultra 7.7: 官方单关标识/联赛排名/赔率趋势增强 (借鉴 SportteryAPI 字段)
     enrich_sporttery_extra(matches)
     # Ultra 6.5: 并行获取竞彩官方固定奖金 (比分/总进球/半全场赔率, 供EV价值分析)
@@ -3867,7 +3928,9 @@ def main():
                         if bonus.get('hhad'):
                             _old_hhad = matches[key].get('HHAD', {})
                             # 优先使用getFixedBonusV1的HHAD (有独立赔率, 非HAD复制)
-                            if not _old_hhad or _old_hhad.get('h', 0) == matches[key].get('HAD', {}).get('h', -1):
+                            # 旧HHAD无赔率(h缺失/None)也视为待补, 不用 0 参与比较
+                            if (not _old_hhad or not _old_hhad.get('h')
+                                    or _old_hhad.get('h') == matches[key].get('HAD', {}).get('h', -1)):
                                 matches[key]['HHAD'] = bonus['hhad']
                 except Exception:
                     pass
@@ -4126,11 +4189,15 @@ def main():
             else:
                 summary_lines.append(f"    HAD:  未开盘 (仅参考HHAD)")
             _hhr = hhad_info.get('conf_hit_rate')
-            _hhr_s = f" 校准命中≈{_hhr:.0f}%" if _hhr is not None else ""
-            # 记录层: HHAD 赔率缺失(None)时显示"以盘口为准", 避免 @None
-            _hho = hhad_info.get('odds')
-            _hho_s = f"@{_hho}" if _hho else "(赔率以盘口为准)"
-            summary_lines.append(f"    HHAD: {hhad_info['dir']}{_hho_s} {hhad_info['conf']}{_hhr_s} P={hhad_info['p']}")
+            # HHAD 跳过(盘口缺失)时显示缺失语义, 不打印 0/None 价值
+            if hhad_info.get('dir') == '未开盘':
+                summary_lines.append("    HHAD: 未开盘 (盘口缺失, 已跳过让球市场)")
+            else:
+                _hhr_s = f" 校准命中≈{_hhr:.0f}%" if _hhr is not None else ""
+                # 记录层: HHAD 赔率缺失(None)时显示"以盘口为准", 避免 @None
+                _hho = hhad_info.get('odds')
+                _hho_s = f"@{_hho}" if _hho else "(赔率以盘口为准)"
+                summary_lines.append(f"    HHAD: {hhad_info['dir']}{_hho_s} {hhad_info['conf']}{_hhr_s} P={hhad_info['p']}")
             if gl_str:
                 summary_lines.append(f"    盘口({r.get('market_gl_source','')}): {gl_str} (市场盘口)")
             else:
@@ -4261,6 +4328,7 @@ def main():
             'policy_violations': policy_violations,
             'cache': cache,
             'history': existing_history,
+            'batch_status': batch_status,
         }
 
     else:
@@ -4329,7 +4397,15 @@ def main():
             'cache': cache,
             'history': existing_history,
             'update_changes': update_changes,
+            'batch_status': batch_status,
         }
+
+    # P1-2: 0 场次批次保护 — 任何模式都不产出空批次文件
+    if not results:
+        print("  [失败] 本批预测结果为 0 场, 不生成批次文件 (既有文件保持不变)")
+        if PRED_MODE == 'predict':
+            raise SystemExit(1)
+        return
 
     # Ultra 11.20: 版本全量归档 — 覆盖前把当前文件完整快照归档, 防止历史版本丢失
     try:
@@ -4420,8 +4496,13 @@ def main():
     if _guide:
         _arts.append(os.path.basename(_guide))
     print("=" * 60)
+    _batch_txt = ''
+    if batch_status.get('requested'):
+        _batch_txt = f" | 批次 {batch_status['fetched']}/{len(batch_status['requested'])}"
+        if batch_status.get('missing'):
+            _batch_txt += f" 缺{','.join(batch_status['missing'])}"
     print(f"【运行摘要】引擎 {ENGINE_VERSION} | 模式 {PRED_MODE} | "
-          f"场次 {len(results)}/{len(meta)} | 端到端 {_elapsed:.1f}s")
+          f"场次 {len(results)}/{len(meta)} | 端到端 {_elapsed:.1f}s" + _batch_txt)
     print("  数据源: " + ' | '.join(f'{k} {v}场' for k, v in _ds_cnt.most_common()))
     if policy_violations:
         print(f"  ⚠️ 策略违规: {len(policy_violations)}场缺少降级凭证 {policy_violations}")

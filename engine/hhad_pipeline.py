@@ -16,6 +16,20 @@ from engine.cross_market import _hhad_display_label
 HHAD_DRAW_COVER_MIN_P = 0.30
 
 
+def _pos(v):
+    """赔率有效: 可转 float 且 > 0; 缺失/0/None 一律 False"""
+    try:
+        return float(v) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _triple_ok(d):
+    """true 当 h/d/a 三项都是有效赔率 (缺失不参与融合/不补0)"""
+    return bool(d) and all(_pos(d.get(k)) for k in ('h', 'd', 'a'))
+
+
+
 def apply_draw_coverage(hhad_probs, argmax_idx, enabled=True):
     """让平覆盖规则 (纯函数): 返回 (最终idx, 是否触发覆盖)
 
@@ -60,19 +74,37 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     sp = ctx['sp']
 
     # --- HAD预测 (Ultra 3.0: 基于融合概率) ---
-    had_open = bool(had and had.get('h', 0) > 0)
+    had_open = bool(had and _pos(had.get('h')))
     had_probs = [p1_w, p1_d, p1_l]
     if had_open:
         had_dir = had_dirs[had_min_idx]
-        odds = round([had['h'], had['d'], had['a']][had_min_idx], 2)
-        if odds is not None and odds <= 0:
-            odds = None
+        # 赔率缺失保留 None (不用 0 伪装); 优先用 odds_pipeline 已确定的赔率
+        odds = ctx.get('odds')
+        if odds is None:
+            _sel = [had.get('h'), had.get('d'), had.get('a')][had_min_idx]
+            odds = round(float(_sel), 2) if _pos(_sel) else None
     else:
         had_dir = '未开盘'
         odds = None
 
     # --- HHAD预测 (基于Poisson让球概率) ---
     hhad_dirs = ['让胜', '让平', '让负']
+    # 盘口未知(goalLine=None)或让球矩阵未算出 → 显式跳过 HHAD,
+    # 不允许用 0 盘口或补 0 概率伪装成正常让球市场
+    if handicap is None or not scores.get('hhad_wdl'):
+        if state is not None:
+            print(f"  [HHAD] {handicap is None and '盘口未知' or '让球矩阵缺失'}"
+                  f" → 跳过让球市场 (hhad_final_probs=None, 不补0)")
+        return {
+            'had_open': had_open, 'had_probs': had_probs,
+            'had_dir': had_dir, 'odds': odds,
+            'hhad_dirs': hhad_dirs, 'hhad_final_probs': None,
+            'hhad_final_idx': None, 'hhad_dir': '未开盘',
+            'hhad_odds_val': None, '_oca_hhad_notes': [],
+            'hhad_argmax_idx': None, 'hhad_argmax_dir': None,
+            'hhad_draw_coverage': False, 'hhad_final_probs_no_pull': None,
+        }
+
     hhad_w, hhad_d, hhad_l = [v / 100 for v in scores['hhad_wdl']]
     hhad_probs_poisson = [hhad_w, hhad_d, hhad_l]
     hhad_poisson_idx = hhad_probs_poisson.index(max(hhad_probs_poisson))
@@ -82,7 +114,8 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         state.set_hhad_matrix(hhad_probs_poisson)
 
     hhad_odds_list = None
-    if hhad and 'h' in hhad:
+    _hhad_open = _triple_ok(hhad)
+    if _hhad_open:
         hhad_odds_list = [hhad['h'], hhad['d'], hhad['a']]
         hhad_shin = shin_fn(hhad_odds_list)
         hhad_power = power_fn(hhad_odds_list)
@@ -161,7 +194,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
 
     # Ultra 10.6 → 11.0: HAD/HHAD矛盾信号 → HHAD可靠性调整
     _oca_hhad_notes = []
-    if odds_change_calib and hhad and 'h' in hhad and had and 'h' in had:
+    if odds_change_calib and _hhad_open and _triple_ok(had):
         try:
             _sp_had_shin = shin_fn([had['h'], had['d'], had['a']])
             _sp_hhad_shin = shin_fn([hhad['h'], hhad['d'], hhad['a']])
@@ -206,7 +239,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                 'hhad_draw_coverage', _hhad_argmax_idx, 1,
                 f"P(让平)={hhad_final_probs[1]:.0%}>=30%→让平覆盖",
                 stage='hhad', dirs=['让胜', '让平', '让负'])
-    if hhad and 'h' in hhad:
+    if _hhad_open:
         hhad_dir = hhad_dirs[hhad_final_idx]
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
     else:

@@ -142,11 +142,11 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     # --- 3. 球队×赔率区间偏差 ---
     team_bias = adv_calib.get('team_odds_bias', {})
     if had and 'h' in had:
-        home_odds = had.get('h', 0)
-        away_odds = had.get('a', 0)
+        home_odds = had.get('h')
+        away_odds = had.get('a')
 
         # 主队偏差
-        if home_odds > 1:
+        if isinstance(home_odds, (int, float)) and home_odds > 1:
             h_label = odds_bin_fn(home_odds)
             h_bias_info = team_bias.get('home', {}).get(home_team, {}).get(h_label) if h_label else None
             if h_bias_info and h_bias_info.get('sample', 0) >= 5:
@@ -159,7 +159,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                     notes.append(f'球队偏差: {home_team}(主){h_label} {bias:+.0%}')
 
         # 客队偏差
-        if away_odds > 1:
+        if isinstance(away_odds, (int, float)) and away_odds > 1:
             a_label = odds_bin_fn(away_odds)
             a_bias_info = team_bias.get('away', {}).get(away_team, {}).get(a_label) if a_label else None
             if a_bias_info and a_bias_info.get('sample', 0) >= 5:
@@ -173,9 +173,9 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     # --- 4. 跨市场一致性信号 ---
     cross_market_cal = adv_calib.get('cross_market', {})
     if had and 'h' in had and hhad and 'goalLine' in (hhad or {}):
-        goal_line = hhad.get('goalLine', 0)
-        home_odds = had.get('h', 0)
-        if home_odds > 1 and goal_line:
+        goal_line = hhad.get('goalLine')
+        home_odds = had.get('h')
+        if isinstance(home_odds, (int, float)) and home_odds > 1 and goal_line:
             try:
                 gl_val = int(goal_line)
                 raw = [1/o if o and o > 0 else 0.0 for o in (had['h'], had['d'], had['a'])]

@@ -19,6 +19,19 @@ from engine.bma_weights import dirichlet_ci_from_sources
 from data.history import compute_rest_days, compute_form_score, compute_h2h
 
 
+def _pos(v):
+    """赔率有效: 可转 float 且 > 0; 缺失/0/None 一律 False"""
+    try:
+        return float(v) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _triple_ok(d):
+    """h/d/a 三项均为有效赔率才参与行情源计算; 缺失保留 None, 不补 0"""
+    return bool(d) and all(_pos(d.get(k)) for k in ('h', 'd', 'a'))
+
+
 def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                         adv_calib=None, odds_change_calib=None, calibration=None,
                         model_calib=None, get_adv_db_fn=None, get_cup_leg_fn=None,
@@ -76,8 +89,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         league=_league_for_cal, draw_odds=_draw_odds_for_cal,
         is_cup_league_fn=is_cup_league_fn, draw_bias=_qdb)
 
-    # 3. Power方法概率
-    if had and 'h' in had:
+    # 3. Power方法概率 (HAD 三项齐备才用; 缺失不补 0)
+    if _triple_ok(had):
         power_probs = power_method([had['h'], had['d'], had['a']])
     elif ow > 0:
         power_probs = power_method([ow, od, ol])
@@ -193,7 +206,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         calibration=calibration, league_param_fn=get_league_param_fn)
 
     # Ultra 8.0: HAD主场偏差修正
-    away_odds_val = had.get('a', 0) if had else 0
+    away_odds_val = had.get('a') if had else None
     if p1_w > 0.65:
         excess = p1_w - 0.65
         p1_w = 0.65
@@ -217,7 +230,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     _market_first = {'enabled': False, 'lambda_model': None, 'policies': [],
                      'fav_dir': None, 'model_probs_pre': None}
     _mkt_anchor = None
-    if had and all(had.get(k, 0) > 1.01 for k in ('h', 'd', 'a')):
+    if _triple_ok(had) and all(had[k] > 1.01 for k in ('h', 'd', 'a')):
         try:
             _mkt_anchor = shin_method([had['h'], had['d'], had['a']])
         except Exception:

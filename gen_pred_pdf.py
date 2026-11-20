@@ -449,7 +449,7 @@ def build_match_page(m, page_num, total):
     elif _hcap_n is not None:
         _hcap_label = '平盘(0球)'
     else:
-        _hcap_label = f'盘口{_hcap}'
+        _hcap_label = f'盘口{_hcap}' if _hcap is not None else '盘口未知'
     # P1-4: 赔率无效时"胜平负/让球"行不再显示"@以盘口为准", 改为括号说明
     _had_odds_disp = f'@{m["had_odds"]}' if isinstance(m["had_odds"], (int, float)) else f'({m["had_odds"]})'
     _hhad_odds_disp = f'@{m["hhad_odds"]}' if isinstance(m["hhad_odds"], (int, float)) else f'({m["hhad_odds"]})'
@@ -655,11 +655,12 @@ def build_match_page(m, page_num, total):
     dar = m['draw_attention']
     if dar and dar.get('option') and dar.get('draw_attention'):
         _dar_prob = dar.get('prob', 0)
-        _dar_odds = dar.get('odds', 0)
-        _dar_ev = dar.get('ev_pct', 0)
-        _dar_odds_disp = f'@{_dar_odds}' if _dar_odds else '(未开盘)'  # P1-4
+        _dar_odds = dar.get('odds')
+        _dar_ev = dar.get('ev_pct')
+        _dar_odds_disp = f'@{_dar_odds}' if _dar_odds is not None else '@—(平赔缺失)'
+        _dar_ev_disp = f'{_dar_ev:+.1f}%' if _dar_ev is not None else '—'
         alert_rows.append(Paragraph(
-            f'▲ 平局关注  HAD平 {_dar_odds_disp}  |  P = {_dar_prob:.1f}%  |  EV = {_dar_ev:+.1f}%  |  历史平局率≈25%',
+            f'▲ 平局关注  HAD平 {_dar_odds_disp}  |  P = {_dar_prob:.1f}%  |  EV = {_dar_ev_disp}  |  历史平局率≈25%',
             S['alert_line_sub']))
 
     # 平局窗口HHAD优先行 (Ultra 11.19) — 平局场次让球盘判别力更强
@@ -765,10 +766,14 @@ def build_match_page(m, page_num, total):
     # 平局关注
     _dar = m['draw_attention']
     if _dar and _dar.get('option') and _dar.get('draw_attention'):
+        _dar_odds_v = _dar.get('odds')
+        _dar_ev_v = _dar.get('ev_pct')
+        _dar_odds_txt = f'@{_dar_odds_v}' if _dar_odds_v is not None else '@—(平赔缺失)'
+        _dar_ev_txt = f'{_dar_ev_v:+.1f}%' if _dar_ev_v is not None else '—'
         verdict_rows.append((
             '平局关注',
-            f'{_hhad_option_label(_dar.get("option",""), m["hhad_h"])}@{_dar.get("odds",0)}  '
-            f'P={_dar.get("prob",0):.1f}%  EV={_dar.get("ev_pct",0):+.1f}%'
+            f'{_hhad_option_label(_dar.get("option",""), m["hhad_h"])}{_dar_odds_txt}  '
+            f'P={_dar.get("prob",0):.1f}%  EV={_dar_ev_txt}'
         ))
 
     # 平局窗口HHAD优先

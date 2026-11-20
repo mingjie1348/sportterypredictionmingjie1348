@@ -77,13 +77,15 @@ def infer_goal_line_from_had(had):
       主胜<1.40 → 让2球(-2); 1.40~1.80 → 让1球(-1)
       主胜>4.00 → 受让2球(+2); 2.60~4.00 → 受让1球(+1)
       其余 → 0 (不让球, 不强行推断)
-    返回: 推断的goalLine (整数), 无法判断时返回0
+    返回: 推断的goalLine (整数); 赔率缺失或无效返回 None (不补 0 档);
+          主/客赔率均在中间区间时返回 0 (不让球, 不强行推断)
     """
-    if not had or 'h' not in had:
-        return 0
-    h, a = had.get('h', 0), had.get('a', 0)
+    h, a = (had or {}).get('h'), (had or {}).get('a')
+    # 缺失保留 None: 任一赔率缺失/非法即无法反推, 不把 None 当 0 参与比较
+    if not isinstance(h, (int, float)) or not isinstance(a, (int, float)):
+        return None
     if h <= 1 or a <= 1:
-        return 0
+        return None
     if h < 1.40:
         return -2
     if h < 1.80:

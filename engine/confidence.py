@@ -121,15 +121,35 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     if had_probs[1] > 0.25 and had_min_idx != 1:
         had_conf_score = min(had_conf_score, 4.0)
 
-    hhad_spread = sorted(hhad_final_probs, reverse=True)
-    hhad_delta = hhad_spread[0] - hhad_spread[1]
-    hhad_hit_rate = calibrate_hhad_hit_rate(hhad_final_probs[hhad_final_idx])
-    hhad_conf_score = hit_rate_to_score(hhad_hit_rate)
+    # HHAD 可选: 盘口缺失时上游已显式跳过 (hhad_final_probs=None),
+    # 这里所有 HHAD 调整一律跳过, 不参与星级/一致性判定
+    _hhad_ok = bool(hhad_final_probs) and hhad_final_idx is not None
+    if _hhad_ok:
+        hhad_spread = sorted(hhad_final_probs, reverse=True)
+        hhad_delta = hhad_spread[0] - hhad_spread[1]
+        hhad_hit_rate = calibrate_hhad_hit_rate(hhad_final_probs[hhad_final_idx])
+        hhad_conf_score = hit_rate_to_score(hhad_hit_rate)
+    else:
+        hhad_spread = []
+        hhad_delta = None
+        hhad_hit_rate = None
+        hhad_conf_score = None
+
+    def _hhad_step(delta=0.0, floor=None, cap=None):
+        """HHAD 星级调整 (缺失时保持 None, 不参与任何数值计算)"""
+        if hhad_conf_score is None:
+            return None
+        s = hhad_conf_score + delta
+        if floor is not None:
+            s = max(floor, s)
+        if cap is not None:
+            s = min(cap, s)
+        return s
 
     # 数据质量调节
     if dq['score'] < 50:
         had_conf_score = max(1.0, had_conf_score - 0.5)
-        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        hhad_conf_score = _hhad_step(-0.5, floor=1.0)
         had_conf_score = min(had_conf_score, 3.0)
     elif dq['score'] >= 80:
         had_conf_score = min(5.0, had_conf_score + 0.0)
@@ -137,20 +157,20 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     # Ultra 7.6 (P12): proxy xG 置信度封顶★★★★
     if _xg_is_proxy:
         had_conf_score = min(had_conf_score, 4.0)
-        hhad_conf_score = min(hhad_conf_score, 4.0)
+        hhad_conf_score = _hhad_step(cap=4.0)
 
     # Ultra 8.0: 联赛专项置信度封顶
     _league_name = sp.get('league', '')
     if _league_name == '韩职':
         had_conf_score = min(had_conf_score, 3.0)
-        hhad_conf_score = min(hhad_conf_score, 3.0)
+        hhad_conf_score = _hhad_step(cap=3.0)
     if _league_name in ('欧冠', '欧罗巴'):
-        hhad_conf_score = min(hhad_conf_score, 3.5)
+        hhad_conf_score = _hhad_step(cap=3.5)
 
     # Ultra 8.0: xG 交叉验证质量加星
     if _xg_data and _xg_data['cv_quality_avg'] >= 0.45:
         had_conf_score = min(5.0, had_conf_score + 0.5)
-        hhad_conf_score = min(5.0, hhad_conf_score + 0.5)
+        hhad_conf_score = _hhad_step(0.5, cap=5.0)
 
     # HAD-Poisson一致性验证
     #   诊断: 记录该规则前后的分数 (不改判定/不改分数)
@@ -167,7 +187,7 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         had_conf_score = max(1.0, had_conf_score - 0.5)
 
     # HAD-HHAD一致性验证
-    hhad_has_data = hhad and 'h' in hhad
+    hhad_has_data = _hhad_ok
     consistency_note = ""
     if hhad_has_data:
         if had_min_idx == hhad_final_idx:
@@ -202,38 +222,38 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     if historical_feedback:
         if historical_feedback.get('league_rate', 100) < 50 and historical_feedback.get('league_samples', 0) >= 3:
             had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
             had_conf = format_stars(had_conf_score)
         if historical_feedback.get('direction_rate', 100) < 45 and historical_feedback.get('direction_samples', 0) >= 5:
             had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
             had_conf = format_stars(had_conf_score)
         if historical_feedback.get('calibration_warning'):
             had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
             had_conf = format_stars(had_conf_score)
         _hc_rate = historical_feedback.get('high_conf_rate', 100)
         _hc_samples = historical_feedback.get('high_conf_samples', 0)
         if _hc_rate < 45 and _hc_samples >= 3:
             had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
             had_conf = format_stars(had_conf_score)
             notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%严重偏低, 追加-0.5★")
         if _hc_rate < 40 and _hc_samples >= 3:
             had_conf_score = min(had_conf_score, 3.5)
-            hhad_conf_score = min(hhad_conf_score, 3.5)
+            hhad_conf_score = _hhad_step(cap=3.5)
             had_conf = format_stars(had_conf_score)
             notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%极低, 硬封顶★★★½")
 
     # Ultra 7.7: xG超额表现回归风险
     if _xg_home and _xg_home.get('overperformance', 0) > 0.5:
         had_conf_score = max(1.0, had_conf_score - 0.5)
-        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        hhad_conf_score = _hhad_step(-0.5, floor=1.0)
         had_conf = format_stars(had_conf_score)
         notes.append(f"[xG回归] 主队超额{_xg_home['overperformance']:+.2f}>+0.5, 置信度-0.5★")
     if _xg_away and _xg_away.get('overperformance', 0) > 0.5:
         had_conf_score = max(1.0, had_conf_score - 0.5)
-        hhad_conf_score = max(1.0, hhad_conf_score - 0.5)
+        hhad_conf_score = _hhad_step(-0.5, floor=1.0)
         had_conf = format_stars(had_conf_score)
         notes.append(f"[xG回归] 客队超额{_xg_away['overperformance']:+.2f}>+0.5, 置信度-0.5★")
 
@@ -242,10 +262,10 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         _bk_cd = bookmaker_intent['conf_delta']
         if _bk_cd > 0:
             had_conf_score = min(5.0, had_conf_score + _bk_cd)
-            hhad_conf_score = min(5.0, hhad_conf_score + _bk_cd)
+            hhad_conf_score = _hhad_step(_bk_cd, cap=5.0)
         else:
             had_conf_score = max(1.0, had_conf_score + _bk_cd)
-            hhad_conf_score = max(1.0, hhad_conf_score + _bk_cd)
+            hhad_conf_score = _hhad_step(_bk_cd, floor=1.0)
         had_conf = format_stars(had_conf_score)
         notes.append(f"[庄家意图·{bookmaker_intent['tier_label']}] "
                       f"{bookmaker_intent['note']} → 置信度{_bk_cd:+.1f}★")
@@ -258,16 +278,16 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         if had_conf_score > conf_cap:
             had_conf_score = conf_cap
             had_conf = format_stars(had_conf_score)
-        if hhad_conf_score > conf_cap:
+        if hhad_conf_score is not None and hhad_conf_score > conf_cap:
             hhad_conf_score = conf_cap
 
     # Ultra 7.5: 高难度比赛置信度封顶
     if difficulty < 30:
         had_conf_score = min(had_conf_score, 3.0)
-        hhad_conf_score = min(hhad_conf_score, 3.0)
+        hhad_conf_score = _hhad_step(cap=3.0)
     elif difficulty < 40:
         had_conf_score = min(had_conf_score, 3.5)
-        hhad_conf_score = min(hhad_conf_score, 3.5)
+        hhad_conf_score = _hhad_step(cap=3.5)
 
     # Ultra 11.6: 高赔价值陷阱降置信
     if odds and odds > 2.5:
@@ -300,7 +320,7 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         golden_hit = True
         notes.append(f"[因子] HAD负+低赔{odds:.2f}<1.5黄金窗口(100%命中), 置信度+0.5★")
     if hhad_has_data and hhad_final_idx == 2 and hhad_odds_val and hhad_odds_val < 1.5:
-        hhad_conf_score = min(5.0, hhad_conf_score + 0.5)
+        hhad_conf_score = _hhad_step(0.5, cap=5.0)
         notes.append(f"[因子] HHAD让负+低赔{hhad_odds_val:.2f}<1.5黄金窗口(75%命中), 置信度+0.5★")
 
     # 升级10: 置信度 ECE 校准封顶
@@ -341,16 +361,16 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     # HHAD 置信门槛 (2026-11-17): 三选一最大概率 <0.40 时实测命中 28.6%(n=35)、
     # <0.35 低于随机基线 33.3%; ≥0.40 的 113 场命中 44.2%。低概率档不再让 HHAD
     # 充当高星腿: <0.35 封顶★½(低于 MIN_STAR, 不入串关/单关候选), <0.40 封顶★★。
-    _hhad_pmax = max(hhad_final_probs) if hhad_final_probs else 0.0
-    if _hhad_pmax < 0.35:
-        hhad_conf_score = min(hhad_conf_score, 1.5)
+    _hhad_pmax = max(hhad_final_probs) if _hhad_ok else None
+    if _hhad_pmax is not None and _hhad_pmax < 0.35:
+        hhad_conf_score = _hhad_step(cap=1.5)
         notes.append(f"[HHAD门槛] 最大概率{_hhad_pmax:.1%}<35%(实测命中低于随机), 置信度封顶★½")
-    elif _hhad_pmax < 0.40:
-        hhad_conf_score = min(hhad_conf_score, 2.0)
+    elif _hhad_pmax is not None and _hhad_pmax < 0.40:
+        hhad_conf_score = _hhad_step(cap=2.0)
         notes.append(f"[HHAD门槛] 最大概率{_hhad_pmax:.1%}<40%(实测命中28.6%), 置信度封顶★★")
 
     had_conf = format_stars(had_conf_score)
-    hhad_conf = format_stars(hhad_conf_score)
+    hhad_conf = format_stars(hhad_conf_score) if hhad_conf_score is not None else None
 
     return {
         'had_conf_score': had_conf_score,
