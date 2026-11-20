@@ -4356,6 +4356,17 @@ def main():
             print(f"  [快照] 已记录 {_n_mkt} 行市场概率 → predictions/pred_snapshots.db")
     except Exception as _pe:
         print(f"  [快照] ⚠️ 记录失败(不影响保存): {_pe}")
+    # P3: 星级/票单结构快照归档 (只新增归档表, 失败不影响预测)
+    try:
+        from data.snapshot_archive import archive_pred_data
+        _ar = archive_pred_data(pred_data, source_path=pred_file)
+        if _ar.get('reused'):
+            print(f"  [星级归档] 已存在 {_ar['run_id']}")
+        else:
+            print(f"  [星级归档] {_ar['run_id']}: 星级 {_ar['star_rows']} 行 / "
+                  f"票单 {_ar['ticket_rows']} 张")
+    except Exception as _ae:
+        print(f"  [星级归档] ⚠️ 归档失败(不影响预测): {_ae}")
     _uc = pred_data.get('update_count', 0)
     print(f"  已保存: {pred_file} (共{len(results)}场, 含{len(cache)}场缓存, 模式={PRED_MODE}, 第{_uc}次更新)")
 
