@@ -1,9 +1,10 @@
 """engine.thresholds — 跨模块共用的分歧阈值单一来源
 
-数值锁定 (2026-11-20): 强分歧阈值与 domain/rules.py 同源,
-调整必须先改 domain.rules (需所有者批准), 再由此派生, 禁止各模块各写一份。
+数值锁定 (2026-11-20): 强分歧阈值只在本文档定义, 禁止各模块各写一份。
 """
-from domain.rules import STRONG_DISAGREEMENT_THRESHOLD
+
+# 强分歧阈值: 概率差 < 5% 视为强分歧
+STRONG_DISAGREEMENT_THRESHOLD = 0.05
 
 # 强分歧 (5pp): 模型概率 vs 市场隐含概率的最大单方向差 (星级顶档护栏)
 STRONG_DISAGREEMENT_PP = STRONG_DISAGREEMENT_THRESHOLD * 100.0

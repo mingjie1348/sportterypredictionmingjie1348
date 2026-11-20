@@ -5,16 +5,14 @@
 功能:
     1. 读取最新预测结果, 按「星级择优」选场 (口径见 engine/bet_decision)
     2. 自动构建注单: 官方单关 → 主串关(M串1) → 容错串关(M串N, 已剔除与主串重合的全中注)
-    3. 每注固定 20 元 (2元×10倍), 存入 SQLite
-    4. 验证赛果时自动计算盈亏 (settle_sim_bets 未改动)
+    3. 资金未配置: stake/multiplier/potential_payout 以 NULL 落库, 不做金额兜底
+    4. 验证赛果时按可用金额结算; 金额缺失的注单只记录命中, 金额留空
 
 体彩串关规则:
     - M串1: M场比赛全部猜对才中奖
-    - 奖金 = 2元 × 各场赔率连乘 × 倍数
-    - 20元 = 2元 × 10倍
+    - 奖金 = 2元 × 各场赔率连乘 × 倍数 (需配置资金后才有金额)
 
 选场/方向/串数/容错规则全部来自 engine/bet_decision (与投注指南共用同一口径)。
-60/30/10 三票方案已停用, 常量仍保留在 domain/rules.py 未动。
 
 用法:
     python3 v215_simulate.py                    # 自动选最新预测文件
@@ -31,7 +29,6 @@ from datetime import datetime
 from pathlib import Path
 
 from engine.bet_decision import (
-    BET_UNIT, DAILY_STAKE_LIMIT, MULTIPLIER, SPECIAL_STAKE_LIMIT, STAKE,
     build_all_bets, build_candidates,
 )
 
@@ -131,8 +128,8 @@ def save_bet(parlay, pred_file, pred_meta):
 
     c.execute('''INSERT INTO sim_bets
         (bet_id, created_at, pred_file, bet_date, bet_type, legs, stake, multiplier,
-         total_odds, potential_payout, matches_json, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')''',
+         total_odds, potential_payout, matches_json, status, actual_payout, profit)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL)''',
         (bet_id, now, pred_file, bet_date, parlay['bet_type'], parlay['legs'],
          parlay['stake'], parlay['multiplier'], parlay['total_odds'],
          parlay['potential_payout'], matches_json))
@@ -148,12 +145,22 @@ def print_bet_card(bet_id, parlay, pred_file):
     print(f'  【模拟投注】{bet_id}')
     print(f'  来源: {os.path.basename(pred_file)}')
     n_bets = parlay.get('n_bets', 1)
-    print(f'  类型: {parlay["bet_type"]} ({n_bets}注)  |  投注: {parlay["stake"]}元 ({parlay["multiplier"]}倍/注)')
-    print(f'  总赔率: {parlay["total_odds"]}  |  潜在奖金(全中): {parlay["potential_payout"]}元')
+    _stake = parlay.get('stake')
+    _mult = parlay.get('multiplier')
+    _pot = parlay.get('potential_payout')
+    _stake_txt = (f'{_stake:g}元 ({_mult}倍/注)'
+                  if _stake is not None and _mult is not None else '—（资金未配置）')
+    _pot_txt = f'{_pot:.2f}元' if _pot is not None else '—（资金未配置）'
+    print(f'  类型: {parlay["bet_type"]} ({n_bets}注)  |  投注: {_stake_txt}')
+    print(f'  总赔率: {parlay["total_odds"]}  |  潜在奖金(全中): {_pot_txt}')
     if parlay.get('p_win') is not None:
+        _ev = parlay.get('ev')
+        _roi = parlay.get('roi')
+        _ev_txt = f'{_ev:+.1f}元' if _ev is not None else '—'
+        _roi_txt = f'{_roi:+.1f}%' if _roi is not None else '—'
         print(f'  风险画像(模型自评): ρ={parlay["rho"]:.3f} | '
               f'任一子注中奖={parlay["p_win"]:.1f}% | '
-              f'EV={parlay["ev"]:+.1f}元 | ROI={parlay["roi"]:+.1f}%')
+              f'EV={_ev_txt} | ROI={_roi_txt}')
     print('-' * 60)
     for i, m in enumerate(parlay['matches'], 1):
         print(f'  第{i}场 {m["key"]} {m["home"]} vs {m["away"]}')
@@ -166,7 +173,10 @@ def print_bet_card(bet_id, parlay, pred_file):
         print(f'  中奖条件: {parlay["legs"]}场全部猜对')
     else:
         print(f'  中奖条件: 容错串关, 错1场仍有奖金 (详见{bt}规则)')
-    print(f'  若全中: {parlay["potential_payout"]}元 (净赚{parlay["potential_payout"] - parlay["stake"]:.2f}元)')
+    _last = (f'  若全中: {_pot:.2f}元 (净赚{_pot - _stake:.2f}元)'
+             if _pot is not None and _stake is not None
+             else '  若全中: —（资金未配置，无法计算）')
+    print(_last)
     print('=' * 60)
 
 
@@ -193,10 +203,11 @@ def show_pending_bets():
         potential = row[9]
         matches_json = row[10]
         matches = json.loads(matches_json)
-        print(f"\n  {bet_id} | {bet_type} | {stake}元 | 总赔率{total_odds}")
+        print(f"\n  {bet_id} | {bet_type} | "
+              f"{f'{stake}元' if stake is not None else '—（资金未配置）'} | 总赔率{total_odds}")
         for i, m in enumerate(matches, 1):
             print(f"    {i}. {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']}")
-        print(f"    潜在奖金: {potential}元")
+        print(f"    潜在奖金: {f'{potential}元' if potential is not None else '—'}")
     print(f"{'='*60}")
 
 
@@ -212,9 +223,12 @@ def show_history():
         print("  无历史模拟投注记录")
         return
 
-    total_stake = sum(r[2] for r in rows)
-    total_payout = sum(r[6] or 0 for r in rows)
-    total_profit = total_payout - total_stake
+    _stakes = [r[2] for r in rows]
+    total_stake = sum(_stakes) if all(s is not None for s in _stakes) else None
+    _payouts = [r[6] for r in rows if r[6] is not None]
+    total_payout = sum(_payouts) if _payouts else None
+    total_profit = (total_payout - total_stake
+                    if total_payout is not None and total_stake is not None else None)
     won = sum(1 for r in rows if r[5] == 'won')
     lost = sum(1 for r in rows if r[5] == 'lost')
     partial = sum(1 for r in rows if r[5] == 'partial')
@@ -225,10 +239,14 @@ def show_history():
     print(f"  模拟投注历史统计")
     print(f"{'='*60}")
     print(f"  总注数: {len(rows)} (中奖{won} | 未中{lost}{_pt} | 待结算{pending})")
-    print(f"  总投入: {total_stake}元")
-    print(f"  总回收: {total_payout:.2f}元")
-    print(f"  总盈亏: {total_profit:+.2f}元")
-    print(f"  ROI: {total_profit/total_stake*100:+.1f}%" if total_stake > 0 else "  ROI: N/A")
+    print(f"  总投入: {f'{total_stake}元' if total_stake is not None else '—（含资金未配置注单）'}")
+    print(f"  总回收: {f'{total_payout:.2f}元' if total_payout is not None else '—'}")
+    if total_profit is None:
+        print("  总盈亏: —")
+        print("  ROI: N/A（资金未配置）")
+    else:
+        print(f"  总盈亏: {total_profit:+.2f}元")
+        print(f"  ROI: {total_profit/total_stake*100:+.1f}%" if total_stake > 0 else "  ROI: N/A")
     print(f"{'='*60}")
 
 
@@ -281,7 +299,8 @@ def run_simulation(date_arg=None, weekday=None):
         print("  ⚠️ 本批次无法构建注单")
         return
 
-    total = 0.0
+    _stakes = [bet.get('stake') for bet in bets]
+    total = sum(_stakes) if all(s is not None for s in _stakes) else None
     for bet in bets:
         kind = bet.get('kind')
         if kind == 'single':
@@ -305,11 +324,11 @@ def run_simulation(date_arg=None, weekday=None):
         bet_id = save_bet(bet, pred_file, pred_meta)
         print(f"  💾 已保存: {bet_id}")
         print_bet_card(bet_id, bet, pred_file)
-        total += bet['stake']
 
-    print(f"\n  💰 本批次合计投注: {total:.2f}元 "
-          f"(每日上限{DAILY_STAKE_LIMIT}元, 高赔合计上限{SPECIAL_STAKE_LIMIT}元; "
-          f"每注{STAKE}元 = {BET_UNIT}元 × {MULTIPLIER}倍)")
+    if total is None:
+        print("\n  💰 本批次金额: —（资金未配置；注单结构不受影响）")
+    else:
+        print(f"\n  💰 本批次合计投注: {total:.2f}元")
 
 
 if __name__ == '__main__':

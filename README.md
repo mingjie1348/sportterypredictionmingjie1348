@@ -62,7 +62,7 @@ python run.py -- model_upgrades.py        # 重训 odds_calibrator / dc_model
 |---|---|
 | `predictions/pred_<开盘日>_<周X>.json` | 结构化预测结论（HAD/HHAD/比分/总进球/半全场），仍在 `predictions/` |
 | `outputs/pred_pdf/pred_<日期>_<周X>.pdf` | 预测报告（手机阅读优化） |
-| `outputs/bet_guide/bet_guide_<日期>_<周X>.html` | 四档主推 + 三票方案（稳胆 60% / 平衡 30% / 高命中 10%） |
+| `outputs/bet_guide/bet_guide_<日期>_<周X>.html` | 星级口径注单（单关/主串/容错串）；金额未配置时显示 — |
 | `outputs/verify/verify_<日期>.pdf`、`outputs/verify/verify_analysis_<日期>.html` | 赛果验证报告与逐场分析 |
 
 `outputs/` 整体不入库（见 `.gitignore`），只读的历史基线保存在 `baseline/`（如 `baseline/20261105/`）。
@@ -83,7 +83,7 @@ python run.py -- model_upgrades.py        # 重训 odds_calibrator / dc_model
 ### 文档
 
 - [ABOUT.md](ABOUT.md)：架构、算法、数据源策略、快速上手
-- [CRITICAL_RULES.md](CRITICAL_RULES.md)：不可违背的铁律（资金配比、5% 强分歧阈值、PDF 样式等）
+- [CRITICAL_RULES.md](CRITICAL_RULES.md)：不可违背的铁律（5% 强分歧阈值、数据源优先级、PDF 样式等）
 - [AGENT.md](AGENT.md)：目录结构、开发约定
 
 ---

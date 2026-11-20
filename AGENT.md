@@ -53,7 +53,7 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ├── v215_update.py            # 增量更新模块 (趋势+警报+缓存)
 ├── v215_verify.py            # 赛果验证 (Brier/RPS/ECE+SQLite)
 ├── v215_simulate.py          # 模拟投注 (选场+串关+结算)
-├── gen_bet_guide_html.py     # 投注指南 (四档主推 + 三票方案)
+├── gen_bet_guide_html.py     # 投注指南 (星级口径注单, 金额未配置显示 —)
 ├── msn_simulator.py          # M串N复式投注模拟器 (32种组合)
 ├── nowscore_fetch.py         # nowscore数据源 (bf1.js+3in1Odds+analysisJs)
 ├── swot_auto.py              # SWOT全自动获取 (leisu主+stats备用)
@@ -102,7 +102,7 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
   │     → 输出: predictions/pred_YYYYMMDD_周X.json
   │     → 输出: pred_YYYYMMDD_周X.pdf (手机优化报告, 引擎内生成)
   │
-  └─ ③ 投注指南 (四档主推 + 三票方案):
+  └─ ③ 投注指南 (星级口径注单, 金额未配置时显示 —):
         python run.py guide predictions/pred_YYYYMMDD_周X.json
         → 输出: bet_guide_YYYYMMDD_周X.html
 ```
@@ -133,7 +133,7 @@ python run.py verify "2026-07-26 201,202,203,204"
 python run.py simulate              # 自动选最新预测
 python run.py simulate 周六          # 指定周几
 python run.py simulate 2026-07-26   # 指定日期
-# → 按置信度选场 → 串关决策(2串1~5串1) → 每注20元 → SQLite存储
+# → 按置信度选场 → 串关决策(2串1~5串1) → 金额未配置时 stake 落 NULL → SQLite存储
 ```
 
 ### 3.5 M串N复式模拟

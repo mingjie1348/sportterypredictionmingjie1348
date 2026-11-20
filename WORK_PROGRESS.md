@@ -75,7 +75,7 @@ cd "C:\Users\CCJ\OneDrive\Desktop\sporttery"
 # 推荐: 统一入口 run.py (自动 git 同步, 非仓库/无 git 时自动跳过; 也可加 --no-sync)
 python run.py doctor                                   # 环境自检 (依赖/数据库/参数/数据源)
 python run.py predict 261102周一001-005                 # 预测 (只给日期=该销售批次全部场次)
-python run.py guide predictions\pred_YYYYMMDD_周X.json  # 投注指南 (四档主推 + 三票方案)
+python run.py guide predictions\pred_YYYYMMDD_周X.json  # 投注指南 (星级口径注单, 金额未配置显示 —)
 python run.py verify 261101                            # 赛果验证 (写库前自动备份)
 python run.py -- msn_simulator.py predictions\pred_YYYYMMDD_周X.json
 

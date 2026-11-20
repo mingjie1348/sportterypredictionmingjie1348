@@ -7129,10 +7129,29 @@ def settle_sim_bets(verified_matches):
 
         all_hit = all(hits)
         now = time.strftime('%Y-%m-%d %H:%M:%S')
+        _mp = re.match(r'^(\d+)串(\d+)$', bet_type or '')
+
+        # 资金未配置: 只记录命中与状态, 金额字段留 NULL (不按 0 或 20 元兜底)
+        if stake is None or multiplier is None:
+            n_hit = sum(hits)
+            if _mp and _mp.group(2) != '1':
+                _M = int(_mp.group(1))
+                _folds = _PARLAY_FOLDS.get(_M, {}).get(bet_type, [_M])
+                status = ('won' if n_hit == len(hits)
+                          else ('partial' if n_hit >= min(_folds) else 'lost'))
+            else:
+                status = 'won' if all_hit else 'lost'
+            icon = '✅' if status == 'won' else ('🔶' if status == 'partial' else '❌')
+            print(f"  {icon} {bet_id} {bet_type} 命中{n_hit}/{len(hits)}场 "
+                  f"金额未配置（资金未配置，不做金额结算）")
+            c.execute('''UPDATE sim_bets SET status=?, actual_payout=?, profit=?, verified_at=?
+                         WHERE bet_id=?''',
+                      (status, None, None, now, bet_id))
+            settled_count += 1
+            continue
 
         # M串N 容错串关结算 (借鉴 SportteryAPI parlay.ts):
         # 奖金 = Σ 命中组合 (2元×Π赔率×倍数), 单票封顶500万
-        _mp = re.match(r'^(\d+)串(\d+)$', bet_type or '')
         if _mp and _mp.group(2) != '1':
             from itertools import combinations as _comb
             _M = int(_mp.group(1))
@@ -7212,18 +7231,16 @@ def show_sim_stats():
     if not rows:
         return
 
-    total_stake = 0
-    total_payout = 0
-    settled_stake = 0
-    settled_profit = 0
+    _has_missing = any(stake is None for _, _, stake, _, _ in rows)
+    total_stake = sum(stake for _, _, stake, _, _ in rows if stake is not None)
+    total_payout = sum(payout for _, _, _, payout, _ in rows if payout is not None)
+    settled_stake = sum(stake for status, _, stake, _, _ in rows
+                        if status in ('won', 'lost', 'partial') and stake is not None)
+    settled_profit = sum(profit for status, _, _, _, profit in rows
+                         if status in ('won', 'lost', 'partial') and profit is not None)
     won = lost = pending = partial = 0
 
-    for status, count, stake, payout, profit in rows:
-        total_stake += stake or 0
-        total_payout += payout or 0
-        if status in ('won', 'lost', 'partial'):
-            settled_stake += stake or 0
-            settled_profit += profit or 0
+    for status, count, _stake, _payout, _profit in rows:
         if status == 'won':
             won = count
         elif status == 'lost':
@@ -7233,9 +7250,14 @@ def show_sim_stats():
         elif status == 'pending':
             pending = count
 
+    _pt = f"/{partial}保本" if partial else ""
+    if _has_missing:
+        print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结 | "
+              f"投入— 回收— 盈亏—（含资金未配置注单）")
+        return
+
     # Net profit = total recovered - total invested (consistent with show_history)
     net_profit = total_payout - total_stake
-    _pt = f"/{partial}保本" if partial else ""
     print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结 | 投入{total_stake}元 回收{total_payout:.0f}元 盈亏{net_profit:+.0f}元", end='')
     if total_stake > 0:
         print(f" ROI={net_profit/total_stake*100:+.1f}%", end='')

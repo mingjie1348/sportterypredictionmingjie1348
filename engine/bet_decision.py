@@ -7,16 +7,14 @@
   - 方向: primary_bet(概率≥30% 且置信度不低于 HHAD 半星) > HHAD 方向 > HAD 方向
   - 串数: 由选中场次的最低星级决定 (全5★→5串1, ≥4★→4串1, ≥3★→3串1, 否则2串1,
           上限 5 场)
-  - 金额: 每注固定 20 元 (体彩每注 2 元 × 10 倍)
-  - 官方单关: betting_single=True 且 ★★★★+ 的场次可单场投注, 每场 20 元 (最多 2 场)
+  - 官方单关: betting_single=True 且 ★★★★+ 的场次可单场投注 (最多 2 场)
   - 容错串关: 3场≥★★★½→3串4 / 4场≥★★★★→4串5 / 5场≥★★★★½→5串6,
              命中第一条即止 (容1错)
   - 缺失处理: 赔率/概率/星级取不到时一律 None, 该场不入注, 不用固定值兜底
-  - 风险画像: 每票附 rho / p_win / ev / roi (模型自评, 不影响选场与出票优先级)
-  - 敞口上限: 每日总投入 300 元、高赔玩法合计 100 元; 先砍高赔、再砍容错
+  - 风险画像: 每票附 rho / p_win; ev / roi 依赖资金配置, 未配置时为 None
+  - 金额: 资金未配置, stake / multiplier / potential_payout 一律 None
 
-60/30/10 三票方案已停用: 常量与校验仍保留在 domain/rules.py 不动, 但本模块不再产出
-三票(稳胆/平衡/高命中), 注单结构回到「单关 + 主串 + 容错串」。
+资金与注额未配置: 选场/方向/串关结构不受影响。
 
 票内去重 (通用规则): 容错串会剔除其中的「全串注」(size == 场数), 即 4串5 → 4串4
 (4注3串1)、3串4 → 3串3、5串6 → 5串5, 避免与主串 M串1 重复投同一组合;
@@ -25,14 +23,8 @@ bet_type 按剔除后的实际结构命名, 结算仍可直接按 M串N 表解�
 
 import re
 from math import comb
-from itertools import combinations
 
 from msn_simulator import parlay_rho, simulate_combo
-
-# 体彩每注金额与倍数 (原 v215_simulate 同值)
-BET_UNIT = 2
-STAKE = 20
-MULTIPLIER = STAKE // BET_UNIT
 
 # 星级→数值 (用于排序和串关决策)
 STAR_SCORE = {
@@ -60,8 +52,6 @@ MAX_LEGS = 5        # 主串最多取前 5 场
 MIN_STAR = 2.0      # 最低 ★★ 才考虑
 SINGLE_MIN_STAR = 4.0   # 官方单关最低 ★★★★
 SINGLE_MAX = 2      # 单关最多 2 场
-DAILY_STAKE_LIMIT = 300     # 每日总投入上限 (元)
-SPECIAL_STAKE_LIMIT = 100   # 每日高赔玩法合计投入上限 (元)
 
 
 def _f(v):
@@ -231,10 +221,10 @@ def build_single_bet(candidate):
         'legs': 1,
         'bet_type': '单关',
         'n_bets': 1,
-        'stake': STAKE,
-        'multiplier': MULTIPLIER,
+        'stake': None,
+        'multiplier': None,
         'total_odds': candidate['odds'],
-        'potential_payout': round(BET_UNIT * candidate['odds'] * MULTIPLIER, 2),
+        'potential_payout': None,
         'matches': _mk_legs([candidate]),
     }
 
@@ -259,10 +249,10 @@ def build_main_parlay(candidates):
         'legs': len(selected),
         'bet_type': f'{len(selected)}串1',
         'n_bets': 1,
-        'stake': STAKE,
-        'multiplier': MULTIPLIER,
+        'stake': None,
+        'multiplier': None,
         'total_odds': round(total_odds, 4),
-        'potential_payout': round(BET_UNIT * total_odds * MULTIPLIER, 2),
+        'potential_payout': None,
         'matches': _mk_legs(selected),
     }
 
@@ -274,8 +264,7 @@ def build_coverage_parlay(selected, bet_type, keep_full=False):
     若保留等于同一组合被投两次。剔除后按剩余关数重新命名 (4串5→4串4,
     3串4→3串3, 5串6→5串5), 结算仍可按 M串N 表解析。
     keep_full=True: 保留全串注 (P-46 — 主串 4串1 被去除时使用, 票内无重复)。
-    注数 = Σ C(M, size); 每注 2元×10倍=20元; 总投入 = 20×注数
-    潜在奖金按全中计算 (各关奖金之和)
+    注数 = Σ C(M, size); 金额未配置, stake / multiplier / potential_payout 均为 None
     """
     m = len(selected)
     all_folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
@@ -300,23 +289,16 @@ def build_coverage_parlay(selected, bet_type, keep_full=False):
     total_odds = 1.0
     for s in selected:
         total_odds *= s['odds']
-    max_payout = 0.0
-    for size in folds:
-        for combo in combinations(selected, size):
-            co = 1.0
-            for s in combo:
-                co *= s['odds']
-            max_payout += BET_UNIT * co * MULTIPLIER
     return {
         'legs': m,
         'bet_type': kept_type,
         # keep_full 时未做剔除, 不标 orig (展示层的"剔除重合注"文案据此判断)
         'orig_bet_type': None if keep_full else bet_type,
         'n_bets': n_bets,
-        'stake': STAKE * n_bets,
-        'multiplier': MULTIPLIER,
+        'stake': None,
+        'multiplier': None,
         'total_odds': round(total_odds, 4),
-        'potential_payout': round(max_payout, 2),
+        'potential_payout': None,
         'matches': _mk_legs(selected),
     }
 
@@ -364,14 +346,6 @@ def build_special_parlays(results, meta=None):
             continue
         legs.sort(key=lambda x: x['prob'], reverse=True)
         sel = legs[:4]
-        # 4串5: 4注3串1 + 1注4串1, 每注 2元×10倍
-        max_payout = 0.0
-        for size in (3, 4):
-            for combo in combinations(sel, size):
-                co = 1.0
-                for s in combo:
-                    co *= s['odds']
-                max_payout += BET_UNIT * co * MULTIPLIER
         total_odds = 1.0
         for s in sel:
             total_odds *= s['odds']
@@ -379,10 +353,10 @@ def build_special_parlays(results, meta=None):
             'legs': 4,
             'bet_type': '4串5',
             'n_bets': 5,
-            'stake': STAKE * 5,
-            'multiplier': MULTIPLIER,
+            'stake': None,
+            'multiplier': None,
             'total_odds': round(total_odds, 2),
-            'potential_payout': round(max_payout, 2),
+            'potential_payout': None,
             'matches': _mk_legs(sel),
             'kind': 'special',
             'special_market': label,
@@ -392,10 +366,10 @@ def build_special_parlays(results, meta=None):
 
 
 def add_risk_profile(bet):
-    """附加模型自评风险画像: rho / p_win(%) / ev(元) / roi(%)
+    """附加模型自评风险画像: rho / p_win(%) / ev / roi
 
-    p_win 对串关表示“任一子注中奖”概率, 不等于盈利概率; EV/ROI 仅用于风险展示,
-    不参与选场或出票优先级。概率缺失时保留 None, 不用固定值兜底。
+    p_win 对串关表示“任一子注中奖”概率, 不等于盈利概率; EV/ROI 依赖每注金额,
+    资金未配置时一律 None (不按 0 或 legacy 20 元估算)。
     """
     legs = bet.get('matches') or []
     rho = parlay_rho([leg.get('league', '') for leg in legs])
@@ -412,9 +386,7 @@ def add_risk_profile(bet):
 
     sizes = [1] if bet.get('bet_type') == '单关' else \
         PARLAY_FOLDS.get(len(legs), {}).get(bet.get('bet_type'))
-    stake = _f(bet.get('stake'))
-    multiplier = _f(bet.get('multiplier'))
-    if not legs or any(p is None for p in probs) or not sizes or not stake or not multiplier:
+    if not legs or any(p is None for p in probs) or not sizes:
         bet['p_win'] = bet['ev'] = bet['roi'] = None
         return bet
 
@@ -422,37 +394,11 @@ def add_risk_profile(bet):
     folds = [size for size in sizes for _ in range(comb(len(legs), size))]
     sim = simulate_combo(
         [{'prob': p, 'odds': leg['odds']} for p, leg in zip(probs, legs)],
-        folds, unit=BET_UNIT, rho=rho,
+        folds, unit=1.0, rho=rho,
     )
-    ev = sim['exp_return'] * multiplier - stake
     bet['p_win'] = round(sim['p_any_win'] * 100.0, 1)
-    bet['ev'] = round(ev, 1)
-    bet['roi'] = round(ev / stake * 100.0, 1)
+    bet['ev'] = bet['roi'] = None
     return bet
-
-
-def apply_exposure_limits(bets):
-    """执行每日敞口上限: 先砍高赔票, 再砍容错串; 单关与主串不动"""
-    limited = []
-    special_stake = 0.0
-    for bet in bets:
-        if bet.get('kind') == 'special':
-            if special_stake + bet['stake'] > SPECIAL_STAKE_LIMIT:
-                continue
-            special_stake += bet['stake']
-        limited.append(bet)
-
-    while sum(bet['stake'] for bet in limited) > DAILY_STAKE_LIMIT:
-        # 从后往前移除, 保留各票种原有优先顺序。
-        idx = next((i for i in range(len(limited) - 1, -1, -1)
-                    if limited[i].get('kind') == 'special'), None)
-        if idx is None:
-            idx = next((i for i in range(len(limited) - 1, -1, -1)
-                        if limited[i].get('kind') == 'coverage'), None)
-        if idx is None:
-            break
-        limited.pop(idx)
-    return limited
 
 
 def build_all_bets(candidates, results=None, meta=None):
@@ -461,8 +407,8 @@ def build_all_bets(candidates, results=None, meta=None):
     返回 list[dict], 每项含 kind('single'|'main'|'coverage'|'special') 供展示层区分;
     其余字段与 sim_bets 落库字段一致 (bet_type/legs/stake/multiplier/total_odds/
     potential_payout/matches), 另加 n_bets(注数)及模型自评风险画像。
+    stake/multiplier/potential_payout 因资金未配置一律为 None。
     容错串关按 COVERAGE_RULES 顺序命中第一条即止 (与原 v215_simulate 一致)。
-    最后执行每日总投入/高赔玩法敞口上限, 被裁减的注单不落库、不展示。
     """
     bets = []
 
@@ -475,13 +421,12 @@ def build_all_bets(candidates, results=None, meta=None):
 
     main = build_main_parlay(candidates)
     if main is None:
-        return [add_risk_profile(bet) for bet in apply_exposure_limits(bets)]
+        return [add_risk_profile(bet) for bet in bets]
     main['kind'] = 'main'
 
     legs = main['legs']
     # P-46: 主串为 4串1 且 4 场容错触发时, 不再单独出 4串1 主串票;
     #       容错串恢复完整 4串5 (保留全串注 — 主串已去除, 不存在重复投注),
-    #       总投入不变 (4串1=20元 + 4串4=80元 → 4串5=100元)。
     #       并标注 merged_main: 展示层合并显示为一张「主串+容错 4串5」。
     # P-47: 3串1 无条件不再单独出票 — 容错(3串4)触发时按 P-46 同规则合并,
     #       不触发时主串直接为空 (3串1 赔率偏低且容错串已覆盖其投注价值)。
@@ -515,4 +460,4 @@ def build_all_bets(candidates, results=None, meta=None):
     if results:
         bets.extend(build_special_parlays(results, meta))
 
-    return [add_risk_profile(bet) for bet in apply_exposure_limits(bets)]
+    return [add_risk_profile(bet) for bet in bets]

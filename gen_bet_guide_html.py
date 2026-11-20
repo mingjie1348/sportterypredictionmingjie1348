@@ -3,17 +3,17 @@
 """
 gen_bet_guide_html.py — 投注指南 (HTML, 方案 B 展示层)
 =============================================================
-本文件不再自行做判定: 选场、方向、串数、金额、容错规则全部来自
+本文件不再自行做判定: 选场、方向、串数、容错规则全部来自
 engine/bet_decision.py (与 v215_simulate.py 共用同一口径), 这里只负责渲染。
 
 当前口径 (方案 B, 以模拟投注为准):
   - 星级择优选场: primary_bet 与 HHAD 方向比置信度取高者, 最低 ★★
   - 方向: primary_bet(概率≥30% 且置信度不低于 HHAD 半星) > HHAD > HAD
   - 串数: 由选中场次最低星级决定 (5★→5串1 / ≥4★→4串1 / ≥3★→3串1 / 否则2串1)
-  - 金额: 每注固定 20 元 (2元 × 10倍)
+  - 金额: 资金未配置, stake/multiplier/potential_payout 一律 None, 页面显示 —
   - 容错串: 3场≥★★★½→3串4 / 4场≥★★★★→4串5 / 5场≥★★★★½→5串6, 命中第一条即止
 
-60/30/10 三票方案已停用: 常量与校验仍保留在 domain/rules.py 不动, 页面不再输出三票。
+资金与注额未配置: 页面不再输出金额, 只展示注单结构。
 容错串已剔除与主串完全重合的全串注 (4串5→4串4 / 3串4→3串3 / 5串6→5串5),
 票内不再出现同一组合被投两次; 页面标注按剔除后的实际结构命名。
 
@@ -42,7 +42,6 @@ _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.ab
 _WEEKDAY_ORDER = {'一': 0, '二': 1, '三': 2, '四': 3, '五': 4, '六': 5, '日': 6}
 
 from engine.bet_decision import (  # noqa: E402
-    BET_UNIT, DAILY_STAKE_LIMIT, MULTIPLIER, SPECIAL_STAKE_LIMIT, STAKE,
     build_all_bets, build_candidates,
 )
 
@@ -91,17 +90,26 @@ def _render_bet_html(bet):
     risk_html = ''
     if bet.get('p_win') is not None:
         _win_label = '中奖概率' if bet['bet_type'] == '单关' else '任一子注中奖'
+        _ev_txt = f'{bet["ev"]:+.1f} 元' if bet.get('ev') is not None else '—'
+        _roi_txt = f'{bet["roi"]:+.1f}%' if bet.get('roi') is not None else '—'
         risk_html = (f'<div class="tk-note">风险画像（模型自评，非收益承诺）：'
                      f'相关性 ρ={bet["rho"]:.3f} · {_win_label} {bet["p_win"]:.1f}% · '
-                     f'EV {bet["ev"]:+.1f} 元 · ROI {bet["roi"]:+.1f}%</div>')
+                     f'EV {_ev_txt} · ROI {_roi_txt}</div>')
+    _stake = bet.get('stake')
+    _mult = bet.get('multiplier')
+    _pot = bet.get('potential_payout')
+    _share_txt = (f'{n_bets} 注 = {_stake:.2f} 元' if _stake is not None
+                  else f'{n_bets} 注 · 金额未配置')
+    _mult_txt = str(_mult) if _mult is not None else '—'
+    _pot_txt = f'{_pot:.2f} 元' if _pot is not None else '—（资金未配置）'
     return (f'<div class="tk tk-{kind}">'
             f'<div class="tk-head"><span class="tk-name">{_label} '
             f'{bet["bet_type"]}</span>'
-            f'<span class="tk-share">{n_bets} 注 × {STAKE} 元 = {bet["stake"]:.2f} 元</span>'
+            f'<span class="tk-share">{_share_txt}</span>'
             f'<span class="tk-pass">{bet["legs"]} 场</span></div>'
             f'<div class="tk-legs">{rows}</div>'
             f'<div class="tk-sum">合计赔率 <b>{bet["total_odds"]:.2f}</b>'
-            f' · 倍数 {bet["multiplier"]} · 全中潜在奖金 <b>{bet["potential_payout"]:.2f} 元</b></div>'
+            f' · 倍数 {_mult_txt} · 全中潜在奖金 <b>{_pot_txt}</b></div>'
             f'{risk_html}<div class="tk-note">{cond}</div></div>')
 
 
@@ -139,7 +147,8 @@ def generate(pred_json=None):
         for m in b['matches']:
             roles.setdefault(m['key'], []).append(label)
 
-    total_stake = sum(b['stake'] for b in bets)
+    _stakes = [b.get('stake') for b in bets]
+    total_stake = sum(_stakes) if _stakes and all(s is not None for s in _stakes) else None
     n_single_bets = sum(1 for b in bets if b.get('kind') == 'single')
     n_special = sum(1 for b in bets if b.get('kind') == 'special')
     main_bet = next((b for b in bets if b.get('kind') == 'main'), None)
@@ -183,7 +192,7 @@ def generate(pred_json=None):
         f'<span>{"主串关" if main_bet else ("主串·已并入" + cov_bet["bet_type"] if cov_bet and cov_bet.get("merged_main") else "主串关")}</span></div>'
         f'<div class="st s2"><b>{cov_bet["bet_type"] if cov_bet else "—"}</b>'
         f'<span>{"容错串关(含主串)" if cov_bet and cov_bet.get("merged_main") else "容错串关"}</span></div>'
-        f'<div class="st s3"><b>{total_stake:.0f}</b><span>合计投入(元)</span></div>'
+        f'<div class="st s3"><b>{f"{total_stake:.0f}" if total_stake is not None else "—"}</b><span>合计投入(元)</span></div>'
         f'</div>'
     )
 
@@ -246,13 +255,12 @@ h1{{font-size:21px;font-weight:800}}
 .foot{{text-align:center;color:#94a3b8;font-size:11px;margin:18px 0}}
 </style></head><body>
 <h1>🎯 投注指南（方案 B · 星级口径）</h1>
-<div class="sub">{base} · {len(res)} 场 · 本页注单与「模拟投注」完全同一套（场次/方向/赔率/金额一致）</div>
+<div class="sub">{base} · {len(res)} 场 · 本页注单与「模拟投注」完全同一套（场次/方向/赔率/串数一致）</div>
 
 <div class="card"><div class="sec" style="margin-top:0">⚠️ 方案说明</div>
-<div class="ins"><b>60/30/10 三票方案已停用</b>：稳胆/平衡/高命中三票的拆分与星级择优选场口径不一致，
-且同一组场次可能被拆进多票重复投入。现统一以模拟投注（星级口径）为唯一来源：
-官方单关 → 主串关 → 容错串关，每注固定 {STAKE} 元（{BET_UNIT} 元 × {MULTIPLIER} 倍）。
-配比常量与校验仍保留在 <code>domain/rules.py</code>，未删除、未改写。</div>
+<div class="ins"><b>资金/注额尚未配置</b>：本页只负责选场与注单结构（单关 → 主串 → 容错串），
+金额字段（投入、倍数、潜在奖金、EV/ROI）统一显示 <b>—</b>，不按 0 或历史固定注额兜底。
+选场、方向、串数、注数不受资金配置影响。</div>
 {stat_html}
 </div>
 
@@ -266,9 +274,9 @@ h1{{font-size:21px;font-weight:800}}
 <b>选场</b>：横向比较预测文件里的 primary_bet 与 HHAD 方向，置信度高者入选；primary_bet 需概率 ≥30% 且置信度不低于 HHAD 半星；最低 ★★，否则不入注。<br>
 <b>方向</b>：优先级 primary_bet &gt; HHAD 方向 &gt; HAD 方向；缺失赔率/赔率 ≤1.0 一律不入注（缺失即 None，不用固定值兜底）。<br>
 <b>串数</b>：由选中场次的最低星级决定——全 ★★★★★→5串1，≥★★★★→4串1，≥★★★→3串1，否则 2串1；主串最多取置信度最高的 5 场。<br>
-<b>金额</b>：每注固定 {STAKE} 元（2 元 × 10 倍），容错串总投入 = {STAKE} 元 × 注数。<br>
-<b>敞口</b>：每日总投入 ≤{DAILY_STAKE_LIMIT} 元，高赔玩法合计 ≤{SPECIAL_STAKE_LIMIT} 元；超限先砍高赔票、再砍容错串，单关与主串不削减。<br>
-<b>风险画像</b>：ρ 为串关等效相关系数；p_win 对串关指任一子注中奖概率；EV/ROI 均为模型自评，不参与选场和出票优先级。<br>
+<b>金额</b>：资金未配置，stake / multiplier / potential_payout 一律为 None（展示 —），不设固定注额。<br>
+<b>金额上限</b>：资金未配置，不做金额裁剪；出票结构仅由星级与容错规则决定。<br>
+<b>风险画像</b>：ρ 为串关等效相关系数；p_win 对串关指任一子注中奖概率；EV/ROI 依赖资金配置，未配置时显示 —。<br>
 <b>容错串</b>：3 场≥★★★½ → 3串4；4 场≥★★★★ → 4串5；5 场≥★★★★½ → 5串6；按此顺序命中第一条即止。<br>
 <b>票内去重</b>：容错串剔除其中与主串重合的「全串注」（size = 场数），4串5→4串4（4注3串1）、3串4→3串3、5串6→5串5；bet_type 按实际结构标注。<br>
 <b>官方单关</b>：betting_single 且 ★★★★+ 的场次可单场投注，最多 2 场。</div></div>
@@ -286,7 +294,7 @@ h1{{font-size:21px;font-weight:800}}
         f.write(html)
     print(f'[指南] 已生成: {out_path} (候选 {len(candidates)} 场 | 注单 {len(bets)} 张: 单关{n_single_bets} '
           f'主串{main_bet["bet_type"] if main_bet else "—"} 容错{cov_bet["bet_type"] if cov_bet else "—"} '
-          f'高赔串{n_special} | 合计投入 {total_stake:.0f} 元)')
+          f'高赔串{n_special} | 合计投入 {f"{total_stake:.0f}" if total_stake is not None else "—"} 元)')
     return out_path
 
 

@@ -2,7 +2,7 @@
 
 - 状态：已获用户确认（1、2、3 全做；采用「最新表 + archive 只追加表」；只加 `primary_source`/`primary_source_available`；Kelly 缺失返回 0 仓位且数值不变）
 - 范围：仅记录层（预测 JSON 字段、regression.db 表结构与写入）
-- 严格边界：不改任何权重、不改 5% 强分歧阈值、不改 60/30/10 资金结构与 2/3/5 串关结构、不改预测算法数值逻辑；不 git commit；不联网跑 predict/verify。
+- 严格边界：不改任何权重、不改 5% 强分歧阈值、不改 2/3/5 串关结构、不改预测算法数值逻辑；不 git commit；不联网跑 predict/verify。（注：60/30/10 资金结构已于 2026-11-20 移除）
 
 ---
 

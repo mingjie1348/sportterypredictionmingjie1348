@@ -12,13 +12,8 @@ from .enums import (
 from .models import Match, MatchResult, Odds, Prediction, ScoreProb
 from .rules import (
     DATA_SOURCE_PRIORITY,
-    FUND_ALLOCATION,
     MIN_SAMPLES,
-    STRONG_DISAGREEMENT_THRESHOLD,
-    assert_iron_rules,
     sorted_data_sources,
-    validate_disagreement_threshold,
-    validate_fund_allocation,
 )
 
 __all__ = [
@@ -27,8 +22,5 @@ __all__ = [
     # models
     "Odds", "Match", "ScoreProb", "Prediction", "MatchResult",
     # rules
-    "FUND_ALLOCATION", "STRONG_DISAGREEMENT_THRESHOLD",
-    "DATA_SOURCE_PRIORITY", "MIN_SAMPLES",
-    "validate_fund_allocation", "validate_disagreement_threshold",
-    "assert_iron_rules", "sorted_data_sources",
+    "DATA_SOURCE_PRIORITY", "MIN_SAMPLES", "sorted_data_sources",
 ]

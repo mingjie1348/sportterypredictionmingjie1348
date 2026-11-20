@@ -37,7 +37,7 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 ## 二、设计原则
 
 1. **按职责分层，不按版本命名** — 消除 `v215_` 前缀，版本交给 git
-2. **铁律代码化** — 数据源优先级、60/30/10 配比、5% 阈值、不伪造数据等约束进入类型系统与运行时断言
+2. **铁律代码化** — 数据源优先级、5% 阈值、不伪造数据等约束进入类型系统与运行时断言
 3. **接口契约化** — 阶段间用 dataclass/Pydantic 模型传递，不再靠裸 dict + 文件约定
 4. **可测试** — 核心预测逻辑纯函数化，数据获取可 mock
 5. **渐进迁移** — 不一次性重写，按层剥离，`run.py` 命令始终可用
@@ -70,7 +70,7 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 │  ├─ models.py         Match / Odds / Prediction / Result     │
 │  │                   (dataclass, 全系统唯一数据契约)         │
 │  ├─ enums.py          玩法/方向/数据源/置信度 枚举            │
-│  └─ rules.py          铁律常量 + 校验函数 (60/30/10, 5%等)  │
+│  └─ rules.py          数据源优先级 + 校准最小样本量                 │
 ├─────────────────────────────────────────────────────────────┤
 │  calibrate/  校准与训练层                                    │
 │  ├─ odds_calibrator.py   赔率→概率 isotonic (PAV)           │
@@ -256,13 +256,7 @@ from dataclasses import dataclass
 class Settings:
     workspace: str = os.environ.get("SPORTTERY_WORKSPACE", ".")
 
-    # 铁律: 资金配比 (不可改)
-    fund_alloc: tuple = (0.6, 0.3, 0.1)   # 60/30/10
-
-    # 铁律: 强分歧阈值 (不可改)
-    strong_disagreement_threshold: float = 0.05
-
-    # 数据源优先级 (铁律锁定)
+    # 数据源优先级
     source_priority: tuple = ("sporttery", "nowscore", "500.com")
 
     # 校准器最小样本 (model_upgrades.py MIN_SAMPLES)
@@ -277,7 +271,7 @@ class Settings:
 SETTINGS = Settings()
 ```
 
-**铁律保障**: `frozen=True` 防止运行时篡改；配比与阈值从脚本常量收敛到此处。
+**铁律保障**: `frozen=True` 防止运行时篡改；数据源优先级与最小样本量收敛到此处，强分歧阈值由 `engine/thresholds.py` 统一定义。
 
 ---
 
@@ -342,7 +336,7 @@ def run_retrain():
 
 | 约束 | 说明 |
 |------|------|
-| 不改动铁律 | 60/30/10、5% 阈值、数据源优先级、不伪造数据 — 全部原样迁入 |
+| 不改动铁律 | 5% 阈值、数据源优先级、不伪造数据 — 全部原样迁入 |
 | 不破坏命令 | `run.py predict/verify/update/...` 参数与输出格式保持兼容 |
 | 不丢数据 | regression.db / sporttery_history.db / *.json 格式不变 |
 | 不一次重写 | 每阶段独立可验证，旧脚本与新模块并存直至验收通过 |
