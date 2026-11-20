@@ -6984,6 +6984,24 @@ def main():
     print("\n[Phase7] 模拟投注结算...")
     settle_sim_bets(verified_matches)
 
+    # Phase 8: 预测快照自动结算 (pred_snapshots.db)
+    #   验证跑完即结算当前可结算行, 输出结算/跳过/失败摘要; 失败显式打印, 不静默跳过。
+    print("\n[Phase8] 预测快照自动结算...")
+    try:
+        _scripts_dir = os.path.join(_WORKSPACE, 'scripts')
+        if _scripts_dir not in sys.path:
+            sys.path.insert(0, _scripts_dir)
+        from settle_predictions import settle_pending
+        _ss = settle_pending(days=14, include_today=True, verbose=True)
+        if _ss.get('fetch_error'):
+            print(f"  ✗ 自动结算失败: {_ss['fetch_error']}")
+        elif _ss.get('failures'):
+            print(f"  ✗ 自动结算有 {len(_ss['failures'])} 场失败, 见上方明细")
+        else:
+            print("  ✓ 自动结算完成")
+    except Exception as _e:
+        print(f"  ✗ 自动结算未执行: {_e}")
+
 
 # M串N 容错串关表 (与 v215_simulate.PARLAY_FOLDS 保持一致)
 _PARLAY_FOLDS = {

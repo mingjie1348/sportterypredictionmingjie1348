@@ -3,6 +3,7 @@
 从 v215_e2e.py `predict_match` 融合段迁入，行为完全一致。
 输入通过 ctx 字典传入；运行时标定数据与 DB 回调通过显式参数注入。
 """
+import copy
 from functools import partial
 
 from engine.math import power_method, shin_method
@@ -335,12 +336,17 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     lam_recalibrated = False
     lam_h_orig, lam_a_orig = round(lam_h, 2), round(lam_a, 2)
     lam_calib_note = ""
+    # A/B 影子: 重建前网格与 λ (仅冲突重建真正发生时保存; 供下游并行对照, 不影响生产)
+    shadow_scores = None
+    shadow_lam_h = shadow_lam_a = None
 
     if lam_conflict:
         total_lam = lam_h + lam_a
         home_share = p1_w + 0.5 * p1_d
         away_share = p1_l + 0.5 * p1_d
         if home_share > 0.01 and away_share > 0.01:
+            shadow_scores = copy.deepcopy(scores)
+            shadow_lam_h, shadow_lam_a = lam_h, lam_a
             lam_h_new = total_lam * home_share
             lam_a_new = total_lam * away_share
             lam_h = max(0.3, min(lam_h_new, 4.0))
@@ -385,6 +391,9 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         'lam_h': lam_h, 'lam_a': lam_a,
         'lam_recalibrated': lam_recalibrated, 'lam_calib_note': lam_calib_note,
         'lam_h_orig': lam_h_orig, 'lam_a_orig': lam_a_orig,
+        # A/B 影子: 重建前网格/λ; 未触发冲突重建时为 None
+        'shadow_scores': shadow_scores,
+        'shadow_lam_h': shadow_lam_h, 'shadow_lam_a': shadow_lam_a,
         'cup_leg_penalty_info': cup_leg_penalty_info,
         '_draw_override': _draw_override, '_draw_override_reason': _draw_override_reason,
         '_market_first': _market_first, '_adv_notes': _adv_notes,

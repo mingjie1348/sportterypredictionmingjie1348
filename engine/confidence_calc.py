@@ -2,8 +2,8 @@
 
 从 v215_e2e.py `predict_match` 迁入，行为完全一致。
 封装: bookmaker_intent 计算 + compute_confidence 调用 + 输出拆包。
-仅返回下游实际使用的字段 (丢弃 had_conf_score/hhad_conf_score/had_delta/
-hhad_delta/had_poisson_consistent 等死变量)。
+仅返回下游实际使用的字段 (丢弃 had_conf_score/hhad_conf_score/had_delta 等死变量);
+had_poisson_consistent 与扣星前/后分数仅用于 λ 冲突 A/B 星级诊断。
 """
 from engine.confidence import compute_confidence
 from engine.intent import analyze_bookmaker_intent
@@ -59,6 +59,10 @@ def run_confidence_calc(ctx, *, confidence_fn=compute_confidence,
         'had_hit_rate': _conf['had_hit_rate'],
         'hhad_hit_rate': _conf['hhad_hit_rate'],
         'consistency_note': _conf['consistency_note'],
+        'had_poisson_consistent': _conf['had_poisson_consistent'],
+        'poisson_had_idx': _conf['poisson_had_idx'],
+        'had_score_pre_poisson': _conf['had_score_pre_poisson'],
+        'had_score_post_poisson': _conf['had_score_post_poisson'],
         'difficulty': _conf['difficulty'],
         'historical_feedback': _conf['historical_feedback'],
         'bookmaker_intent': bookmaker_intent,

@@ -106,6 +106,10 @@ class ProbState:
                 'post_draw_calib_probs': None,
                 'final_probs': None,
                 'final_argmax_dir': None,
+                # A/B 影子: 未做"HHAD可靠性降权"的同口径概率 (纯写入, 不参与生产输出)
+                #   仅当可靠性降权触发时与 final_probs 不同; 未触发时两者相同
+                'final_probs_no_pull': None,
+                'final_argmax_dir_no_pull': None,
                 # E 方案: HHAD 三源快照 (shin/power/poisson_cal, 纯写入)
                 'matrix_sources': None,
             },
@@ -216,6 +220,13 @@ class ProbState:
         vec = _vec(probs)
         self._d['hhad']['final_probs'] = vec
         self._d['hhad']['final_argmax_dir'] = _dir_of(
+            _HHAD_DIRS, idx if idx is not None else _argmax(vec))
+
+    def set_hhad_final_no_pull(self, probs, idx=None):
+        """A/B 影子: 记录"未做可靠性降权"的 HHAD 概率与方向 (只写, 不影响生产输出)。"""
+        vec = _vec(probs)
+        self._d['hhad']['final_probs_no_pull'] = vec
+        self._d['hhad']['final_argmax_dir_no_pull'] = _dir_of(
             _HHAD_DIRS, idx if idx is not None else _argmax(vec))
 
     # ---------- 其余四玩法 ----------

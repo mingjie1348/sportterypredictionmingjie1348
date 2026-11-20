@@ -153,11 +153,14 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         hhad_conf_score = min(5.0, hhad_conf_score + 0.5)
 
     # HAD-Poisson一致性验证
+    #   诊断: 记录该规则前后的分数 (不改判定/不改分数)
+    _had_score_pre_poisson = had_conf_score
     poisson_wdl = [v / 100 for v in scores['poisson_wdl']]
     poisson_had_idx = poisson_wdl.index(max(poisson_wdl))
     had_poisson_consistent = (had_min_idx == poisson_had_idx)
     if not had_poisson_consistent:
         had_conf_score = max(1.0, had_conf_score - 0.5)
+    _had_score_post_poisson = had_conf_score
 
     # Ultra 3.0: 模型一致性降星
     if model_agreement < 0.5:
@@ -359,6 +362,10 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         'had_hit_rate': had_hit_rate,
         'hhad_hit_rate': hhad_hit_rate,
         'had_poisson_consistent': had_poisson_consistent,
+        'poisson_had_idx': poisson_had_idx,
+        # A/B 诊断: 该规则扣星前/后的分数 (只读, 供 predict 用旧网格模拟对比)
+        'had_score_pre_poisson': _had_score_pre_poisson,
+        'had_score_post_poisson': _had_score_post_poisson,
         'consistency_note': consistency_note,
         'difficulty': difficulty,
         'golden_hit': golden_hit,

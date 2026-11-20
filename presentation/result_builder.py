@@ -99,7 +99,8 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     cross_market = cross_market_fn(
         had_probs, had, hhad_final_probs, hhad, handicap, lam_h, lam_a,
         mode=recommend_mode, difficulty=difficulty,
-        mu=mu, upgrades=upgrades, upg_params=upg_params
+        mu=mu, upgrades=upgrades, upg_params=upg_params,
+        hhad_primary_idx=hhad_final_idx
     )
 
     # ===== Ultra 6.5: 竞彩固定奖金 EV 价值分析 =====
@@ -255,7 +256,14 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'conf_hit_rate': round(hhad_hit_rate * 100, 1),
             'p': f"{hhad_final_probs[0]:.0%}/{hhad_final_probs[1]:.0%}/{hhad_final_probs[2]:.0%}",
             'poisson': hhad_wdl_str,
+            # 让平覆盖 A/B: 旧纯 argmax 方向与是否触发 (只供落库对照, 不改展示)
+            'argmax_dir': ctx.get('hhad_argmax_dir'),
+            'argmax_idx': ctx.get('hhad_argmax_idx'),
+            'draw_coverage': ctx.get('hhad_draw_coverage'),
         },
+        # λ 冲突 A/B: 影子下游原始结果 + Poisson 星级诊断 (仅冲突时非 None)
+        'shadow': ctx.get('shadow'),
+        'diagnostics': ctx.get('diagnostics'),
         'kelly': {
             'HAD': kelly_fn(p_for_had_dir, odds,
                             pool_margin_fn([had['h'], had['d'], had['a']]) if had_open else 0.0) if (had_open and odds) else {'stake_pct': 0, 'ev': 0, 'value': False},

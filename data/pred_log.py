@@ -13,12 +13,24 @@
 
 HHAD 说明: 让球盘是判定"让胜/让平/让负"的必要信息, 表内无独立列,
 落库时把盘口写进 probs JSON 的 `_handicap` 键 (结算时读取, 不参与概率)。
+HHAD_NOPULL 说明: HHAD "可靠性降权"的开关式 A/B 对照行 —— 同一场同一盘口下
+未做降权的模型概率, 与 HHAD 行并行落库, 结算口径完全相同, 供日后直接比较命中率。
+*_OLDGRID 说明: λ 方向冲突重建网格的 A/B 对照行 (HHAD/TTG/CRS/HAFU_OLDGRID) ——
+下游沿用重建前网格/λ 的结果, 只有冲突实际触发的场次才有, 结算口径与生产行一致。
+HHAD_ARGMAX 说明: 让平覆盖规则的 A/B 对照行 —— 同一分布/盘口下旧纯 argmax 主推,
+与 HHAD 并行结算, 用于比较"覆盖规则 vs 纯 argmax"的命中率。
+HAD_MODELDIR 说明: 纯模型 pre-anchor argmax 主推 (赔率为 NULL), 与生产"跟锚"主推
+并行结算; 仅开盘场次记录, 不改生产方向。
+shadow_grid_runs 说明: 同一批冲突的中间产物归档 —— 冲突前完整比分矩阵、旧/新 λ、
+新旧四玩法完整分布; 唯一键 (match_date, match_key, run_key[内容哈希]), 重复跑同一
+输入不重复写入, 输入变化则新增行保留历史。可事后直接做配对检验, 无需等下次运行。
 HAFU 说明: 判定需要半场比分, 由 settle(..., half_home, half_away) 传入;
 半场比分缺失时 hit/actual 保持 NULL (不估算)。
 历史库关联: history_match_id = historical_matches.id, 关联键为
 (match_date, sp_match_num==match_key); 赛前预测时该场尚未入库则为 NULL,
 结算/回补时补齐。
 """
+import hashlib
 import json
 import os
 import sqlite3
@@ -52,6 +64,44 @@ CREATE TABLE IF NOT EXISTS pred_snapshots(
     UNIQUE(match_date, match_key, market)
 )
 """
+
+# λ 冲突 A/B 归档表: 冲突前旧网格/旧 λ + 新旧四玩法完整分布
+#   与 pred_snapshots 分行存储 —— pred_snapshots 只有各市场主推概率, 且 CRS 只留
+#   top20; 这里保留全比分矩阵与新旧完整分布, 供事后配对检验/复核, 无需等下次运行。
+#   唯一键 (match_date, match_key, run_key): run_key = 旧网格+旧λ 的内容哈希,
+#   同一输入重复跑 → 同 key, DO NOTHING 不重复不覆盖; 模型/数据变化 → 新 key 新增行。
+_SHADOW_SCHEMA = """
+CREATE TABLE IF NOT EXISTS shadow_grid_runs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_date TEXT NOT NULL,      -- YYYY-MM-DD (实际比赛日)
+    match_key TEXT NOT NULL,       -- 如 周四004
+    league TEXT,
+    home TEXT,
+    away TEXT,
+    run_key TEXT NOT NULL,         -- 旧网格+旧λ 的 sha1 (内容寻址)
+    conflict_reason TEXT,          -- λ 重分配说明
+    old_lambda TEXT,               -- JSON {"lam_h":..,"lam_a":..}
+    prod_lambda TEXT,              -- JSON 重建后生产 λ
+    old_grid TEXT,                 -- JSON 冲突前完整比分矩阵
+    old_probs TEXT,                -- JSON 旧四玩法完整分布 + WDL 汇总
+    prod_probs TEXT,               -- JSON 生产四玩法完整分布
+    old_hhad_pick TEXT,
+    prod_hhad_pick TEXT,
+    engine_version TEXT,
+    created_at TEXT,
+    UNIQUE(match_date, match_key, run_key)
+)
+"""
+
+_SHADOW_COLS = ('match_date, match_key, league, home, away, run_key, conflict_reason, '
+                'old_lambda, prod_lambda, old_grid, old_probs, prod_probs, '
+                'old_hhad_pick, prod_hhad_pick, engine_version, created_at')
+
+_SHADOW_INSERT = (
+    f"INSERT INTO shadow_grid_runs({_SHADOW_COLS}) "
+    f"VALUES({', '.join(['?'] * 16)}) "
+    "ON CONFLICT(match_date, match_key, run_key) DO NOTHING"
+)
 
 # 存量库新增列 (幂等 ALTER, 不重建表)
 _MIGRATIONS = (
@@ -145,6 +195,7 @@ def connect(path=None):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     conn = sqlite3.connect(p)
     conn.execute(_SCHEMA)
+    conn.execute(_SHADOW_SCHEMA)
     _migrate(conn)
     _rebuild_for_date_key(conn)
     conn.commit()
@@ -264,6 +315,17 @@ def build_markets(result):
             'pick_odds': _fnum(had.get('odds')), 'stars': _stars(had.get('conf')),
         }
 
+    # HAD_MODELDIR: 纯模型 pre-anchor argmax (与生产"跟锚"主推并行对照)
+    #   仅开盘场次记录; 赔率缺失保持 None, 结算按 HAD 口径 (只看 pick)。
+    pre = (ps.get('had') or {}).get('model_pre_anchor')
+    if had.get('had_open') and isinstance(pre, (list, tuple)) and len(pre) == 3:
+        d = dict(zip(_HAD_DIRS, [round(float(x), 6) for x in pre]))
+        pick = max(_HAD_DIRS, key=lambda k: d[k])
+        out['HAD_MODELDIR'] = {
+            'probs': d, 'pick': pick, 'pick_p': d.get(pick),
+            'pick_odds': None, 'stars': None,
+        }
+
     # HHAD: 最终融合概率 + 让球盘 (结算必需)
     probs = (ps.get('hhad') or {}).get('final_probs') or _pct_vec(hhad.get('p'))
     if probs and len(probs) == 3:
@@ -274,6 +336,36 @@ def build_markets(result):
             'probs': d, 'pick': pick, 'pick_p': d.get(key),
             'pick_odds': _fnum(hhad.get('odds')), 'stars': _stars(hhad.get('conf')),
             'handicap': _fnum(hhad.get('handicap')),
+        }
+
+    # HHAD_ARGMAX: 让平覆盖规则的 A/B 对照 —— 旧纯 argmax 主推 (同一分布/盘口)
+    #   覆盖规则触发时 pick 与 HHAD 不同; 未触发时两行一致 (保留完整对照序列)。
+    argmax_dir = hhad.get('argmax_dir')
+    if probs and len(probs) == 3 and argmax_dir:
+        d = dict(zip(_HHAD_DIRS, probs))
+        key = _hhad_key(argmax_dir)
+        out['HHAD_ARGMAX'] = {
+            'probs': d, 'pick': argmax_dir, 'pick_p': d.get(key),
+            # 影子参照: 无独立赔率, 缺失即 None (不估算)
+            'pick_odds': None, 'stars': None,
+            'handicap': _fnum(hhad.get('handicap')),
+        }
+
+    # HHAD_NOPULL: A/B 对照 —— 未做"可靠性降权"的同口径概率
+    #   与 HHAD 行共用盘口与判定口径, 日后可直接比较两行命中率 (无需重算)
+    phh = ps.get('hhad') or {}
+    probs = phh.get('final_probs_no_pull')
+    if probs and len(probs) == 3:
+        d = dict(zip(_HHAD_DIRS, probs))
+        key = phh.get('final_argmax_dir_no_pull') or max(d, key=d.get)
+        pick = key
+        hcap = _fnum(hhad.get('handicap'))
+        if pick and hcap is not None and hcap > 0:
+            pick = '受让' + pick[1:]
+        out['HHAD_NOPULL'] = {
+            'probs': d, 'pick': pick, 'pick_p': d.get(key),
+            # 影子无独立参照赔率, 缺失即 None (不估算)
+            'pick_odds': None, 'stars': None, 'handicap': hcap,
         }
 
     # TTG: compute_total_goals 的完整档位概率
@@ -304,7 +396,157 @@ def build_markets(result):
             'pick_odds': _pool_odds(pools, 'hafu', pick), 'stars': None,
         }
 
+    # *_OLDGRID: λ 方向冲突重建网格的 A/B 对照 —— 下游沿用重建前网格/λ 的结果
+    #   与生产行同场同盘口, 结算口径一致; 仅冲突实际触发的场次存在 (无冲突不写)
+    shadow = result.get('shadow') or {}
+    if isinstance(shadow, dict) and shadow:
+        probs = shadow.get('hhad_final_probs')
+        if probs and len(probs) == 3:
+            d = dict(zip(_HHAD_DIRS, probs))
+            pick = shadow.get('hhad_dir')
+            key = _hhad_key(pick)
+            out['HHAD_OLDGRID'] = {
+                'probs': d, 'pick': pick, 'pick_p': d.get(key),
+                # 影子无独立参照赔率, 缺失即 None (不估算)
+                'pick_odds': None, 'stars': None,
+                'handicap': _fnum(shadow.get('hhad_handicap')),
+            }
+        tg = shadow.get('total_goals') or {}
+        if isinstance(tg.get('probs'), dict) and tg['probs']:
+            pick = _ttg_pick(tg.get('main'))
+            out['TTG_OLDGRID'] = {
+                'probs': tg['probs'], 'pick': pick,
+                'pick_p': _fnum(tg['probs'].get(pick)),
+                'pick_odds': None, 'stars': None,
+            }
+        sp_probs = shadow.get('score_probs')
+        if isinstance(sp_probs, dict) and sp_probs:
+            items = sorted(sp_probs.items(), key=lambda kv: kv[1], reverse=True)[:20]
+            out['CRS_OLDGRID'] = {
+                'probs': dict(items), 'pick': items[0][0],
+                'pick_p': _fnum(items[0][1]), 'pick_odds': None, 'stars': None,
+            }
+        hf = shadow.get('half_full') or {}
+        if isinstance(hf.get('probs'), dict) and hf['probs']:
+            pick = _ttg_pick(hf.get('main'))
+            out['HAFU_OLDGRID'] = {
+                'probs': hf['probs'], 'pick': pick,
+                'pick_p': _fnum(hf['probs'].get(pick)),
+                'pick_odds': None, 'stars': None,
+            }
+
     return out
+
+
+def _round_dict(obj, nd=6):
+    """dict 数值 -> 保留 nd 位; 非数值项跳过; 空返回 None"""
+    if not isinstance(obj, dict):
+        return None
+    out = {}
+    for k, v in obj.items():
+        try:
+            out[str(k)] = round(float(v), nd)
+        except (TypeError, ValueError):
+            continue
+    return out or None
+
+
+def _json_or_none(obj):
+    """对象 -> JSON 字符串; 空对象/非法返回 None"""
+    if not obj:
+        return None
+    try:
+        return json.dumps(obj, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        return None
+
+
+def _shadow_run_key(shadow):
+    """旧网格+旧λ 的内容哈希 (同一输入重跑得到同一 key, 不同输入保留新行)"""
+    payload = json.dumps({
+        'lam_h': shadow.get('lam_h'), 'lam_a': shadow.get('lam_a'),
+        'grid': _round_dict(shadow.get('grid'), 9) or {},
+    }, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha1(payload.encode('utf-8')).hexdigest()
+
+
+def _shadow_distributions(shadow, result):
+    """组装 (旧四玩法完整分布, 生产四玩法完整分布)
+
+    旧: HHAD 三向 / TTG 全档 / CRS 全比分矩阵 / HAFU 九格 + WDL 汇总;
+    生产: 同口径取自 prob_state (CRS 为全比分, 非展示用 top20)。缺失市场不写 (None)。
+    """
+    ps = (result or {}).get('prob_state') or {}
+    plays = ps.get('plays') or {}
+    old, prod = {}, {}
+
+    hhad_old = shadow.get('hhad_final_probs')
+    if isinstance(hhad_old, (list, tuple)) and len(hhad_old) == 3:
+        old['HHAD'] = dict(zip(_HHAD_DIRS, [round(float(x), 6) for x in hhad_old]))
+    tg = (shadow.get('total_goals') or {}).get('probs')
+    if isinstance(tg, dict) and tg:
+        old['TTG'] = _round_dict(tg)
+    grid = _round_dict(shadow.get('grid'))
+    if grid:
+        old['CRS'] = grid
+    hf = (shadow.get('half_full') or {}).get('probs')
+    if isinstance(hf, dict) and hf:
+        old['HAFU'] = _round_dict(hf)
+    for name in ('poisson_wdl', 'hhad_wdl'):
+        vec = shadow.get(name)
+        if isinstance(vec, (list, tuple)) and len(vec) == 3:
+            old[name] = [round(float(x), 4) for x in vec]
+
+    hhad_p = (ps.get('hhad') or {}).get('final_probs')
+    if isinstance(hhad_p, (list, tuple)) and len(hhad_p) == 3:
+        prod['HHAD'] = dict(zip(_HHAD_DIRS, [round(float(x), 6) for x in hhad_p]))
+    for market, key in (('TTG', 'total_goals'), ('CRS', 'score'), ('HAFU', 'half_full')):
+        p = (plays.get(key) or {}).get('probs')
+        if isinstance(p, dict) and p:
+            prod[market] = _round_dict(p)
+    return old or None, prod or None
+
+
+def record_shadow_grid(match_key, match_date, league, home, away, result,
+                       engine_version=None):
+    """归档 λ 方向冲突的中间产物 (旧网格/旧λ/新旧四玩法完整分布)
+
+    仅在冲突重建实际发生 (result['shadow'] 非空) 时写入; 唯一键
+    (match_date, match_key, run_key), 重复跑同一输入不重复写入。
+    任何异常只打印警告, 绝不抛出 (不得影响预测主流程)。
+    """
+    shadow = (result or {}).get('shadow')
+    if not isinstance(shadow, dict) or not shadow:
+        return 0
+    if not match_key or not match_date:
+        return 0
+    try:
+        old_probs, prod_probs = _shadow_distributions(shadow, result)
+        if not old_probs:
+            return 0
+        lam_cal = (result or {}).get('lam_calibration') or {}
+        row = (
+            str(match_date), str(match_key), league, home, away,
+            _shadow_run_key(shadow),
+            lam_cal.get('reason'),
+            _json_or_none({'lam_h': shadow.get('lam_h'), 'lam_a': shadow.get('lam_a')}),
+            _json_or_none({'lam_h': shadow.get('lam_h_prod'),
+                           'lam_a': shadow.get('lam_a_prod')}),
+            _json_or_none(_round_dict(shadow.get('grid'), 6)),
+            _json_or_none(old_probs), _json_or_none(prod_probs),
+            shadow.get('hhad_dir'), ((result or {}).get('HHAD') or {}).get('dir'),
+            engine_version, time.strftime('%Y-%m-%d %H:%M:%S'),
+        )
+        conn = connect()
+        try:
+            cur = conn.execute(_SHADOW_INSERT, row)
+            conn.commit()
+            return 1 if cur.rowcount > 0 else 0
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"[快照] λ冲突归档失败: {e}")
+        return 0
 
 
 def _dir_idx(dirs, d):
@@ -358,6 +600,8 @@ def build_star_inputs(result, league=None, meta=None):
         'had_probs': had_probs,
         'had_dir': had.get('dir'),
         'had_pick_idx': _dir_idx(_HAD_DIRS, had.get('dir')),
+        # 未开盘时展示 dir='未开盘', 但生产星级仍用内部决策方向 → 单独落盘
+        'had_decided_dir': ph.get('decided_dir'),
         'had_odds': odds,
         'had_conf_score': _stars(had.get('conf')),
         'had_hit_rate_pct': _fnum(had.get('conf_hit_rate')),
@@ -387,6 +631,8 @@ def build_star_inputs(result, league=None, meta=None):
         'xg_overperformance_home': _fnum(xg_h.get('overperformance')) if xg_h else None,
         'xg_overperformance_away': _fnum(xg_a.get('overperformance')) if xg_a else None,
         'bookmaker_tier': bk.get('tier'),
+        'bookmaker_tier_label': bk.get('tier_label'),
+        'bookmaker_note': bk.get('note'),
         'bookmaker_conf_delta': _fnum(bk.get('conf_delta')),
         'cup_leg_applied': (bool(cup.get('applied')) if cup else None),
         'cup_leg_conf_cap': _fnum(cup.get('conf_cap')) if cup else None,
@@ -478,7 +724,7 @@ def record_snapshots(match_key, match_date, league, home, away, markets,
         if not probs and not pick:
             continue
         market = str(market).upper()
-        if market == 'HHAD' and isinstance(probs, dict):
+        if market in ('HHAD', 'HHAD_NOPULL', 'HHAD_OLDGRID', 'HHAD_ARGMAX') and isinstance(probs, dict):
             handicap = _fnum(m.get('handicap'))
             if handicap is not None:
                 probs = dict(probs)
@@ -533,17 +779,26 @@ def log_pred_snapshots(pred_data):
                 match_key, match_date, m.get('league'), home, away, markets, ver,
                 history_match_id=resolve_history_match_id(match_date, match_key),
                 star_inputs=build_star_inputs(res, m.get('league'), m))
+            # λ 冲突 A/B: 旧网格/旧λ + 四玩法完整分布另行归档 (无冲突不写)
+            record_shadow_grid(match_key, match_date, m.get('league'), home, away,
+                               res, ver)
     except Exception as e:
         print(f"[快照] 记录失败(已忽略): {e}")
         return 0
     return n
 
 
-def unsettled(limit=None):
-    """待结算行: match_date 早于今天且尚未回填比分 (按日期/场次/市场排序)"""
+def unsettled(limit=None, include_today=False):
+    """待结算行: 尚未回填比分 (按日期/场次/市场排序)
+
+    include_today=False (默认): 只取 match_date 早于今天的行;
+    include_today=True: 连同今天的行一起返回 —— 验证流程刚结束时当天赛果已出,
+    需要当场结算 (未出赛果的场次由调用方显式跳过并说明原因)。
+    """
     today = datetime.now().strftime('%Y-%m-%d')
     sql = ("SELECT * FROM pred_snapshots "
-           "WHERE home_score IS NULL AND match_date IS NOT NULL AND match_date < ? "
+           "WHERE home_score IS NULL AND match_date IS NOT NULL "
+           f"AND match_date {'<=' if include_today else '<'} ? "
            "ORDER BY match_date, match_key, market")
     params = [today]
     if limit:
@@ -567,14 +822,14 @@ def unsettled(limit=None):
 def _judge(market, probs, pick, home_score, away_score,
            half_home=None, half_away=None):
     """按市场口径判定 (actual, hit); 不可判定返回 (None, None)"""
-    if market == 'HAD':
+    if market in ('HAD', 'HAD_MODELDIR'):
         if not pick:
             return None, None
         actual = ('胜' if home_score > away_score
                   else '平' if home_score == away_score else '负')
         return actual, int(str(pick) == actual)
 
-    if market == 'HHAD':
+    if market in ('HHAD', 'HHAD_NOPULL', 'HHAD_OLDGRID', 'HHAD_ARGMAX'):
         key = _hhad_key(pick)
         handicap = _fnum((probs or {}).get('_handicap')) if isinstance(probs, dict) else None
         if key is None or handicap is None:
@@ -590,7 +845,7 @@ def _judge(market, probs, pick, home_score, away_score,
             actual = '受让' + actual[1:]
         return actual, int(key == _hhad_key(actual))
 
-    if market == 'TTG':
+    if market in ('TTG', 'TTG_OLDGRID'):
         if not pick:
             return None, None
         total = home_score + away_score
@@ -598,14 +853,14 @@ def _judge(market, probs, pick, home_score, away_score,
         picks = [x.strip() for x in str(pick).split('/') if x.strip()]
         return actual, int(actual in picks)
 
-    if market == 'CRS':
+    if market in ('CRS', 'CRS_OLDGRID'):
         if not pick:
             return None, None
         actual = f"{home_score}-{away_score}"
         return actual, int(str(pick) == actual)
 
     # HAFU: 需要半场比分; 半场缺失则不判定 (hit/actual 保持 NULL)
-    if market == 'HAFU':
+    if market in ('HAFU', 'HAFU_OLDGRID'):
         if not pick or half_home is None or half_away is None:
             return None, None
         ht = ('胜' if half_home > half_away

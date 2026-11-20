@@ -202,6 +202,67 @@ def predict_match(match_num, data, *, runtime):
     hhad_dirs = _hhad['hhad_dirs']; hhad_final_probs = _hhad['hhad_final_probs']
     hhad_final_idx = _hhad['hhad_final_idx']; hhad_dir = _hhad['hhad_dir']
     hhad_odds_val = _hhad['hhad_odds_val']; _oca_hhad_notes = _hhad['_oca_hhad_notes']
+    # 让平覆盖 A/B: 旧纯 argmax 方向 (生产主推可能已被覆盖规则改写)
+    hhad_argmax_dir = _hhad['hhad_argmax_dir']
+    hhad_argmax_idx = _hhad['hhad_argmax_idx']
+    hhad_draw_coverage = _hhad['hhad_draw_coverage']
+
+    # ===== A/B 影子: λ 方向冲突重建网格时, 并行保留"沿用重建前网格/λ"的下游结果 =====
+    #   仅在冲突重建实际发生时计算; 全部传 state=None, 不写 prob_state, 生产变量一律不动。
+    _shadow = None
+    if lam_recalibrated and _fp.get('shadow_scores') is not None:
+        _sh_scores = _fp['shadow_scores']
+        _sh_lam_h = _fp['shadow_lam_h']; _sh_lam_a = _fp['shadow_lam_a']
+        # CRS: 旧网格 + 同一比分盘 (与生产同路径, 仅网格不同)
+        _sh_crs_scores, _ = apply_crs_market(dict(_sh_scores), _crs_market)
+        _sh_all = _sh_crs_scores.get('all_probs') or {}
+        _sh_top20 = (dict(sorted(_sh_all.items(), key=lambda kv: kv[1], reverse=True)[:20])
+                     if _sh_all else None)
+        # TTG/HAFU: 旧 λ
+        _sh_sp = build_score_predictions(
+            {'lam_h': _sh_lam_h, 'lam_a': _sh_lam_a, 'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
+             'sp': sp, '_xg_data': _xg_data, '_xg_home': _xg_home, '_xg_away': _xg_away,
+             'home_stats': home_stats, 'away_stats': away_stats, 'market_goal_line': market_goal_line,
+             'market_features': _mf},
+            mu=runtime['_MU'], upgrades=runtime['UPGRADES'],
+            pools_calib=runtime['_POOLS_CALIB'],
+            league_patterns_calib=runtime['_LEAGUE_PATTERNS_CALIB'], state=None)
+        # HHAD: 旧网格 + 旧 λ (静默执行, 避免影子重复打印污染控制台输出)
+        import contextlib as _ctxlib
+        import io as _io
+        with _ctxlib.redirect_stdout(_io.StringIO()):
+            _sh_hhad = run_hhad_pipeline(
+                dict(_hhad_ctx, scores=_sh_scores, lam_h=_sh_lam_h, lam_a=_sh_lam_a,
+                     lam_total=_sh_lam_h + _sh_lam_a),
+                shin_fn=shin_method, power_fn=power_method,
+                calibrate_fn=calibrate_probabilities,
+                fuse_weights_fn=compute_fuse_weights,
+                ensemble_fn=ensemble_fuse,
+                post_hhad_draw_fn=post_fusion_hhad_draw_calibration,
+                odds_change_fn=apply_odds_change_analysis_calibration,
+                hhad_display_fn=_hhad_display_label,
+                is_cup_league_fn=runtime['_is_cup_league'],
+                drift_mult_fn=runtime['_get_drift_multipliers'],
+                query_draw_bias_fn=runtime['query_draw_bias'],
+                calibration=runtime['_CALIBRATION'],
+                odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'], state=None)
+        _sh_tg = _sh_sp.get('total_goals_pred') or {}
+        _sh_hf = _sh_sp.get('half_full') or {}
+        _shadow = {
+            'lam_h': round(_sh_lam_h, 2), 'lam_a': round(_sh_lam_a, 2),
+            # 生产侧 λ (重建后), 与旧 λ 并列落库, 便于事后核对重分配幅度
+            'lam_h_prod': round(lam_h, 2), 'lam_a_prod': round(lam_a, 2),
+            'hhad_final_probs': _sh_hhad.get('hhad_final_probs'),
+            'hhad_dir': _sh_hhad.get('hhad_dir'),
+            'hhad_handicap': handicap,
+            'total_goals': {'probs': _sh_tg.get('probs'), 'main': _sh_tg.get('main')},
+            'half_full': {'probs': _sh_hf.get('probs'), 'main': _sh_hf.get('main')},
+            'score_probs': _sh_top20,
+            # 重建前完整比分矩阵 (全比分, 非 top20) 与 WDL 汇总: 供 A/B 事后回溯
+            'grid': dict(_sh_scores.get('all_probs') or {}),
+            'poisson_wdl': _sh_scores.get('poisson_wdl'),
+            'hhad_wdl': _sh_scores.get('hhad_wdl'),
+        }
 
     # ===== 置信度计算 + 庄家意图 (engine.confidence_calc) =====
     _cc = run_confidence_calc(
@@ -222,6 +283,31 @@ def predict_match(match_num, data, *, runtime):
     historical_feedback = _cc['historical_feedback']
     bookmaker_intent = _cc['bookmaker_intent']
 
+    # ===== 诊断: 用"重建前网格"的 poisson_wdl 判 HAD 一致性, 星级是否会不同 =====
+    #   只记录, 不改生产星级; 仅 λ 冲突重建时存在。
+    _poisson_diag = None
+    if lam_recalibrated and _fp.get('shadow_scores') is not None:
+        _old_wdl = [v / 100 for v in _fp['shadow_scores']['poisson_wdl']]
+        _old_idx = _old_wdl.index(max(_old_wdl))
+        _prod_wdl = [v / 100 for v in scores['poisson_wdl']]
+        _prod_idx = _prod_wdl.index(max(_prod_wdl))
+        _pre_score = _cc.get('had_score_pre_poisson')
+        _post_score = _cc.get('had_score_post_poisson')
+        _prod_delta = _alt_delta = None
+        if _pre_score is not None and _post_score is not None:
+            _prod_delta = round(_post_score - _pre_score, 2)
+            _alt_delta = (0.0 if _old_idx == had_min_idx
+                          else round(max(1.0, _pre_score - 0.5) - _pre_score, 2))
+        _poisson_diag = {
+            'prod_poisson_idx': _prod_idx, 'pre_rebuild_poisson_idx': _old_idx,
+            'had_min_idx': had_min_idx,
+            'prod_consistent': bool(_prod_idx == had_min_idx),
+            'pre_rebuild_consistent': bool(_old_idx == had_min_idx),
+            'prod_star_delta': _prod_delta, 'pre_rebuild_star_delta': _alt_delta,
+            'star_would_differ': (None if _prod_delta is None or _alt_delta is None
+                                  else bool(_prod_delta != _alt_delta)),
+        }
+
     # ===== 证据收集 + 分歧检测 + 最终dict装配 (presentation.result_builder) =====
     _rb_ctx = {
         'match_num': match_num, 'sp': sp,
@@ -231,6 +317,9 @@ def predict_match(match_num, data, *, runtime):
         'hhad': hhad, 'hhad_dir': hhad_dir, 'handicap': handicap,
         'hhad_odds_val': hhad_odds_val, 'hhad_final_probs': hhad_final_probs,
         'hhad_final_idx': hhad_final_idx, 'hhad_conf': hhad_conf, 'hhad_hit_rate': hhad_hit_rate,
+        # 让平覆盖 A/B: 旧 argmax 方向/下标与是否触发 (只供落库对照)
+        'hhad_argmax_dir': hhad_argmax_dir, 'hhad_argmax_idx': hhad_argmax_idx,
+        'hhad_draw_coverage': hhad_draw_coverage,
         'odds': odds, 'ouzhi': ouzhi, 'avg_odds': avg_odds, 'init_ouzhi': init_ouzhi,
         'init_yazhi': init_yazhi, 'init_daxiao': init_daxiao,
         'ouzhi_change_str': ouzhi_change_str, 'ouzhi_is_rr': ouzhi_is_rr,
@@ -251,6 +340,10 @@ def predict_match(match_num, data, *, runtime):
         'bookmaker_intent': bookmaker_intent, 'cup_leg_penalty_info': cup_leg_penalty_info,
         'historical_feedback': historical_feedback,
         'prob_state': state,
+        # λ 冲突 A/B: 影子下游结果 (仅冲突触发时非 None) 与 Poisson 星级诊断
+        'shadow': _shadow,
+        'diagnostics': ({'poisson_wdl_star_check': _poisson_diag}
+                        if _poisson_diag else None),
     }
     return build_match_result(
         _rb_ctx,

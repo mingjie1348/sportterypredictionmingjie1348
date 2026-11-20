@@ -11,6 +11,21 @@ from engine.fusion import compute_fuse_weights
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.cross_market import _hhad_display_label
 
+# 让平覆盖规则门槛 (2026-11-20): P(让平)>=此值且 argmax 不是让平时改推让平。
+# 抽成纯函数供生产与离线重放共用, 保证同一口径。
+HHAD_DRAW_COVER_MIN_P = 0.30
+
+
+def apply_draw_coverage(hhad_probs, argmax_idx, enabled=True):
+    """让平覆盖规则 (纯函数): 返回 (最终idx, 是否触发覆盖)
+
+    输入必须是同一份 HHAD 三向分布与纯 argmax 下标, 不读任何外部数据。
+    """
+    idx = argmax_idx
+    if enabled and hhad_probs[1] >= HHAD_DRAW_COVER_MIN_P and idx != 1:
+        return 1, True
+    return idx, False
+
 
 def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                       calibrate_fn=calibrate_probabilities,
@@ -32,7 +47,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
 
     返回 dict: had_open, had_probs, had_dir, odds,
                hhad_dirs, hhad_final_probs, hhad_final_idx, hhad_dir, hhad_odds_val,
-               _oca_hhad_notes
+               _oca_hhad_notes, hhad_final_probs_no_pull (A/B 影子, 只供落库)
     """
     had = ctx['had']; hhad = ctx['hhad']; handicap = ctx['handicap']
     had_min_idx = ctx['had_min_idx']; had_dirs = ctx['had_dirs']
@@ -140,6 +155,10 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     if state is not None:
         state.set_hhad_post_draw_calib(hhad_final_probs)
 
+    # A/B 影子: 保存"未做可靠性降权"的同口径概率 (纯写入, 不参与生产输出)
+    #   下方可靠性降权若未触发, 两者数值完全一致; 触发时可供日后直接对比命中率
+    hhad_final_probs_no_pull = list(hhad_final_probs)
+
     # Ultra 10.6 → 11.0: HAD/HHAD矛盾信号 → HHAD可靠性调整
     _oca_hhad_notes = []
     if odds_change_calib and hhad and 'h' in hhad and had and 'h' in had:
@@ -175,6 +194,18 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
             pass
 
     hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
+    # 让平覆盖规则 (2026-11-20): 纯 argmax 在三分天下下从不选让平, 而实际让平约32%。
+    #   仅当模型自身 P(让平)>=0.30 时改推让平; 低于门槛维持原 argmax。
+    #   旧 argmax 方向保留到返回值, 由下游写 HHAD_ARGMAX 对照行, 生产星级/赔率/Kelly
+    #   一律按新 idx 取 (后续映射自动生效)。
+    _hhad_argmax_idx = hhad_final_idx
+    hhad_final_idx, _draw_cover = apply_draw_coverage(hhad_final_probs, hhad_final_idx)
+    if _draw_cover:
+        if state is not None:
+            state.record_rule(
+                'hhad_draw_coverage', _hhad_argmax_idx, 1,
+                f"P(让平)={hhad_final_probs[1]:.0%}>=30%→让平覆盖",
+                stage='hhad', dirs=['让胜', '让平', '让负'])
     if hhad and 'h' in hhad:
         hhad_dir = hhad_dirs[hhad_final_idx]
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
@@ -186,9 +217,15 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     # P1: 纯写入 — HHAD 最终概率与主推方向快照
     if state is not None:
         state.set_hhad_final(hhad_final_probs, hhad_final_idx)
+        # A/B 影子方向同样只写, 供落库对比 (不改变生产方向)
+        hhad_final_idx_no_pull = hhad_final_probs_no_pull.index(
+            max(hhad_final_probs_no_pull))
+        state.set_hhad_final_no_pull(hhad_final_probs_no_pull, hhad_final_idx_no_pull)
 
     # Ultra 11.10 铁律: 让/受让标注
     hhad_dir = hhad_display_fn(hhad_dir, handicap)
+    # 旧纯 argmax 方向同样做让/受让标注 (影子行口径与生产一致)
+    _hhad_argmax_dir = hhad_display_fn(hhad_dirs[_hhad_argmax_idx], handicap)
 
     return {
         'had_open': had_open, 'had_probs': had_probs,
@@ -196,4 +233,9 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         'hhad_dirs': hhad_dirs, 'hhad_final_probs': hhad_final_probs,
         'hhad_final_idx': hhad_final_idx, 'hhad_dir': hhad_dir,
         'hhad_odds_val': hhad_odds_val, '_oca_hhad_notes': _oca_hhad_notes,
+        # 让平覆盖 A/B: 旧纯 argmax 方向与是否触发覆盖
+        'hhad_argmax_idx': _hhad_argmax_idx, 'hhad_argmax_dir': _hhad_argmax_dir,
+        'hhad_draw_coverage': _draw_cover,
+        # A/B 对照: 未降权概率 (只供落库, 生产展示/推荐一律用上面的 hhad_final_probs)
+        'hhad_final_probs_no_pull': hhad_final_probs_no_pull,
     }

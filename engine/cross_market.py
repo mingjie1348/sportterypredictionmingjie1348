@@ -61,7 +61,7 @@ def _hhad_trap_note(option, handicap):
     return None
 
 
-def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handicap, lam_h, lam_a, mode='prob', difficulty=None, mu=None, upgrades=None, upg_params=None):
+def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handicap, lam_h, lam_a, mode='prob', difficulty=None, mu=None, upgrades=None, upg_params=None, hhad_primary_idx=None):
     """跨玩法价值分析 — 命中率优先, EV仅作参考
 
     三模式推荐系统:
@@ -274,8 +274,13 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     hhad_options = [o for o in all_options if o['market'] == 'HHAD']
     hhad_primary_bet = None
     if hhad_options:
-        hhad_ranked = sorted(hhad_options, key=lambda x: x['prob'], reverse=True)
-        hhad_primary_bet = hhad_ranked[0]
+        # 上游已定位 HHAD 主推 (含让平覆盖规则) 时直接采用, 不再按概率重排,
+        # 避免"HHAD 行=让平、跨玩法 HHAD主推=让负"的自相矛盾。
+        if (hhad_primary_idx is not None and 0 <= int(hhad_primary_idx) < len(hhad_options)):
+            hhad_primary_bet = dict(hhad_options[int(hhad_primary_idx)])
+        else:
+            hhad_ranked = sorted(hhad_options, key=lambda x: x['prob'], reverse=True)
+            hhad_primary_bet = hhad_ranked[0]
         # D: HHAD 陷阱护栏 — 深盘/净胜2+球侧标记 trap_risk (回测: 该侧EV -17%~-44%)
         _hhad_trap = _hhad_trap_note(hhad_primary_bet.get('option', ''), handicap)
         if _hhad_trap:
