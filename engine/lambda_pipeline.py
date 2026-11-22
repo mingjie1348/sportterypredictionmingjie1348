@@ -21,7 +21,7 @@ def run_lambda_pipeline(ctx, *, team_context_fn=load_team_context,
                         mu=None, upgrades=None, upg_params=None,
                         league_avg_gf_map=None, league_home_adv=None,
                         league_avg_goals_map=None, dc_lambda_blend=0.0,
-                        goal_bias_fn=None):
+                        goal_bias_fn=None, state=None):
     """λ计算全流程编排。
 
     ctx 必须包含:
@@ -88,8 +88,10 @@ def run_lambda_pipeline(ctx, *, team_context_fn=load_team_context,
     v611_flags.update(_adj['flags'])
 
     # ===== Ultra 13.7: 总进球系统性低估回归修正 (engine.lambda_adjust) =====
+    _lam_pre_ttg = (lam_h, lam_a)
     _ttg = ttg_fn(lam_h, lam_a)
     lam_h, lam_a = _ttg['lam_h'], _ttg['lam_a']
+    _lam_post_ttg = (lam_h, lam_a)
     v611_notes.extend(_ttg['notes'])
     v611_flags.update(_ttg['flags'])
 
@@ -114,6 +116,14 @@ def run_lambda_pipeline(ctx, *, team_context_fn=load_team_context,
     scores = scores_fn(lam_h, lam_a, goal_line=ctx['handicap'],
                        market_goal_line=ctx['market_goal_line'],
                        mu=mu, upgrades=upgrades)
+
+    # P1: 纯写入 — λ 三态 + 盘口线 (不参与任何计算)
+    if state is not None:
+        try:
+            state.set_lambda_stages(_lam_pre_ttg, _lam_post_ttg, (lam_h, lam_a),
+                                    ctx.get('market_goal_line'))
+        except Exception:
+            pass
 
     return {
         'home_name': home_name, 'away_name': away_name,

@@ -90,6 +90,10 @@ class ProbState:
                 'final': None,
                 'final_argmax_dir': None,
                 'decided_dir': None,
+                # A/B 影子: 融合后平局校准前后 (纯写入, 不参与任何计算)
+                #   用于前向验证"源级校准 + 融合后校准"是否重复叠加
+                'draw_calib_in': None,
+                'draw_calib_out': None,
                 # E 方案: 四源概率快照 (纯写入, 从今天起每场开始积累逐源数据)
                 #   sources: {market, power, poisson, elo} → [p_w, p_d, p_l]
                 #   weights: 融合前四源原始权重 (compute_fuse_weights 输出, 未归一化)
@@ -118,6 +122,8 @@ class ProbState:
                 'total_goals': None,
                 'half_full': None,
                 'goals': None,
+                # A/B 影子: λ 在 TTG 修正前/后/在线偏差后的取值 (纯写入)
+                'lambda_stages': None,
             },
         }
 
@@ -135,6 +141,11 @@ class ProbState:
         """记录市场锚参数 (λ 与锚的热门方向)。"""
         self._d['had']['anchor_lambda_model'] = _r(lambda_model)
         self._d['had']['anchor_fav_dir'] = fav_dir
+
+    def set_had_draw_calib(self, pre, post):
+        """纯写入: 融合后平局校准的输入/输出概率 (A/B 影子, 不参与计算)。"""
+        self._d['had']['draw_calib_in'] = _vec(pre)
+        self._d['had']['draw_calib_out'] = _vec(post)
 
     def set_had_decided(self, idx, dirs=_DIRS):
         """记录最终主推方向 (规则应用后的结论)。"""
@@ -293,6 +304,23 @@ class ProbState:
             'over_under_by_expected': goals.get('over_under_by_expected'),
             'xg_source': goals.get('xg_source'),
             'using_xg': goals.get('using_xg'),
+        }
+
+    def set_lambda_stages(self, pre_ttg, post_ttg, after_bias, market_goal_line=None):
+        """纯写入: λ 链关键节点 (TTG 修正前/后/在线偏差后) 与盘口线。
+
+        用于前向 A/B: 检验总进球 +0.35 加性修正在有/无 O/U 线时是否仍必要。
+        pre_ttg/post_ttg/after_bias 均为 (lam_h, lam_a)。
+        """
+        def _pair(p):
+            if not p or len(p) != 2:
+                return None
+            return [_r(p[0], 4), _r(p[1], 4)]
+        self._d['plays']['lambda_stages'] = {
+            'pre_ttg': _pair(pre_ttg),
+            'post_ttg': _pair(post_ttg),
+            'after_bias': _pair(after_bias),
+            'market_goal_line': _r(market_goal_line, 3),
         }
 
     # ---------- 自检 ----------

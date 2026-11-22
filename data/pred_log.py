@@ -637,6 +637,7 @@ def build_star_inputs(result, league=None, meta=None):
     ps = result.get('prob_state') or {}
     ph = ps.get('had') or {}
     phh = ps.get('hhad') or {}
+    plays = ps.get('plays') or {}
     had = result.get('HAD') or {}
     hhad = result.get('HHAD') or {}
     dq = result.get('data_quality') or {}
@@ -671,7 +672,14 @@ def build_star_inputs(result, league=None, meta=None):
         'had_hit_rate_pct': _fnum(had.get('conf_hit_rate')),
         'had_market_probs': ph.get('market_anchor'),
         'had_model_pre_anchor': ph.get('model_pre_anchor'),
+        'had_draw_calib_in': ph.get('draw_calib_in'),
+        'had_draw_calib_out': ph.get('draw_calib_out'),
         'had_lambda_model': _fnum(ph.get('anchor_lambda_model')),
+        # A/B 影子: λ 三态 + 盘口线 (只写, 不参与生产决策)
+        'had_lambda_pre_ttg': (plays.get('lambda_stages') or {}).get('pre_ttg'),
+        'had_lambda_post_ttg': (plays.get('lambda_stages') or {}).get('post_ttg'),
+        'had_lambda_after_bias': (plays.get('lambda_stages') or {}).get('after_bias'),
+        'market_goal_line': (plays.get('lambda_stages') or {}).get('market_goal_line'),
         'had_market_implied_p': (1.0 / odds) if (odds and odds > 1.0) else None,
         'poisson_wdl': _pct_vec(scores.get('wdl')),
         # --- HHAD 星级 ---

@@ -202,9 +202,12 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _adv_notes.extend(_oca_notes)
 
     # Ultra 6.9: 融合后平局校准
+    _draw_calib_in = [p1_w, p1_d, p1_l]
     p1_w, p1_d, p1_l = post_fusion_draw_calibration(
         [p1_w, p1_d, p1_l], had, _league_for_cal,
         calibration=calibration, league_param_fn=get_league_param_fn)
+    if state is not None:
+        state.set_had_draw_calib(_draw_calib_in, [p1_w, p1_d, p1_l])
 
     # Ultra 8.0: HAD主场偏差修正
     away_odds_val = had.get('a') if had else None
