@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-11-18 17:38:56"
+  "updated": "2026-12-21 16:28:50"
  },
  "teams": {
   "金泉尚武": {
@@ -47,11 +47,15 @@
   },
   "光州FC": {
    "aliases": [
-    "光州"
+    "光州",
+    "藤枝MYFC"
    ],
    "sources": {
     "nowscore": [
      "光州"
+    ],
+    "qiumiwu": [
+     "藤枝MYFC"
     ]
    }
   },
@@ -127,11 +131,15 @@
   },
   "富川FC": {
    "aliases": [
-    "富川"
+    "富川",
+    "FC今治"
    ],
    "sources": {
     "nowscore": [
      "富川"
+    ],
+    "qiumiwu": [
+     "FC今治"
     ]
    }
   },
@@ -611,7 +619,8 @@
   "布伦特": {
    "aliases": [
     "宾福特",
-    "Brentford"
+    "Brentford",
+    "布伦特福德"
    ],
    "sources": {
     "nowscore": [
@@ -619,6 +628,9 @@
     ],
     "en": [
      "Brentford"
+    ],
+    "leisu": [
+     "布伦特福德"
     ]
    }
   },
@@ -679,6 +691,9 @@
     ],
     "qiumiwu": [
      "阿森纳"
+    ],
+    "leisu": [
+     "巴塞罗那"
     ]
    }
   },
@@ -693,6 +708,9 @@
     ],
     "en": [
      "Atletico Madrid"
+    ],
+    "leisu": [
+     "马德里竞技"
     ]
    }
   },
@@ -868,6 +886,9 @@
     "football-data": [
      "Borussia Mönchengladbach",
      "Monchengladbach"
+    ],
+    "leisu": [
+     "门兴格拉德巴赫"
     ]
    }
   },
@@ -1844,6 +1865,9 @@
     ],
     "qiumiwu": [
      "布拉格斯巴达"
+    ],
+    "leisu": [
+     "布拉格斯巴达"
     ]
    }
   },
@@ -2211,11 +2235,15 @@
   },
   "西雅图": {
    "aliases": [
-    "Seattle Sounders"
+    "Seattle Sounders",
+    "西雅图海湾人"
    ],
    "sources": {
     "en": [
      "Seattle Sounders"
+    ],
+    "leisu": [
+     "西雅图海湾人"
     ]
    }
   },
@@ -2241,21 +2269,29 @@
   },
   "哥伦布": {
    "aliases": [
-    "Columbus Crew"
+    "Columbus Crew",
+    "哥伦布机员"
    ],
    "sources": {
     "en": [
      "Columbus Crew"
+    ],
+    "leisu": [
+     "哥伦布机员"
     ]
    }
   },
   "辛辛那提": {
    "aliases": [
-    "Cincinnati"
+    "Cincinnati",
+    "辛辛那提FC"
    ],
    "sources": {
     "en": [
      "Cincinnati"
+    ],
+    "leisu": [
+     "辛辛那提FC"
     ]
    }
   },
@@ -2305,11 +2341,15 @@
   },
   "奥兰多": {
    "aliases": [
-    "Orlando City"
+    "Orlando City",
+    "奥兰多城"
    ],
    "sources": {
     "en": [
      "Orlando City"
+    ],
+    "leisu": [
+     "奥兰多城"
     ]
    }
   },
@@ -2480,7 +2520,8 @@
     "古比斯",
     "KuPS",
     "KuPs",
-    "Kuopio"
+    "Kuopio",
+    "库普斯"
    ],
    "sources": {
     "nowscore": [
@@ -2490,6 +2531,12 @@
      "KuPS",
      "KuPs",
      "Kuopio"
+    ],
+    "qiumiwu": [
+     "古比斯"
+    ],
+    "leisu": [
+     "库普斯"
     ]
    }
   },
@@ -2506,6 +2553,12 @@
     ],
     "en": [
      "Sturm Graz"
+    ],
+    "qiumiwu": [
+     "格拉茨风暴"
+    ],
+    "leisu": [
+     "格拉茨风暴"
     ]
    }
   },
@@ -2608,6 +2661,9 @@
     ],
     "en": [
      "Galatasaray"
+    ],
+    "qiumiwu": [
+     "加拉塔萨雷"
     ]
    }
   },
@@ -2727,6 +2783,9 @@
     ],
     "en": [
      "Villarreal"
+    ],
+    "leisu": [
+     "比利亚雷亚尔"
     ]
    }
   },
@@ -2809,6 +2868,12 @@
     ],
     "en": [
      "Jagiellonia"
+    ],
+    "qiumiwu": [
+     "乔治罗尼亚"
+    ],
+    "leisu": [
+     "雅盖隆"
     ]
    }
   },
@@ -2888,6 +2953,9 @@
     ],
     "en": [
      "Anderlecht"
+    ],
+    "qiumiwu": [
+     "安德莱赫特"
     ]
    }
   },
@@ -3112,6 +3180,9 @@
     ],
     "leisu": [
      "伊普斯维奇"
+    ],
+    "qiumiwu": [
+     "伊普斯维奇"
     ]
    }
   },
@@ -3127,11 +3198,15 @@
   },
   "南安普敦": {
    "aliases": [
-    "Southampton"
+    "Southampton",
+    "南安普顿"
    ],
    "sources": {
     "en": [
      "Southampton"
+    ],
+    "leisu": [
+     "南安普顿"
     ]
    }
   },
@@ -3381,11 +3456,15 @@
   },
   "基尔": {
    "aliases": [
-    "Holstein Kiel"
+    "Holstein Kiel",
+    "荷尔斯泰因"
    ],
    "sources": {
     "en": [
      "Holstein Kiel"
+    ],
+    "leisu": [
+     "荷尔斯泰因"
     ]
    }
   },
@@ -3866,11 +3945,15 @@
   },
   "巴黎圣曼": {
    "aliases": [
-    "Paris Saint Germain"
+    "Paris Saint Germain",
+    "巴黎圣日耳曼"
    ],
    "sources": {
     "en": [
      "Paris Saint Germain"
+    ],
+    "leisu": [
+     "巴黎圣日耳曼"
     ]
    }
   },
@@ -4266,11 +4349,13 @@
   "鹿斯巴达": {
    "aliases": [
     "前进之鹰",
-    "Sparta Rotterdam"
+    "Sparta Rotterdam",
+    "鹿特丹斯巴达"
    ],
    "sources": {
     "leisu": [
-     "前进之鹰"
+     "前进之鹰",
+     "鹿特丹斯巴达"
     ],
     "qiumiwu": [
      "前进之鹰"
@@ -4442,6 +4527,9 @@
    ],
    "sources": {
     "qiumiwu": [
+     "萨格勒布迪纳摩"
+    ],
+    "leisu": [
      "萨格勒布迪纳摩"
     ]
    }
@@ -4975,12 +5063,16 @@
   "里奥阿维": {
    "aliases": [
     "Rio Ave FC",
-    "Rio Ave"
+    "Rio Ave",
+    "阿维河"
    ],
    "sources": {
     "football-data": [
      "Rio Ave FC",
      "Rio Ave"
+    ],
+    "leisu": [
+     "阿维河"
     ]
    }
   },
@@ -5067,12 +5159,16 @@
   "LASK林茨": {
    "aliases": [
     "LASK Linz",
-    "LASK"
+    "LASK",
+    "林茨"
    ],
    "sources": {
     "football-data": [
      "LASK Linz",
      "LASK"
+    ],
+    "qiumiwu": [
+     "林茨"
     ]
    }
   },
@@ -5238,11 +5334,15 @@
   },
   "登博思": {
    "aliases": [
-    "邓伯什"
+    "邓伯什",
+    "邓博施"
    ],
    "sources": {
     "leisu": [
      "邓伯什"
+    ],
+    "qiumiwu": [
+     "邓博施"
     ]
    }
   },
@@ -5303,6 +5403,9 @@
    "sources": {
     "qiumiwu": [
      "弗鲁米嫩塞"
+    ],
+    "leisu": [
+     "弗鲁米嫩塞"
     ]
    }
   },
@@ -5313,6 +5416,231 @@
    "sources": {
     "leisu": [
      "布拉干蒂诺RB"
+    ]
+   }
+  },
+  "西悉尼": {
+   "aliases": [
+    "西悉尼流浪者"
+   ],
+   "sources": {
+    "leisu": [
+     "西悉尼流浪者"
+    ]
+   }
+  },
+  "阿德莱德": {
+   "aliases": [
+    "阿德莱德联"
+   ],
+   "sources": {
+    "leisu": [
+     "阿德莱德联"
+    ]
+   }
+  },
+  "比勒费": {
+   "aliases": [
+    "比勒菲尔德"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "比勒菲尔德"
+    ]
+   }
+  },
+  "清水鼓动": {
+   "aliases": [
+    "清水心跳"
+   ],
+   "sources": {
+    "leisu": [
+     "清水心跳"
+    ]
+   }
+  },
+  "女王巡游": {
+   "aliases": [
+    "女王公园"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "女王公园"
+    ]
+   }
+  },
+  "布里斯班": {
+   "aliases": [
+    "布里斯班狮吼"
+   ],
+   "sources": {
+    "leisu": [
+     "布里斯班狮吼"
+    ]
+   }
+  },
+  "圣路易城": {
+   "aliases": [
+    "圣路易斯城"
+   ],
+   "sources": {
+    "leisu": [
+     "圣路易斯城"
+    ]
+   }
+  },
+  "布里兰": {
+   "aliases": [
+    "武里南联"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "武里南联"
+    ]
+   }
+  },
+  "布拉迪斯": {
+   "aliases": [
+    "布拉迪斯拉发"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "布拉迪斯拉发"
+    ]
+   }
+  },
+  "曼谷港务": {
+   "aliases": [
+    "泰港"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "泰港"
+    ],
+    "leisu": [
+     "泰港"
+    ]
+   }
+  },
+  "斯拉维亚": {
+   "aliases": [
+    "布拉格斯拉维亚"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "布拉格斯拉维亚"
+    ]
+   }
+  },
+  "里斯本": {
+   "aliases": [
+    "葡萄牙体育"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "葡萄牙体育"
+    ],
+    "leisu": [
+     "葡萄牙体育"
+    ]
+   }
+  },
+  "淡宾尼士": {
+   "aliases": [
+    "淡滨尼流浪者"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "淡滨尼流浪者"
+    ],
+    "leisu": [
+     "淡滨尼流浪者"
+    ]
+   }
+  },
+  "奥林匹亚": {
+   "aliases": [
+    "奥林匹亚科斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "奥林匹亚科斯"
+    ],
+    "leisu": [
+     "奥林匹亚科斯"
+    ]
+   }
+  },
+  "比尔森": {
+   "aliases": [
+    "比尔森胜利"
+   ],
+   "sources": {
+    "leisu": [
+     "比尔森胜利"
+    ]
+   }
+  },
+  "麦克阿瑟": {
+   "aliases": [
+    "麦克阿瑟FC"
+   ],
+   "sources": {
+    "leisu": [
+     "麦克阿瑟FC"
+    ]
+   }
+  },
+  "米堡": {
+   "aliases": [
+    "米德尔斯堡"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "米德尔斯堡"
+    ],
+    "leisu": [
+     "米德尔斯堡"
+    ]
+   }
+  },
+  "迈国际": {
+   "aliases": [
+    "迈阿密国际"
+   ],
+   "sources": {
+    "leisu": [
+     "迈阿密国际"
+    ]
+   }
+  },
+  "中央海岸": {
+   "aliases": [
+    "中央海岸水手"
+   ],
+   "sources": {
+    "leisu": [
+     "中央海岸水手"
+    ]
+   }
+  },
+  "帕纳辛纳": {
+   "aliases": [
+    "帕纳辛纳科斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "帕纳辛纳科斯"
+    ]
+   }
+  },
+  "贝西克塔": {
+   "aliases": [
+    "贝西克塔斯"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "贝西克塔斯"
     ]
    }
   }

@@ -1,0 +1,172 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>投注指南 20261124_周二</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f1f5f9;color:#1f2937;padding:14px;max-width:980px;margin:0 auto}
+h1{font-size:21px;font-weight:800}
+.sub{color:#64748b;font-size:12.5px;margin-top:4px}
+.card{background:#fff;border-radius:14px;padding:16px;margin:14px 0;box-shadow:0 1px 4px rgba(15,23,42,.07)}
+.stat{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.st{flex:1;min-width:110px;text-align:center;background:#f8fafc;border-radius:10px;padding:10px}
+.st b{font-size:20px;display:block}
+.st span{font-size:11px;color:#64748b}
+.st.s1 b{color:#16a34a} .st.s2 b{color:#d97706} .st.s3 b{color:#dc2626}
+.mc{background:#fff;border-radius:12px;padding:13px 14px;margin:10px 0;border-left:5px solid #cbd5e1;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.mc.single{border-left-color:#16a34a} .mc.avoid{border-left-color:#d1d5db;background:#fafafa}
+.mc-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mc-no{font-weight:800;color:#334155;background:#eef2f7;border-radius:6px;padding:2px 8px;font-size:12px}
+.mc-time{color:#0ea5e9;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}
+.mc-lg{color:#94a3b8;font-size:11px}
+.mc-teams{font-size:14px;flex:1}
+.mc-tag{font-size:12px;font-weight:700;border-radius:6px;padding:3px 8px}
+.mc-tag.single{background:#dcfce7;color:#15803d} .mc-tag.avoid{background:#f1f5f9;color:#64748b}
+.mc-rec{font-size:16px;font-weight:800;color:#0f172a;margin:9px 0 4px}
+.mc.avoid .mc-rec{color:#9ca3af}
+.mc-meta{font-size:11px;color:#94a3b8}
+.mc-risk{display:inline-block;font-size:11px;border-radius:5px;padding:2px 6px;margin:4px 6px 0 0;line-height:1.4}
+.mc-risk.warn{background:#fef3c7;color:#92400e} .mc-risk.info{background:#dbeafe;color:#1e40af}
+.mc-risk.alt{background:#f5f3ff;color:#6d28d9;display:block}
+.sec{font-size:15px;font-weight:800;margin:16px 0 4px}
+.warnbox{padding:10px 12px;border-radius:8px;font-size:12.5px;line-height:1.65;margin:8px 0;
+  border-left:4px solid #dc2626;background:#fef2f2;color:#7f1d1d}
+.ins{padding:11px 13px;border-radius:8px;font-size:12.5px;margin:8px 0;line-height:1.7;border-left:4px solid #f59e0b;background:#fffbeb}
+.tk{border-radius:10px;padding:10px 12px;margin:8px 0;border:1px solid #e2e8f0;background:#f8fafc}
+.tk-single{border-color:#86efac;background:#f0fdf4}
+.tk-main{border-color:#93c5fd;background:#f0f9ff}
+.tk-coverage{border-color:#c4b5fd;background:#faf5ff}
+.tk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.tk-name{font-size:14.5px;font-weight:800}
+.tk-share{font-size:11.5px;color:#475569;background:#eef2f7;border-radius:6px;padding:2px 7px}
+.tk-pass{font-size:11.5px;color:#0f766e;background:#ccfbf1;border-radius:6px;padding:2px 7px}
+.tk-row{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:4px 0;border-bottom:1px dashed #e2e8f0;flex-wrap:wrap}
+.tk-row:last-child{border-bottom:none}
+.tk-no{font-weight:800;color:#334155;background:#fff;border:1px solid #e2e8f0;border-radius:5px;padding:1px 6px;font-size:11.5px}
+.tk-team{flex:1;color:#1f2937}
+.tk-bet{font-weight:800;color:#0f172a}
+.tk-p{color:#64748b;font-size:11.5px}
+.tk-rate{color:#64748b;font-size:11.5px}
+.tk-ev{font-size:11.5px;font-variant-numeric:tabular-nums;color:#475569}
+.tk-ev.neg{color:#b91c1c;font-weight:700} .tk-ev.pos{color:#15803d}
+.tk-flag{font-size:10.5px;border-radius:4px;padding:1px 5px;font-weight:700}
+.tk-flag.warn{background:#fef3c7;color:#92400e} .tk-flag.info{background:#dbeafe;color:#1e40af}
+.tk-badge{font-size:10.5px;border-radius:999px;padding:2px 7px;font-weight:800}
+.tk-badge.neg{background:#fee2e2;color:#991b1b} .tk-badge.warn{background:#fef3c7;color:#92400e}
+.tk-badge.info{background:#dbeafe;color:#1e40af}
+.tk-alt{font-size:11px;color:#6d28d9;background:#f5f3ff;border-radius:6px;padding:4px 7px;margin:3px 0 0 0;line-height:1.5}
+.tk-trap{font-size:11px;color:#92400e;background:#fffbeb;border-radius:6px;padding:4px 7px;margin:3px 0 0 0;line-height:1.5}
+.tk-sum{font-size:12.5px;color:#0f172a;margin-top:6px;padding:7px 9px;background:#fff;border-radius:8px;border:1px dashed #cbd5e1}
+.tk-note{font-size:11.5px;color:#64748b;margin-top:5px;line-height:1.5}
+.tk-note.neg{color:#b91c1c;font-weight:700}
+.tk-empty{font-size:12.5px;color:#94a3b8;padding:6px 2px}
+.foot{text-align:center;color:#94a3b8;font-size:11px;margin:18px 0}
+</style></head><body>
+<h1>🎯 投注指南（方案 B · 星级口径）</h1>
+<div class="sub">20261124_周二 · 9 场 · 本页注单与「模拟投注」完全同一套（场次/方向/赔率/串数一致）</div>
+
+<div class="card"><div class="sec" style="margin-top:0">⚠️ 方案说明</div>
+<div class="ins"><b>资金/注额尚未配置</b>：本页只负责选场与注单结构（单关 → 主串 → 容错串），
+金额字段（投入、倍数、潜在奖金）显示 <b>—</b>，不按 0 或历史固定注额兜底。
+EV/ROI 是固定 1 单位/注的无量纲模型估计（EV 单位数 / ROI %），不是金额、不是收益承诺。
+选场、方向、串数、注数不受资金配置影响。</div>
+<div class="stat"><div class="st s1"><b>9</b><span>可投注场次</span></div><div class="st s1"><b>0</b><span>官方单关</span></div><div class="st s2"><b>3串1</b><span>主串·已并入3串4</span></div><div class="st s2"><b>3串4</b><span>容错串关(含主串)</span></div><div class="st s3"><b>—</b><span>合计投入(元)</span></div></div>
+<div class="warnbox"><b>负 EV 注单 1 张</b>：3串4(-33.5%)；EV/ROI 为模型概率×固定赔率的无量纲估计，不是收益承诺。</div><div class="warnbox"><b>陷阱腿 1 条</b>：周二005 HHAD让胜；历史同侧 EV 偏负，已保留在主串时请自行复核。</div><div class="warnbox"><b>更优未选候选 1 条</b>：周二005 HAD胜 P=72.1%；因跨市场星级/口径差落选，建议先看明细再决定。</div>
+</div>
+
+<div class="card"><div class="sec" style="margin-top:0">🎫 注单（与 sim_bets 落库一致）</div>
+<div class="tk tk-coverage"><div class="tk-head"><span class="tk-name">主串+容错串 3串4</span><span class="tk-share">4 注 · 金额未配置</span><span class="tk-pass">3 场</span><span class="tk-badge neg">负 EV</span><span class="tk-badge neg">含负 EV 腿</span><span class="tk-badge warn">陷阱腿</span></div><div class="tk-legs"><div class="tk-row"><span class="tk-no">周二005</span><span class="tk-team">博德闪耀 vs LASK林茨</span><span class="tk-bet">HHAD HHAD让胜 @1.74</span><span class="tk-p">★★★½</span><span class="tk-rate">命中率 43.5%</span><span class="tk-ev neg">EV -23.4%</span><span class="tk-flag warn">陷阱风险</span></div><div class="tk-alt">更优未选：HAD胜 P=72.1% @1.24 · EV -10.6% · 命中率 72.1%（primary_bet 概率更高，因星级口径落选）</div><div class="tk-trap">⚠️ 让-1.0需净胜2+球,历史该侧EV-17.3%(n=10543),陷阱风险</div><div class="tk-row"><span class="tk-no">周二004</span><span class="tk-team">加拉塔萨 vs 维拉</span><span class="tk-bet">HHAD HHAD受让胜 @1.66</span><span class="tk-p">★★★½</span><span class="tk-rate">命中率 44.6%</span><span class="tk-ev neg">EV -25.3%</span></div><div class="tk-row"><span class="tk-no">周二007</span><span class="tk-team">莱红牛 vs 朗斯</span><span class="tk-bet">HAD HAD胜 @1.18</span><span class="tk-p">★★★½</span><span class="tk-rate">命中率 74.3%</span><span class="tk-ev neg">EV -12.3%</span></div></div><div class="tk-sum">合计赔率 <b>3.41</b> · 倍数 — · 全中潜在奖金 <b>—（资金未配置）</b></div><div class="tk-note neg">风险画像（模型自评，非收益承诺）：相关性 ρ=0.150 · 至少中一注概率 55.9% · EV -1.34 单位 · ROI -33.5%</div><div class="tk-note">主串 3串1 与容错串已合并为本票：3 注 2串1（错 1 场仍有奖金）+ 1 注 3串1（全中注），共 4 注，同一组合不重复投注</div></div><div class="tk tk-special"><div class="tk-head"><span class="tk-name">高赔串·总进球 4串5</span><span class="tk-share">5 注 · 金额未配置</span><span class="tk-pass">4 场</span><span class="tk-badge neg">含负 EV 腿</span></div><div class="tk-legs"><div class="tk-row"><span class="tk-no">周二011</span><span class="tk-team">费耶诺德 vs 波尔图</span><span class="tk-bet">总进球 3球 @3.50</span><span class="tk-p">25.1%</span><span class="tk-ev neg">EV -12.1%</span></div><div class="tk-row"><span class="tk-no">周二008</span><span class="tk-team">阿森纳 vs 多特蒙德</span><span class="tk-bet">总进球 3球 @3.40</span><span class="tk-p">24.3%</span><span class="tk-ev neg">EV -17.4%</span></div><div class="tk-row"><span class="tk-no">周二003</span><span class="tk-team">上海海港 vs 布里兰</span><span class="tk-bet">总进球 2球 @3.90</span><span class="tk-p">23.5%</span><span class="tk-ev neg">EV -8.4%</span></div><div class="tk-row"><span class="tk-no">周二004</span><span class="tk-team">加拉塔萨 vs 维拉</span><span class="tk-bet">总进球 3球 @3.65</span><span class="tk-p">23.3%</span><span class="tk-ev neg">EV -15.0%</span></div></div><div class="tk-sum">合计赔率 <b>169.40</b> · 倍数 — · 全中潜在奖金 <b>—（资金未配置）</b></div><div class="tk-note">风险画像（模型自评，非收益承诺）：相关性 ρ=0.099 · 至少中一注概率 6.3% · EV +0.35 单位 · ROI +7.0%</div><div class="tk-note">容错串关，错 1 场仍有奖金（4串5）</div></div><div class="tk tk-special"><div class="tk-head"><span class="tk-name">高赔串·半全场 4串5</span><span class="tk-share">5 注 · 金额未配置</span><span class="tk-pass">4 场</span><span class="tk-badge neg">含负 EV 腿</span></div><div class="tk-legs"><div class="tk-row"><span class="tk-no">周二010</span><span class="tk-team">布拉迪斯 vs 贝蒂斯</span><span class="tk-bet">半全场 负负 @1.52</span><span class="tk-p">62.2%</span><span class="tk-ev neg">EV -5.5%</span></div><div class="tk-row"><span class="tk-no">周二009</span><span class="tk-team">曼城 vs 那不勒斯</span><span class="tk-bet">半全场 胜胜 @1.61</span><span class="tk-p">61.9%</span><span class="tk-ev neg">EV -0.3%</span></div><div class="tk-row"><span class="tk-no">周二007</span><span class="tk-team">莱红牛 vs 朗斯</span><span class="tk-bet">半全场 胜胜 @1.76</span><span class="tk-p">61.4%</span><span class="tk-ev pos">EV +8.1%</span></div><div class="tk-row"><span class="tk-no">周二006</span><span class="tk-team">科莫 vs 雅典AEK</span><span class="tk-bet">半全场 胜胜 @1.57</span><span class="tk-p">53.9%</span><span class="tk-ev neg">EV -15.4%</span></div></div><div class="tk-sum">合计赔率 <b>6.76</b> · 倍数 — · 全中潜在奖金 <b>—（资金未配置）</b></div><div class="tk-note">风险画像（模型自评，非收益承诺）：相关性 ρ=0.150 · 至少中一注概率 48.8% · EV +0.44 单位 · ROI +8.7%</div><div class="tk-note">容错串关，错 1 场仍有奖金（4串5）</div></div><div class="tk tk-special"><div class="tk-head"><span class="tk-name">高赔串·比分 4串5</span><span class="tk-share">5 注 · 金额未配置</span><span class="tk-pass">4 场</span><span class="tk-badge neg">含负 EV 腿</span></div><div class="tk-legs"><div class="tk-row"><span class="tk-no">周二010</span><span class="tk-team">布拉迪斯 vs 贝蒂斯</span><span class="tk-bet">比分 0-3 @7.75</span><span class="tk-p">13.1%</span><span class="tk-ev pos">EV +1.5%</span></div><div class="tk-row"><span class="tk-no">周二008</span><span class="tk-team">阿森纳 vs 多特蒙德</span><span class="tk-bet">比分 1-0 @7.00</span><span class="tk-p">13.0%</span><span class="tk-ev neg">EV -9.0%</span></div><div class="tk-row"><span class="tk-no">周二009</span><span class="tk-team">曼城 vs 那不勒斯</span><span class="tk-bet">比分 3-0 @8.50</span><span class="tk-p">12.7%</span><span class="tk-ev pos">EV +7.9%</span></div><div class="tk-row"><span class="tk-no">周二011</span><span class="tk-team">费耶诺德 vs 波尔图</span><span class="tk-bet">比分 1-1 @6.50</span><span class="tk-p">12.6%</span><span class="tk-ev neg">EV -18.1%</span></div></div><div class="tk-sum">合计赔率 <b>2997.31</b> · 倍数 — · 全中潜在奖金 <b>—（资金未配置）</b></div><div class="tk-note">风险画像（模型自评，非收益承诺）：相关性 ρ=0.150 · 至少中一注概率 1.8% · EV +9.21 单位 · ROI +184.2%</div><div class="tk-note">容错串关，错 1 场仍有奖金（4串5）</div></div>
+
+</div>
+
+<div class="card"><div class="sec" style="margin-top:0">📏 口径规则</div>
+<div class="ins" style="border-color:#94a3b8;background:#f8fafc">
+<b>选场</b>：横向比较预测文件里的 primary_bet 与 HHAD 方向，置信度高者入选；primary_bet 需概率 ≥30% 且置信度不低于 HHAD 半星；最低 ★★，否则不入注。当前仍是跨市场星级比较，HAD=post_swot、HHAD=pre_swot，页面用“更优未选”暴露差异，真正改选场需影子 A/B 通过。<br>
+<b>星级口径</b>：本页置信度取预测文件字段——HAD.conf 为 SWOT 融合后（post_swot，原值见 conf_old），HHAD.conf 为 SWOT 融合前（pre_swot）；pred_snapshots.stars 落库口径为 SWOT 前（pre_swot）。两种口径不混读、不互换。<br>
+<b>票单来源口径</b>：本页票单由预测文件的 HAD.conf（post_swot）+ HHAD.conf（pre_swot）共同选出，归档口径记为 mixed；生产归档（Phase 5 前）为 pre_swot。两者口径不同，票单成员/串型不可直接对比。<br>
+<b>概率口径</b>：pred_snapshots.probs 与 stars 独立标注来源（probs_caliber / stars_caliber），同一行两者可能不同时点；跨口径不混算。<br>
+<b>无星级玩法</b>：比分 / 总进球 / 半全场在生产口径中不参与星级排序（stars 为 NULL），高赔串按模型概率选取，只展示 P 与 EV；不补造星级。<br>
+<b>方向</b>：优先级 primary_bet &gt; HHAD 方向 &gt; HAD 方向；缺失赔率/赔率 ≤1.0 一律不入注（缺失即 None，不用固定值兜底）。<br>
+<b>串数</b>：由选中场次的最低星级决定——全 ★★★★★→5串1，≥★★★★→4串1，≥★★★→3串1，否则 2串1；主串最多取置信度最高的 5 场。<br>
+<b>金额</b>：资金未配置，stake / multiplier / potential_payout 一律为 None（展示 —），不设固定注额。<br>
+<b>金额上限</b>：资金未配置，不做金额裁剪；出票结构仅由星级与容错规则决定。<br>
+<b>风险画像</b>：ρ 为串关等效相关系数；p_win 对 M串1 是全部命中概率、对 M串N 是至少中一注概率；EV 为固定 1 单位/注的期望盈亏（单位数），ROI 为百分比，均不依赖资金配置。<br>
+<b>负 EV / 陷阱 / 更优未选</b>：页面只提示，不改变当前选场结果；HAD 与 HHAD 的星级口径/市场不同，跨市场比较的 A/B 评估完成前，看到“更优未选”请先复核。<br>
+<b>容错串</b>：3 场≥★★★½ → 3串4；4 场≥★★★★ → 4串5；5 场≥★★★★½ → 5串6；按此顺序命中第一条即止。<br>
+<b>票内去重</b>：容错串剔除其中与主串重合的「全串注」（size = 场数），4串5→4串4（4注3串1）、3串4→3串3、5串6→5串5；bet_type 按实际结构标注。<br>
+<b>官方单关</b>：betting_single 且 ★★★★+ 的场次可单场投注，最多 2 场。</div></div>
+
+<div class="sec">📋 每场明细</div>
+<div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二003</span>
+    <span class="mc-time">20:15</span><span class="mc-lg">亚冠精英</span>
+    <span class="mc-teams"><b>上海海港</b> vs 布里兰</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HAD HAD胜 @1.63</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 54.7%） · 入注: 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二004</span>
+    <span class="mc-time">01:45</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>加拉塔萨</b> vs 维拉</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HHAD HHAD受让胜 @1.66</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 44.6%） · 入注: 主串+容错 3串4 + 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二005</span>
+    <span class="mc-time">01:45</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>博德闪耀</b> vs LASK林茨</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HHAD HHAD让胜 @1.74</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 43.5%） · 入注: 主串+容错 3串4</div>
+  <span class="mc-risk warn">陷阱风险</span><span class="mc-risk alt">更优未选：HAD胜 P=72.1% @1.24 · EV -10.6%</span>
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二006</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>科莫</b> vs 雅典AEK</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HAD HAD胜 @1.13</div>
+  <div class="mc-meta">置信度 ★★½（模型命中率 79.7%） · 入注: 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二007</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>莱红牛</b> vs 朗斯</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HAD HAD胜 @1.18</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 74.3%） · 入注: 主串+容错 3串4 + 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二008</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>阿森纳</b> vs 多特蒙德</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HAD HAD胜 @1.27</div>
+  <div class="mc-meta">置信度 ★★½（模型命中率 71.1%） · 入注: 高赔串 4串5 + 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二009</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>曼城</b> vs 那不勒斯</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HHAD HHAD让胜 @2.40</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 41.3%） · 入注: 高赔串 4串5 + 高赔串 4串5</div>
+  <span class="mc-risk warn">陷阱风险</span><span class="mc-risk alt">更优未选：HAD胜 P=79.2% @1.14 · EV -9.7%</span>
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二010</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>布拉迪斯</b> vs 贝蒂斯</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HAD HAD负 @1.12</div>
+  <div class="mc-meta">置信度 ★★★（模型命中率 81.3%） · 入注: 高赔串 4串5 + 高赔串 4串5</div>
+  
+</div><div class="mc single">
+  <div class="mc-top"><span class="mc-no">周二011</span>
+    <span class="mc-time">04:00</span><span class="mc-lg">欧冠</span>
+    <span class="mc-teams"><b>费耶诺德</b> vs 波尔图</span>
+    <span class="mc-tag single">✅ 已入选</span></div>
+  <div class="mc-rec">HHAD HHAD受让胜 @1.72</div>
+  <div class="mc-meta">置信度 ★★★½（模型命中率 42.0%） · 入注: 高赔串 4串5 + 高赔串 4串5</div>
+  <span class="mc-risk alt">更优未选：HAD负 P=49.0% @1.82 · EV -10.8%</span>
+</div>
+
+<div class="foot">基于 20261124_周二 9 场预测 · 星级口径注单展示 · 仅供研究学习，不构成投注建议</div>
+</body></html>

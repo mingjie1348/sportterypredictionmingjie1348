@@ -1,0 +1,565 @@
+{
+  "schema": "storage.health.v1",
+  "generated_at": "2026-11-25T04:32:34+00:00",
+  "workspace": "D:\\footballnew\\sporttery-prediction-master",
+  "read_only": true,
+  "production_changed": false,
+  "full_integrity_check": false,
+  "overall": "warn",
+  "summary": {
+    "databases": 5,
+    "ok": 0,
+    "warn": 5,
+    "fail": 0
+  },
+  "databases": [
+    {
+      "label": "historical_odds",
+      "path": "D:\\footballnew\\sporttery-prediction-master\\predictions\\historical_odds.db",
+      "required": true,
+      "exists": true,
+      "status": "warn",
+      "warnings": [
+        "user_version=0，尚未建立版本化迁移台账",
+        "odds_change_history_missing_match=23"
+      ],
+      "errors": [],
+      "size_bytes": 181669888,
+      "journal_mode": "wal",
+      "user_version": 0,
+      "freelist_count": 0,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [],
+      "tables": [
+        {
+          "name": "historical_matches",
+          "rows": 15927,
+          "indexes": [
+            {
+              "name": "ix_hm_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "match_date"
+              ]
+            },
+            {
+              "name": "sqlite_autoindex_historical_matches_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "sporttery_match_id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "odds_change_history",
+          "rows": 331571,
+          "indexes": [
+            {
+              "name": "ix_och_match",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "match_db_id",
+                "odds_type",
+                "seq"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "team_elo_history",
+          "rows": 31854,
+          "indexes": [
+            {
+              "name": "ix_teh_team_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "team_name",
+                "match_date"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "team_rolling_stats",
+          "rows": 24698,
+          "indexes": [
+            {
+              "name": "ix_trs_tid",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "team_id",
+                "match_date"
+              ]
+            },
+            {
+              "name": "ix_trs_team_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "team_name",
+                "match_date"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "team_xg",
+          "rows": 13144,
+          "indexes": [
+            {
+              "name": "ix_txg_away",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "away_team",
+                "match_date"
+              ]
+            },
+            {
+              "name": "ix_txg_home",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "home_team",
+                "match_date"
+              ]
+            },
+            {
+              "name": "ix_txg_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "match_date"
+              ]
+            },
+            {
+              "name": "sqlite_autoindex_team_xg_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "match_date",
+                "home_team",
+                "away_team"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 5,
+      "index_count": 10,
+      "orphan_checks": [
+        {
+          "name": "odds_change_history_missing_match",
+          "count": 23,
+          "note": "历史库未声明外键；仅报告孤儿，不删除或改写记录"
+        }
+      ]
+    },
+    {
+      "label": "regression",
+      "path": "D:\\footballnew\\sporttery-prediction-master\\predictions\\regression.db",
+      "required": true,
+      "exists": true,
+      "status": "warn",
+      "warnings": [
+        "journal_mode=delete，尚未统一为 WAL",
+        "user_version=0，尚未建立版本化迁移台账"
+      ],
+      "errors": [],
+      "size_bytes": 630784,
+      "journal_mode": "delete",
+      "user_version": 0,
+      "freelist_count": 3,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [],
+      "tables": [
+        {
+          "name": "sim_bets",
+          "rows": 2,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_sim_bets_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "bet_id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_history",
+          "rows": 214,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_verify_history_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "verify_date",
+                "match_key"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_history_archive",
+          "rows": 109,
+          "indexes": [
+            {
+              "name": "idx_vh_archive_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "verify_date"
+              ]
+            },
+            {
+              "name": "idx_vh_archive_run",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "run_id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_stats",
+          "rows": 16,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_verify_stats_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "verify_date"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_stats_archive",
+          "rows": 14,
+          "indexes": [
+            {
+              "name": "idx_vs_archive_run",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "run_id"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 5,
+      "index_count": 6,
+      "orphan_checks": [
+        {
+          "name": "sim_bets_legacy_money",
+          "count": 0,
+          "note": "当前资金口径应保持 NULL"
+        }
+      ]
+    },
+    {
+      "label": "pred_snapshots",
+      "path": "D:\\footballnew\\sporttery-prediction-master\\predictions\\pred_snapshots.db",
+      "required": true,
+      "exists": true,
+      "status": "warn",
+      "warnings": [
+        "journal_mode=delete，尚未统一为 WAL",
+        "user_version=0，尚未建立版本化迁移台账"
+      ],
+      "errors": [],
+      "size_bytes": 7487488,
+      "journal_mode": "delete",
+      "user_version": 0,
+      "freelist_count": 0,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [],
+      "tables": [
+        {
+          "name": "mcnemar_results",
+          "rows": 3,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_mcnemar_results_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "base",
+                "alt",
+                "range_start",
+                "range_end",
+                "min_discordant",
+                "correction"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "pred_row_archive",
+          "rows": 2604,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_pred_row_archive_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "run_id",
+                "match_date",
+                "match_key",
+                "market"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "pred_snapshots",
+          "rows": 676,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_pred_snapshots_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "match_date",
+                "match_key",
+                "market"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "shadow_grid_runs",
+          "rows": 18,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_shadow_grid_runs_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "match_date",
+                "match_key",
+                "run_key"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "snapshot_runs",
+          "rows": 44,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_snapshot_runs_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "run_id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "star_snapshots",
+          "rows": 2604,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_star_snapshots_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "run_id",
+                "match_key",
+                "market"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "ticket_snapshots",
+          "rows": 96,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_ticket_snapshots_1",
+              "unique": true,
+              "origin": "u",
+              "partial": false,
+              "columns": [
+                "run_id",
+                "ticket_key"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 7,
+      "index_count": 7,
+      "orphan_checks": [
+        {
+          "name": "star_snapshots_missing_run",
+          "count": 0,
+          "note": "归档行缺少来源快照批次"
+        },
+        {
+          "name": "ticket_snapshots_missing_run",
+          "count": 0,
+          "note": "归档行缺少来源快照批次"
+        },
+        {
+          "name": "pred_row_archive_missing_run",
+          "count": 0,
+          "note": "归档行缺少来源快照批次"
+        }
+      ]
+    },
+    {
+      "label": "hhad_backtest",
+      "path": "D:\\footballnew\\sporttery-prediction-master\\predictions\\hhad_backtest.db",
+      "required": true,
+      "exists": true,
+      "status": "warn",
+      "warnings": [
+        "journal_mode=delete，尚未统一为 WAL",
+        "user_version=0，尚未建立版本化迁移台账"
+      ],
+      "errors": [],
+      "size_bytes": 290816,
+      "journal_mode": "delete",
+      "user_version": 0,
+      "freelist_count": 0,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [],
+      "tables": [
+        {
+          "name": "hhad_snapshots",
+          "rows": 1235,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_hhad_snapshots_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "origin",
+                "match_date",
+                "home",
+                "away"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 1,
+      "index_count": 1,
+      "orphan_checks": []
+    },
+    {
+      "label": "sporttery_history",
+      "path": "D:\\footballnew\\sporttery-prediction-master\\predictions\\sporttery_history.db",
+      "required": true,
+      "exists": true,
+      "status": "warn",
+      "warnings": [
+        "journal_mode=delete，尚未统一为 WAL",
+        "user_version=0，尚未建立版本化迁移台账"
+      ],
+      "errors": [],
+      "size_bytes": 5844992,
+      "journal_mode": "delete",
+      "user_version": 0,
+      "freelist_count": 0,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [],
+      "tables": [
+        {
+          "name": "matches",
+          "rows": 1093,
+          "indexes": []
+        },
+        {
+          "name": "odds",
+          "rows": 5447,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_odds_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "matchId",
+                "pool"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "scan_meta",
+          "rows": 0,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_scan_meta_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "league",
+                "matchDate"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 3,
+      "index_count": 2,
+      "orphan_checks": [
+        {
+          "name": "odds_missing_match",
+          "count": 0,
+          "note": "赔率行缺少比赛主记录"
+        }
+      ]
+    }
+  ]
+}

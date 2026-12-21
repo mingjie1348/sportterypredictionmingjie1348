@@ -1,0 +1,101 @@
+{
+ "schema": "prediction_v2.runtime.v1",
+ "status": "shadow_only",
+ "production_changed": false,
+ "generated_at": "2026-11-27T19:57:26+08:00",
+ "training_before": "2026-11-17",
+ "feature_names": [
+  "market_shin_h",
+  "market_shin_d",
+  "market_shin_a",
+  "market_norm_h",
+  "market_norm_d",
+  "market_norm_a",
+  "market_overround",
+  "elo_home",
+  "elo_away",
+  "elo_diff",
+  "roll6_gf_home",
+  "roll6_ga_home",
+  "roll6_gf_away",
+  "roll6_ga_away",
+  "roll10_gf_home",
+  "roll10_ga_home",
+  "roll10_gf_away",
+  "roll10_ga_away",
+  "form_home",
+  "form_away",
+  "rest_home",
+  "rest_away",
+  "xg_for_diff",
+  "xg_against_diff",
+  "roll_games_home",
+  "roll_games_away"
+ ],
+ "model_config": {
+  "n_estimators": 180,
+  "max_depth": 3,
+  "learning_rate": 0.035,
+  "min_child_weight": 12.0,
+  "subsample": 0.85,
+  "colsample_bytree": 0.85,
+  "reg_lambda": 8.0,
+  "random_state": 42
+ },
+ "snapshot_mode": "closing",
+ "source_database": "D:\\footballnew\\sporttery-prediction-master\\predictions\\historical_odds.db",
+ "backtest_source": "predictions\\v2_backtest.json",
+ "markets": {
+  "HAD": {
+   "model_path": "generations/0b9b_ujw/models/HAD.json",
+   "active": false,
+   "weight": 0.0,
+   "temperature": 1.0,
+   "train_samples": 15921,
+   "train_date_range": [
+    "2023-01-01",
+    "2026-11-16"
+   ],
+   "historical_gate_passed": false,
+   "gate_evidence": {
+    "passed": false,
+    "n_ok": true,
+    "cluster_ci_ok": true,
+    "consistency_ok": false,
+    "effect_ok": true,
+    "minimum_effects": {
+     "logloss_gain": 0.002,
+     "rps_gain": 0.001
+    },
+    "reason": "分折/分年方向一致性未通过"
+   },
+   "verdict": "维持市场基线 (OOS n=8415, 门控 n=200; 分折/分年方向一致性未通过)"
+  },
+  "HHAD": {
+   "model_path": "generations/0b9b_ujw/models/HHAD.json",
+   "active": false,
+   "weight": 0.0,
+   "temperature": 1.0,
+   "train_samples": 15921,
+   "train_date_range": [
+    "2023-01-01",
+    "2026-11-16"
+   ],
+   "historical_gate_passed": false,
+   "gate_evidence": {
+    "passed": false,
+    "n_ok": true,
+    "cluster_ci_ok": true,
+    "consistency_ok": false,
+    "effect_ok": false,
+    "minimum_effects": {
+     "logloss_gain": 0.002,
+     "rps_gain": 0.001
+    },
+    "reason": "分折/分年方向一致性未通过; LogLoss 改善低于 0.002; RPS 改善低于 0.001"
+   },
+   "verdict": "维持市场基线 (OOS n=8415, 门控 n=200; 分折/分年方向一致性未通过; LogLoss 改善低于 0.002; RPS 改善低于 0.001)"
+  }
+ },
+ "note": "仅用于 V2 实时影子; active 也不代表允许切换生产"
+}

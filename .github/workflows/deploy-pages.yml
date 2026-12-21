@@ -1,0 +1,82 @@
+name: deploy-pages
+
+# 将预测数据与报告聚合为静态门户, 推送到 main 后自动发布到 GitHub Pages。
+# 纯标准库构建, 无需安装第三方依赖。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'predictions/pred_*.json'
+      - 'outputs/bet_guide/**'
+      - 'outputs/verify/**'
+      - 'outputs/v2/**'
+      - 'baseline/**'
+      - 'fusion-status-report/**'
+      - 'match-009-swot-analysis/**'
+      - 'scripts/build_site.py'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+# 最小权限: 构建只读源码, 部署阶段才授予 Pages 写权限
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  # 部署作业不取消进行中的实例, 避免 Pages 发布被中途打断
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # 数据产物(pred_*.json / outputs/)按仓库约定不入库。若它们已入库则现场
+      # 构建以同步最新数据; 否则复用仓库里已生成的 site/ 产物。
+      - name: Build static portal
+        run: |
+          if compgen -G "predictions/pred_*.json" > /dev/null; then
+            echo "检测到入库的预测数据, 现场构建门户"
+            python scripts/build_site.py
+          else
+            echo "预测数据未入库, 使用仓库中已生成的 site/ 产物"
+          fi
+
+      - name: Verify output
+        run: |
+          test -f site/index.html
+          test -f site/assets/app.js
+          test -f site/.nojekyll
+          grep -q '"batches"' site/index.html
+          echo "reports: $(find site/reports -type f | wc -l)"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

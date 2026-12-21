@@ -1,0 +1,474 @@
+{
+ "saved_at": "2026-11-05 23:17:42",
+ "mode": "predict",
+ "update_count": 0,
+ "meta": {
+  "周三010": {
+   "home": "朗斯",
+   "away": "科莫",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "nowscore",
+   "fallback_reason": "",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周四001": {
+   "home": "町田泽维",
+   "away": "上海申花",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周四",
+   "league": "亚冠乙",
+   "fid": 0,
+   "data_source": "nowscore",
+   "fallback_reason": "",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三011": {
+   "home": "斯拉维亚",
+   "away": "阿森纳",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "nowscore",
+   "fallback_reason": "",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三003": {
+   "home": "雷恩",
+   "away": "奥林匹亚",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧罗巴",
+   "fid": 0,
+   "data_source": "nowscore",
+   "fallback_reason": "",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三012": {
+   "home": "布城",
+   "away": "伍尔弗",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "英冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三009": {
+   "home": "维京",
+   "away": "萨巴赫",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三008": {
+   "home": "多特蒙德",
+   "away": "贝蒂斯",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三007": {
+   "home": "埃因霍温",
+   "away": "布鲁日",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三006": {
+   "home": "波尔图",
+   "away": "那不勒斯",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三005": {
+   "home": "莱红牛",
+   "away": "曼城",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三004": {
+   "home": "费内巴切",
+   "away": "利物浦",
+   "match_date": "2026-11-05",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三002": {
+   "home": "布里兰",
+   "away": "鹿岛鹿角",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "亚冠精英",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周三001": {
+   "home": "浦项制铁",
+   "away": "大阪钢巴",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周三",
+   "league": "亚冠精英",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二011": {
+   "home": "博德闪耀",
+   "away": "里尔",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二010": {
+   "home": "比利亚雷",
+   "away": "巴黎圣曼",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二009": {
+   "home": "巴萨",
+   "away": "维拉",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二008": {
+   "home": "曼联",
+   "away": "罗马",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二007": {
+   "home": "费耶诺德",
+   "away": "国际米兰",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二006": {
+   "home": "LASK林茨",
+   "away": "布拉迪斯",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二005": {
+   "home": "马竞",
+   "away": "拜仁",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  },
+  "周二004": {
+   "home": "加拉塔萨",
+   "away": "斯图加特",
+   "match_date": "2026-11-04",
+   "match_time": "",
+   "weekday": "周二",
+   "league": "欧冠",
+   "fid": 0,
+   "data_source": "sporttery(保底)",
+   "fallback_reason": "nowscore+500.com均失败, 用sporttery赔率基准预测",
+   "betting_single": false,
+   "home_rank": "",
+   "away_rank": "",
+   "had_trend": ""
+  }
+ },
+ "results": {},
+ "engine_version": "Ultra 13.16+opt",
+ "policy_violations": [],
+ "cache": {
+  "周三010": {
+   "shuju": {
+    "avg_odds": {
+     "w": 1.43,
+     "d": 4.0,
+     "l": 5.7
+    },
+    "source": "nowscore",
+    "form_home": "DDLLWDDWWD",
+    "form_away": "WDWWLWWWWD",
+    "h2h": "主队近1次交锋 0胜0平1负"
+   }
+  },
+  "周四001": {
+   "shuju": {
+    "avg_odds": {
+     "w": 1.01,
+     "d": 15.5,
+     "l": 21.0
+    },
+    "source": "nowscore",
+    "form_home": "LWDWWWWDWD",
+    "form_away": "LLWWDWDWLL",
+    "h2h": "主队近2次交锋 2胜0平0负"
+   }
+  },
+  "周三011": {
+   "shuju": {
+    "source": "nowscore",
+    "form_home": "DDLLWDLWDL",
+    "form_away": "WLLDLDWLWD",
+    "h2h": "主队近4次交锋 0胜3平1负",
+    "stats_斯拉维亚": {
+     "rank": 13,
+     "team_id": 9359,
+     "name_cn": "迪亚拉",
+     "played": 12,
+     "win": 3,
+     "draw": 4,
+     "lose": 5,
+     "gf": 15,
+     "ga": 18,
+     "avg_gf": 1.25,
+     "avg_ga": 1.5
+    },
+    "stats_阿森纳": {
+     "rank": 9,
+     "team_id": 3831,
+     "name_cn": "阿尔米纳",
+     "played": 12,
+     "win": 4,
+     "draw": 4,
+     "lose": 4,
+     "gf": 12,
+     "ga": 13,
+     "avg_gf": 1.0,
+     "avg_ga": 1.08
+    }
+   }
+  },
+  "周三003": {
+   "shuju": {
+    "source": "nowscore",
+    "form_home": "WWWWDDDWWW",
+    "form_away": "LLWDLLWDWW",
+    "h2h": "主队近7次交锋 4胜2平1负",
+    "stats_雷恩": {
+     "rank": 1,
+     "team_id": 4148,
+     "name_cn": "亚松森奥林匹亚",
+     "played": 17,
+     "win": 11,
+     "draw": 3,
+     "lose": 3,
+     "gf": 30,
+     "ga": 12,
+     "avg_gf": 1.76,
+     "avg_ga": 0.71
+    },
+    "stats_奥林匹亚": {
+     "rank": 11,
+     "team_id": 56919,
+     "name_cn": "雷科莱塔",
+     "played": 17,
+     "win": 4,
+     "draw": 3,
+     "lose": 10,
+     "gf": 19,
+     "ga": 28,
+     "avg_gf": 1.12,
+     "avg_ga": 1.65
+    }
+   }
+  },
+  "周三012": {
+   "shuju": {}
+  },
+  "周三009": {
+   "shuju": {}
+  },
+  "周三008": {
+   "shuju": {}
+  },
+  "周三007": {
+   "shuju": {}
+  },
+  "周三006": {
+   "shuju": {}
+  },
+  "周三005": {
+   "shuju": {}
+  },
+  "周三004": {
+   "shuju": {}
+  },
+  "周三002": {
+   "shuju": {}
+  },
+  "周三001": {
+   "shuju": {}
+  },
+  "周二011": {
+   "shuju": {}
+  },
+  "周二010": {
+   "shuju": {}
+  },
+  "周二009": {
+   "shuju": {}
+  },
+  "周二008": {
+   "shuju": {}
+  },
+  "周二007": {
+   "shuju": {}
+  },
+  "周二006": {
+   "shuju": {}
+  },
+  "周二005": {
+   "shuju": {}
+  },
+  "周二004": {
+   "shuju": {}
+  }
+ },
+ "history": [],
+ "swot_fused_at": "2026-11-05 23:17:48"
+}

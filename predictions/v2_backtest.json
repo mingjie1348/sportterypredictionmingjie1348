@@ -1,0 +1,1685 @@
+{
+ "generated_at": "2026-11-27 19:57:15",
+ "source": "predictions\\historical_odds.db",
+ "snapshot_mode": "closing",
+ "dataset": {
+  "source": "D:\\footballnew\\sporttery-prediction-master\\predictions\\historical_odds.db",
+  "snapshot_mode": "closing",
+  "snapshot_pre_kickoff_verified": false,
+  "snapshot_pre_kickoff_status": "unverifiable_full_history",
+  "snapshot_schema_evidence": {
+   "historical_matches_kickoff_columns": [],
+   "odds_change_history_kickoff_columns": [],
+   "update_time_semantics": "odds_update_time_not_kickoff"
+  },
+  "snapshot_note": "历史库无可靠开球时间; update_time 仅为赔率更新时间; 预测 JSON/CSV 只能部分关联, 不用于全量 pre-kickoff 证明",
+  "xg_feature_mode": "stored_proxy_unverified_asof",
+  "xg_asof": null,
+  "n_samples": 31854,
+  "n_matches": 15927,
+  "markets": {
+   "HAD": 15927,
+   "HHAD": 15927
+  },
+  "target_counts": {
+   "HAD": {
+    "1": 4004,
+    "2": 4997,
+    "0": 6926
+   },
+   "HHAD": {
+    "0": 5579,
+    "2": 6413,
+    "1": 3935
+   }
+  },
+  "skipped": {},
+  "date_range": [
+   "2023-01-01",
+   "2026-11-17"
+  ],
+  "feature_names": [
+   "market_shin_h",
+   "market_shin_d",
+   "market_shin_a",
+   "market_norm_h",
+   "market_norm_d",
+   "market_norm_a",
+   "market_overround",
+   "elo_home",
+   "elo_away",
+   "elo_diff",
+   "roll6_gf_home",
+   "roll6_ga_home",
+   "roll6_gf_away",
+   "roll6_ga_away",
+   "roll10_gf_home",
+   "roll10_ga_home",
+   "roll10_gf_away",
+   "roll10_ga_away",
+   "form_home",
+   "form_away",
+   "rest_home",
+   "rest_away",
+   "xg_for_diff",
+   "xg_against_diff",
+   "roll_games_home",
+   "roll_games_away"
+  ]
+ },
+ "config": {
+  "n_estimators": 180,
+  "max_depth": 3,
+  "learning_rate": 0.035,
+  "min_child_weight": 12.0,
+  "subsample": 0.85,
+  "colsample_bytree": 0.85,
+  "reg_lambda": 8.0,
+  "random_state": 42
+ },
+ "selection_policies": [
+  {
+   "name": "value",
+   "min_probability": 0.5,
+   "min_ev": 0.02,
+   "max_odds": 3.5,
+   "min_quality": 0.6,
+   "allow_draw": true,
+   "markets": [
+    "HAD",
+    "HHAD"
+   ]
+  },
+  {
+   "name": "confidence",
+   "min_probability": 0.5,
+   "min_ev": -1.0,
+   "max_odds": 3.5,
+   "min_quality": 0.6,
+   "allow_draw": true,
+   "markets": [
+    "HAD",
+    "HHAD"
+   ]
+  },
+  {
+   "name": "low_odds",
+   "min_probability": 0.5,
+   "min_ev": -1.0,
+   "max_odds": 1.8,
+   "min_quality": 0.6,
+   "allow_draw": true,
+   "markets": [
+    "HAD",
+    "HHAD"
+   ]
+  }
+ ],
+ "valid_from": "2025-01-01",
+ "fold_days": 90,
+ "min_train": 1000,
+ "min_oos": 200,
+ "results": [
+  {
+   "market": "HAD",
+   "n": 8415,
+   "valid_from": "2025-01-01",
+   "verdict": "维持市场基线 (OOS n=8415, 门控 n=200; 分折/分年方向一致性未通过)",
+   "historical_gate_passed": false,
+   "historical_gate": {
+    "passed": false,
+    "n_ok": true,
+    "cluster_ci_ok": true,
+    "consistency_ok": false,
+    "effect_ok": true,
+    "minimum_effects": {
+     "logloss_gain": 0.002,
+     "rps_gain": 0.001
+    },
+    "reason": "分折/分年方向一致性未通过"
+   },
+   "period_consistency": {
+    "passed": false,
+    "folds": {
+     "min_n": 20,
+     "min_periods": 2,
+     "evaluated": 8,
+     "positive": 6,
+     "passed": false,
+     "segments": [
+      {
+       "label": "2025-01-01..2025-03-31",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "n": 940,
+       "dlogloss": -0.005367,
+       "drps": -0.001328,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-04-01..2025-06-29",
+       "start": "2025-04-01",
+       "end": "2025-06-29",
+       "n": 1090,
+       "dlogloss": -0.005878,
+       "drps": -0.001428,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-06-30..2025-09-27",
+       "start": "2025-06-30",
+       "end": "2025-09-27",
+       "n": 1006,
+       "dlogloss": 0.000841,
+       "drps": 0.000139,
+       "positive": false,
+       "eligible": true
+      },
+      {
+       "label": "2025-09-28..2025-12-26",
+       "start": "2025-09-28",
+       "end": "2025-12-26",
+       "n": 1613,
+       "dlogloss": -0.006745,
+       "drps": -0.001455,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-12-27..2026-03-26",
+       "start": "2025-12-27",
+       "end": "2026-03-26",
+       "n": 1200,
+       "dlogloss": -0.010289,
+       "drps": -0.002392,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026-03-27..2026-06-24",
+       "start": "2026-03-27",
+       "end": "2026-06-24",
+       "n": 994,
+       "dlogloss": -0.009344,
+       "drps": -0.00173,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026-06-25..2026-09-22",
+       "start": "2026-06-25",
+       "end": "2026-09-22",
+       "n": 924,
+       "dlogloss": -0.005616,
+       "drps": -0.001608,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026-09-23..2026-11-17",
+       "start": "2026-09-23",
+       "end": "2026-11-17",
+       "n": 648,
+       "dlogloss": 0.001931,
+       "drps": 0.000323,
+       "positive": false,
+       "eligible": true
+      }
+     ]
+    },
+    "years": {
+     "min_n": 20,
+     "min_periods": 1,
+     "evaluated": 2,
+     "positive": 2,
+     "passed": true,
+     "segments": [
+      {
+       "label": "2025",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "n": 4728,
+       "dlogloss": -0.004768,
+       "drps": -0.001138,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026",
+       "start": "2026-01-01",
+       "end": "2026-12-31",
+       "n": 3687,
+       "dlogloss": -0.006649,
+       "drps": -0.001491,
+       "positive": true,
+       "eligible": true
+      }
+     ]
+    }
+   },
+   "folds": [
+    {
+     "start": "2025-01-01",
+     "end": "2025-03-31",
+     "n": 940,
+     "train_n": 7512,
+     "weight": 0.0,
+     "temperature": 1.384385,
+     "market_logloss": 0.996464,
+     "model_logloss": 0.994604,
+     "blend_logloss": 0.996464,
+     "calibrated_logloss": 0.991097,
+     "market_rps": 0.206481,
+     "calibrated_rps": 0.205153
+    },
+    {
+     "start": "2025-04-01",
+     "end": "2025-06-29",
+     "n": 1090,
+     "train_n": 8452,
+     "weight": 0.5,
+     "temperature": 1.145789,
+     "market_logloss": 1.009312,
+     "model_logloss": 1.009463,
+     "blend_logloss": 1.006089,
+     "calibrated_logloss": 1.003434,
+     "market_rps": 0.207438,
+     "calibrated_rps": 0.20601
+    },
+    {
+     "start": "2025-06-30",
+     "end": "2025-09-27",
+     "n": 1006,
+     "train_n": 9542,
+     "weight": 0.5,
+     "temperature": 1.16453,
+     "market_logloss": 0.957519,
+     "model_logloss": 0.960072,
+     "blend_logloss": 0.955326,
+     "calibrated_logloss": 0.95836,
+     "market_rps": 0.195265,
+     "calibrated_rps": 0.195404
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2025-12-26",
+     "n": 1613,
+     "train_n": 10548,
+     "weight": 0.5,
+     "temperature": 1.096901,
+     "market_logloss": 0.996995,
+     "model_logloss": 0.994348,
+     "blend_logloss": 0.991749,
+     "calibrated_logloss": 0.99025,
+     "market_rps": 0.206571,
+     "calibrated_rps": 0.205116
+    },
+    {
+     "start": "2025-12-27",
+     "end": "2026-03-26",
+     "n": 1200,
+     "train_n": 12161,
+     "weight": 0.5,
+     "temperature": 1.108464,
+     "market_logloss": 1.013418,
+     "model_logloss": 1.005501,
+     "blend_logloss": 1.006089,
+     "calibrated_logloss": 1.003129,
+     "market_rps": 0.204843,
+     "calibrated_rps": 0.202451
+    },
+    {
+     "start": "2026-03-27",
+     "end": "2026-06-24",
+     "n": 994,
+     "train_n": 13361,
+     "weight": 0.5,
+     "temperature": 1.128188,
+     "market_logloss": 1.008924,
+     "model_logloss": 1.001752,
+     "blend_logloss": 1.002114,
+     "calibrated_logloss": 0.99958,
+     "market_rps": 0.201678,
+     "calibrated_rps": 0.199948
+    },
+    {
+     "start": "2026-06-25",
+     "end": "2026-09-22",
+     "n": 924,
+     "train_n": 14355,
+     "weight": 0.5,
+     "temperature": 1.134968,
+     "market_logloss": 0.974483,
+     "model_logloss": 0.967923,
+     "blend_logloss": 0.967977,
+     "calibrated_logloss": 0.968867,
+     "market_rps": 0.198179,
+     "calibrated_rps": 0.196571
+    },
+    {
+     "start": "2026-09-23",
+     "end": "2026-11-17",
+     "n": 648,
+     "train_n": 15279,
+     "weight": 0.5,
+     "temperature": 1.12127,
+     "market_logloss": 0.924622,
+     "model_logloss": 0.928965,
+     "blend_logloss": 0.923532,
+     "calibrated_logloss": 0.926553,
+     "market_rps": 0.187796,
+     "calibrated_rps": 0.188119
+    }
+   ],
+   "scores": {
+    "market": {
+     "n": 8415,
+     "brier": 0.588948,
+     "logloss": 0.989518,
+     "rps": 0.20213,
+     "hit": 0.52858,
+     "mean_conf": 0.565987,
+     "ece": 0.041124
+    },
+    "model": {
+     "n": 8415,
+     "brier": 0.587856,
+     "logloss": 0.986765,
+     "rps": 0.201497,
+     "hit": 0.528223,
+     "mean_conf": 0.528657,
+     "ece": 0.008382
+    },
+    "blend": {
+     "n": 8415,
+     "brier": 0.586769,
+     "logloss": 0.985185,
+     "rps": 0.201162,
+     "hit": 0.52751,
+     "mean_conf": 0.54826,
+     "ece": 0.021837
+    },
+    "calibrated": {
+     "n": 8415,
+     "brier": 0.586081,
+     "logloss": 0.983926,
+     "rps": 0.200837,
+     "hit": 0.52751,
+     "mean_conf": 0.522179,
+     "ece": 0.011514
+    }
+   },
+   "by_league": [
+    {
+     "league": "意甲",
+     "n": 616,
+     "market_logloss": 0.964419,
+     "calibrated_logloss": 0.961005,
+     "market_rps": 0.192607,
+     "calibrated_rps": 0.191985
+    },
+    {
+     "league": "西甲",
+     "n": 611,
+     "market_logloss": 0.984178,
+     "calibrated_logloss": 0.984656,
+     "market_rps": 0.198602,
+     "calibrated_rps": 0.19837
+    },
+    {
+     "league": "英超",
+     "n": 585,
+     "market_logloss": 1.028494,
+     "calibrated_logloss": 1.014232,
+     "market_rps": 0.209347,
+     "calibrated_rps": 0.205938
+    },
+    {
+     "league": "德甲",
+     "n": 486,
+     "market_logloss": 0.999027,
+     "calibrated_logloss": 0.991412,
+     "market_rps": 0.202327,
+     "calibrated_rps": 0.200413
+    },
+    {
+     "league": "英冠",
+     "n": 382,
+     "market_logloss": 1.050723,
+     "calibrated_logloss": 1.048973,
+     "market_rps": 0.218344,
+     "calibrated_rps": 0.218152
+    },
+    {
+     "league": "法甲",
+     "n": 368,
+     "market_logloss": 1.001545,
+     "calibrated_logloss": 0.992136,
+     "market_rps": 0.216462,
+     "calibrated_rps": 0.213564
+    },
+    {
+     "league": "欧冠",
+     "n": 345,
+     "market_logloss": 0.92532,
+     "calibrated_logloss": 0.924377,
+     "market_rps": 0.195081,
+     "calibrated_rps": 0.195401
+    },
+    {
+     "league": "瑞超",
+     "n": 301,
+     "market_logloss": 0.995741,
+     "calibrated_logloss": 0.990915,
+     "market_rps": 0.204403,
+     "calibrated_rps": 0.203454
+    },
+    {
+     "league": "日职",
+     "n": 296,
+     "market_logloss": 1.011141,
+     "calibrated_logloss": 1.017296,
+     "market_rps": 0.203258,
+     "calibrated_rps": 0.205677
+    },
+    {
+     "league": "荷甲",
+     "n": 292,
+     "market_logloss": 1.031177,
+     "calibrated_logloss": 1.012367,
+     "market_rps": 0.210014,
+     "calibrated_rps": 0.205532
+    },
+    {
+     "league": "美职",
+     "n": 284,
+     "market_logloss": 1.009353,
+     "calibrated_logloss": 1.008153,
+     "market_rps": 0.209983,
+     "calibrated_rps": 0.209801
+    },
+    {
+     "league": "欧罗巴",
+     "n": 281,
+     "market_logloss": 0.987513,
+     "calibrated_logloss": 0.976467,
+     "market_rps": 0.213086,
+     "calibrated_rps": 0.210915
+    },
+    {
+     "league": "挪超",
+     "n": 267,
+     "market_logloss": 0.953564,
+     "calibrated_logloss": 0.95019,
+     "market_rps": 0.205232,
+     "calibrated_rps": 0.203375
+    },
+    {
+     "league": "韩职",
+     "n": 266,
+     "market_logloss": 1.075069,
+     "calibrated_logloss": 1.067368,
+     "market_rps": 0.222337,
+     "calibrated_rps": 0.220009
+    },
+    {
+     "league": "葡超",
+     "n": 262,
+     "market_logloss": 0.91923,
+     "calibrated_logloss": 0.912084,
+     "market_rps": 0.173583,
+     "calibrated_rps": 0.171836
+    },
+    {
+     "league": "德乙",
+     "n": 221,
+     "market_logloss": 1.091708,
+     "calibrated_logloss": 1.078283,
+     "market_rps": 0.235022,
+     "calibrated_rps": 0.23103
+    },
+    {
+     "league": "澳超",
+     "n": 210,
+     "market_logloss": 1.094075,
+     "calibrated_logloss": 1.079136,
+     "market_rps": 0.229321,
+     "calibrated_rps": 0.225276
+    },
+    {
+     "league": "芬超",
+     "n": 177,
+     "market_logloss": 0.978708,
+     "calibrated_logloss": 0.974681,
+     "market_rps": 0.195029,
+     "calibrated_rps": 0.194807
+    },
+    {
+     "league": "世预赛",
+     "n": 169,
+     "market_logloss": 0.919407,
+     "calibrated_logloss": 0.918716,
+     "market_rps": 0.179787,
+     "calibrated_rps": 0.178321
+    },
+    {
+     "league": "法乙",
+     "n": 165,
+     "market_logloss": 1.053477,
+     "calibrated_logloss": 1.04438,
+     "market_rps": 0.212606,
+     "calibrated_rps": 0.209201
+    },
+    {
+     "league": "沙职",
+     "n": 160,
+     "market_logloss": 0.898914,
+     "calibrated_logloss": 0.887058,
+     "market_rps": 0.172529,
+     "calibrated_rps": 0.17108
+    },
+    {
+     "league": "荷乙",
+     "n": 148,
+     "market_logloss": 0.971533,
+     "calibrated_logloss": 0.97791,
+     "market_rps": 0.206441,
+     "calibrated_rps": 0.207166
+    },
+    {
+     "league": "日乙",
+     "n": 132,
+     "market_logloss": 1.043746,
+     "calibrated_logloss": 1.042877,
+     "market_rps": 0.214309,
+     "calibrated_rps": 0.213629
+    },
+    {
+     "league": "国际赛",
+     "n": 124,
+     "market_logloss": 0.885576,
+     "calibrated_logloss": 0.889458,
+     "market_rps": 0.171186,
+     "calibrated_rps": 0.171967
+    },
+    {
+     "league": "亚冠精英",
+     "n": 122,
+     "market_logloss": 0.922861,
+     "calibrated_logloss": 0.926055,
+     "market_rps": 0.183587,
+     "calibrated_rps": 0.185958
+    },
+    {
+     "league": "欧国联",
+     "n": 107,
+     "market_logloss": 0.863659,
+     "calibrated_logloss": 0.878328,
+     "market_rps": 0.174189,
+     "calibrated_rps": 0.176246
+    },
+    {
+     "league": "世界杯",
+     "n": 85,
+     "market_logloss": 0.861269,
+     "calibrated_logloss": 0.874711,
+     "market_rps": 0.15954,
+     "calibrated_rps": 0.162054
+    },
+    {
+     "league": "巴甲",
+     "n": 76,
+     "market_logloss": 0.988783,
+     "calibrated_logloss": 0.985551,
+     "market_rps": 0.180638,
+     "calibrated_rps": 0.178749
+    },
+    {
+     "league": "欧协联",
+     "n": 75,
+     "market_logloss": 1.027087,
+     "calibrated_logloss": 0.984358,
+     "market_rps": 0.217865,
+     "calibrated_rps": 0.214911
+    },
+    {
+     "league": "英甲",
+     "n": 62,
+     "market_logloss": 0.948816,
+     "calibrated_logloss": 0.954705,
+     "market_rps": 0.193706,
+     "calibrated_rps": 0.196359
+    },
+    {
+     "league": "英足总杯",
+     "n": 58,
+     "market_logloss": 1.009008,
+     "calibrated_logloss": 0.989679,
+     "market_rps": 0.198822,
+     "calibrated_rps": 0.197839
+    },
+    {
+     "league": "解放者杯",
+     "n": 57,
+     "market_logloss": 1.074556,
+     "calibrated_logloss": 1.035641,
+     "market_rps": 0.211486,
+     "calibrated_rps": 0.20419
+    },
+    {
+     "league": "俱世界杯",
+     "n": 52,
+     "market_logloss": 0.918235,
+     "calibrated_logloss": 0.907259,
+     "market_rps": 0.172419,
+     "calibrated_rps": 0.169146
+    }
+   ],
+   "odds_calibration": [
+    {
+     "odds_band": "<=1.50",
+     "n": 2520,
+     "mean_selected_odds": 1.3189,
+     "market_hit": 0.6917,
+     "calibrated_hit": 0.6917,
+     "market_mean_conf": 0.7478,
+     "calibrated_mean_conf": 0.6737
+    },
+    {
+     "odds_band": "1.50-2.00",
+     "n": 3350,
+     "mean_selected_odds": 1.7495,
+     "market_hit": 0.494,
+     "calibrated_hit": 0.494,
+     "market_mean_conf": 0.5463,
+     "calibrated_mean_conf": 0.5003
+    },
+    {
+     "odds_band": "2.00-3.00",
+     "n": 2545,
+     "mean_selected_odds": 2.2324,
+     "market_hit": 0.4126,
+     "calibrated_hit": 0.409,
+     "market_mean_conf": 0.4119,
+     "calibrated_mean_conf": 0.401
+    }
+   ],
+   "calibration_bins": [
+    {
+     "bin": 3,
+     "n": 1260,
+     "mean_conf": 0.3778,
+     "hit_rate": 0.3921,
+     "hits": 494
+    },
+    {
+     "bin": 4,
+     "n": 3100,
+     "mean_conf": 0.4488,
+     "hit_rate": 0.4526,
+     "hits": 1403
+    },
+    {
+     "bin": 5,
+     "n": 1914,
+     "mean_conf": 0.5475,
+     "hit_rate": 0.535,
+     "hits": 1024
+    },
+    {
+     "bin": 6,
+     "n": 1233,
+     "mean_conf": 0.6456,
+     "hit_rate": 0.6586,
+     "hits": 812
+    },
+    {
+     "bin": 7,
+     "n": 823,
+     "mean_conf": 0.7458,
+     "hit_rate": 0.7764,
+     "hits": 639
+    },
+    {
+     "bin": 8,
+     "n": 85,
+     "mean_conf": 0.8135,
+     "hit_rate": 0.7882,
+     "hits": 67
+    }
+   ],
+   "blend_vs_market": {
+    "n": 8415,
+    "dlogloss": -0.004333,
+    "dlogloss_ci": [
+     -0.006166,
+     -0.002558
+    ],
+    "drps": -0.000969,
+    "drps_ci": [
+     -0.001399,
+     -0.000555
+    ],
+    "bootstrap_unit": "cluster",
+    "n_clusters": 645
+   },
+   "calibrated_vs_market": {
+    "n": 8415,
+    "dlogloss": -0.005592,
+    "dlogloss_ci": [
+     -0.008405,
+     -0.002959
+    ],
+    "drps": -0.001293,
+    "drps_ci": [
+     -0.001966,
+     -0.00061
+    ],
+    "bootstrap_unit": "cluster",
+    "n_clusters": 645
+   },
+   "selection_comparisons": [
+    {
+     "name": "value",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": 0.02,
+      "max_odds": 3.5,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 0,
+      "hit_rate": null,
+      "roi": null,
+      "profit_units": 0,
+      "avg_odds": null
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 2,
+      "hit_rate": 0.5,
+      "roi": -0.07,
+      "profit_units": -0.14,
+      "avg_odds": 1.9
+     },
+     "sample_sufficient": false,
+     "candidate_positive_roi": false,
+     "droi_per_match": -1.7e-05,
+     "droi_ci": [
+      -0.000357,
+      0.000307
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    },
+    {
+     "name": "confidence",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": -1.0,
+      "max_odds": 3.5,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 4416,
+      "hit_rate": 0.593071,
+      "roi": -0.128494,
+      "profit_units": -567.43,
+      "avg_odds": 1.5089
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 3538,
+      "hit_rate": 0.620407,
+      "roi": -0.126354,
+      "profit_units": -447.04,
+      "avg_odds": 1.4399
+     },
+     "sample_sufficient": true,
+     "candidate_positive_roi": false,
+     "droi_per_match": 0.014307,
+     "droi_ci": [
+      0.008439,
+      0.020852
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    },
+    {
+     "name": "low_odds",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": -1.0,
+      "max_odds": 1.8,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 3992,
+      "hit_rate": 0.605461,
+      "roi": -0.129171,
+      "profit_units": -515.65,
+      "avg_odds": 1.4736
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 3485,
+      "hit_rate": 0.624103,
+      "roi": -0.12373,
+      "profit_units": -431.2,
+      "avg_odds": 1.4335
+     },
+     "sample_sufficient": true,
+     "candidate_positive_roi": false,
+     "droi_per_match": 0.010036,
+     "droi_ci": [
+      0.005652,
+      0.014799
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    }
+   ]
+  },
+  {
+   "market": "HHAD",
+   "n": 8415,
+   "valid_from": "2025-01-01",
+   "verdict": "维持市场基线 (OOS n=8415, 门控 n=200; 分折/分年方向一致性未通过; LogLoss 改善低于 0.002; RPS 改善低于 0.001)",
+   "historical_gate_passed": false,
+   "historical_gate": {
+    "passed": false,
+    "n_ok": true,
+    "cluster_ci_ok": true,
+    "consistency_ok": false,
+    "effect_ok": false,
+    "minimum_effects": {
+     "logloss_gain": 0.002,
+     "rps_gain": 0.001
+    },
+    "reason": "分折/分年方向一致性未通过; LogLoss 改善低于 0.002; RPS 改善低于 0.001"
+   },
+   "period_consistency": {
+    "passed": false,
+    "folds": {
+     "min_n": 20,
+     "min_periods": 2,
+     "evaluated": 8,
+     "positive": 6,
+     "passed": false,
+     "segments": [
+      {
+       "label": "2025-01-01..2025-03-31",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "n": 940,
+       "dlogloss": -0.000595,
+       "drps": -0.000122,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-04-01..2025-06-29",
+       "start": "2025-04-01",
+       "end": "2025-06-29",
+       "n": 1090,
+       "dlogloss": 0.000236,
+       "drps": 0.000155,
+       "positive": false,
+       "eligible": true
+      },
+      {
+       "label": "2025-06-30..2025-09-27",
+       "start": "2025-06-30",
+       "end": "2025-09-27",
+       "n": 1006,
+       "dlogloss": -0.002369,
+       "drps": -0.000549,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-09-28..2025-12-26",
+       "start": "2025-09-28",
+       "end": "2025-12-26",
+       "n": 1613,
+       "dlogloss": -0.002403,
+       "drps": -0.000603,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2025-12-27..2026-03-26",
+       "start": "2025-12-27",
+       "end": "2026-03-26",
+       "n": 1200,
+       "dlogloss": -0.001653,
+       "drps": -0.000296,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026-03-27..2026-06-24",
+       "start": "2026-03-27",
+       "end": "2026-06-24",
+       "n": 994,
+       "dlogloss": 0.000547,
+       "drps": 3.2e-05,
+       "positive": false,
+       "eligible": true
+      },
+      {
+       "label": "2026-06-25..2026-09-22",
+       "start": "2026-06-25",
+       "end": "2026-09-22",
+       "n": 924,
+       "dlogloss": -0.000385,
+       "drps": -0.000132,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026-09-23..2026-11-17",
+       "start": "2026-09-23",
+       "end": "2026-11-17",
+       "n": 648,
+       "dlogloss": -0.008854,
+       "drps": -0.00217,
+       "positive": true,
+       "eligible": true
+      }
+     ]
+    },
+    "years": {
+     "min_n": 20,
+     "min_periods": 1,
+     "evaluated": 2,
+     "positive": 2,
+     "passed": true,
+     "segments": [
+      {
+       "label": "2025",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "n": 4728,
+       "dlogloss": -0.001416,
+       "drps": -0.000332,
+       "positive": true,
+       "eligible": true
+      },
+      {
+       "label": "2026",
+       "start": "2026-01-01",
+       "end": "2026-12-31",
+       "n": 3687,
+       "dlogloss": -0.002007,
+       "drps": -0.000475,
+       "positive": true,
+       "eligible": true
+      }
+     ]
+    }
+   },
+   "folds": [
+    {
+     "start": "2025-01-01",
+     "end": "2025-03-31",
+     "n": 940,
+     "train_n": 7512,
+     "weight": 0.0,
+     "temperature": 1.019928,
+     "market_logloss": 1.019775,
+     "model_logloss": 1.02548,
+     "blend_logloss": 1.019775,
+     "calibrated_logloss": 1.01918,
+     "market_rps": 0.207401,
+     "calibrated_rps": 0.207279
+    },
+    {
+     "start": "2025-04-01",
+     "end": "2025-06-29",
+     "n": 1090,
+     "train_n": 8452,
+     "weight": 0.2,
+     "temperature": 1.144786,
+     "market_logloss": 0.999753,
+     "model_logloss": 1.00365,
+     "blend_logloss": 0.999282,
+     "calibrated_logloss": 0.999989,
+     "market_rps": 0.206446,
+     "calibrated_rps": 0.206601
+    },
+    {
+     "start": "2025-06-30",
+     "end": "2025-09-27",
+     "n": 1006,
+     "train_n": 9542,
+     "weight": 0.2,
+     "temperature": 1.084393,
+     "market_logloss": 1.019974,
+     "model_logloss": 1.021411,
+     "blend_logloss": 1.018939,
+     "calibrated_logloss": 1.017605,
+     "market_rps": 0.20933,
+     "calibrated_rps": 0.208781
+    },
+    {
+     "start": "2025-09-28",
+     "end": "2025-12-26",
+     "n": 1613,
+     "train_n": 10548,
+     "weight": 0.3,
+     "temperature": 1.088153,
+     "market_logloss": 1.012952,
+     "model_logloss": 1.013273,
+     "blend_logloss": 1.01141,
+     "calibrated_logloss": 1.010549,
+     "market_rps": 0.211034,
+     "calibrated_rps": 0.210431
+    },
+    {
+     "start": "2025-12-27",
+     "end": "2026-03-26",
+     "n": 1200,
+     "train_n": 12161,
+     "weight": 0.3,
+     "temperature": 1.093204,
+     "market_logloss": 1.006576,
+     "model_logloss": 1.006659,
+     "blend_logloss": 1.004878,
+     "calibrated_logloss": 1.004923,
+     "market_rps": 0.210308,
+     "calibrated_rps": 0.210012
+    },
+    {
+     "start": "2026-03-27",
+     "end": "2026-06-24",
+     "n": 994,
+     "train_n": 13361,
+     "weight": 0.3,
+     "temperature": 1.08247,
+     "market_logloss": 1.002831,
+     "model_logloss": 1.008597,
+     "blend_logloss": 1.003469,
+     "calibrated_logloss": 1.003378,
+     "market_rps": 0.206994,
+     "calibrated_rps": 0.207026
+    },
+    {
+     "start": "2026-06-25",
+     "end": "2026-09-22",
+     "n": 924,
+     "train_n": 14355,
+     "weight": 0.3,
+     "temperature": 1.077074,
+     "market_logloss": 1.013679,
+     "model_logloss": 1.018969,
+     "blend_logloss": 1.014076,
+     "calibrated_logloss": 1.013294,
+     "market_rps": 0.213844,
+     "calibrated_rps": 0.213712
+    },
+    {
+     "start": "2026-09-23",
+     "end": "2026-11-17",
+     "n": 648,
+     "train_n": 15279,
+     "weight": 0.3,
+     "temperature": 1.079827,
+     "market_logloss": 1.065924,
+     "model_logloss": 1.053915,
+     "blend_logloss": 1.061074,
+     "calibrated_logloss": 1.05707,
+     "market_rps": 0.221901,
+     "calibrated_rps": 0.219731
+    }
+   ],
+   "scores": {
+    "market": {
+     "n": 8415,
+     "brier": 0.607658,
+     "logloss": 1.014898,
+     "rps": 0.210395,
+     "hit": 0.51432,
+     "mean_conf": 0.536737,
+     "ece": 0.026035
+    },
+    "model": {
+     "n": 8415,
+     "brier": 0.608593,
+     "logloss": 1.016623,
+     "rps": 0.210798,
+     "hit": 0.513488,
+     "mean_conf": 0.51055,
+     "ece": 0.013596
+    },
+    "blend": {
+     "n": 8415,
+     "brier": 0.606963,
+     "logloss": 1.013921,
+     "rps": 0.210137,
+     "hit": 0.512537,
+     "mean_conf": 0.530099,
+     "ece": 0.019625
+    },
+    "calibrated": {
+     "n": 8415,
+     "brier": 0.606515,
+     "logloss": 1.013223,
+     "rps": 0.21,
+     "hit": 0.512537,
+     "mean_conf": 0.515032,
+     "ece": 0.012013
+    }
+   },
+   "by_league": [
+    {
+     "league": "意甲",
+     "n": 616,
+     "market_logloss": 1.035853,
+     "calibrated_logloss": 1.031175,
+     "market_rps": 0.207431,
+     "calibrated_rps": 0.206175
+    },
+    {
+     "league": "西甲",
+     "n": 611,
+     "market_logloss": 1.011897,
+     "calibrated_logloss": 1.010264,
+     "market_rps": 0.200887,
+     "calibrated_rps": 0.200599
+    },
+    {
+     "league": "英超",
+     "n": 585,
+     "market_logloss": 1.00854,
+     "calibrated_logloss": 1.006844,
+     "market_rps": 0.217887,
+     "calibrated_rps": 0.217112
+    },
+    {
+     "league": "德甲",
+     "n": 486,
+     "market_logloss": 0.993715,
+     "calibrated_logloss": 0.99425,
+     "market_rps": 0.21145,
+     "calibrated_rps": 0.211613
+    },
+    {
+     "league": "英冠",
+     "n": 382,
+     "market_logloss": 0.978647,
+     "calibrated_logloss": 0.978761,
+     "market_rps": 0.198188,
+     "calibrated_rps": 0.198569
+    },
+    {
+     "league": "法甲",
+     "n": 368,
+     "market_logloss": 1.023019,
+     "calibrated_logloss": 1.0203,
+     "market_rps": 0.209556,
+     "calibrated_rps": 0.209271
+    },
+    {
+     "league": "欧冠",
+     "n": 345,
+     "market_logloss": 1.058421,
+     "calibrated_logloss": 1.053442,
+     "market_rps": 0.228846,
+     "calibrated_rps": 0.227467
+    },
+    {
+     "league": "瑞超",
+     "n": 301,
+     "market_logloss": 0.976109,
+     "calibrated_logloss": 0.980119,
+     "market_rps": 0.210078,
+     "calibrated_rps": 0.211011
+    },
+    {
+     "league": "日职",
+     "n": 296,
+     "market_logloss": 1.0045,
+     "calibrated_logloss": 0.999405,
+     "market_rps": 0.203111,
+     "calibrated_rps": 0.20178
+    },
+    {
+     "league": "荷甲",
+     "n": 292,
+     "market_logloss": 1.030033,
+     "calibrated_logloss": 1.025744,
+     "market_rps": 0.218789,
+     "calibrated_rps": 0.217856
+    },
+    {
+     "league": "美职",
+     "n": 284,
+     "market_logloss": 1.029051,
+     "calibrated_logloss": 1.028343,
+     "market_rps": 0.213515,
+     "calibrated_rps": 0.213426
+    },
+    {
+     "league": "欧罗巴",
+     "n": 281,
+     "market_logloss": 1.058625,
+     "calibrated_logloss": 1.054992,
+     "market_rps": 0.224217,
+     "calibrated_rps": 0.222817
+    },
+    {
+     "league": "挪超",
+     "n": 267,
+     "market_logloss": 0.998463,
+     "calibrated_logloss": 1.004173,
+     "market_rps": 0.217745,
+     "calibrated_rps": 0.21929
+    },
+    {
+     "league": "韩职",
+     "n": 266,
+     "market_logloss": 0.96929,
+     "calibrated_logloss": 0.970173,
+     "market_rps": 0.190608,
+     "calibrated_rps": 0.191075
+    },
+    {
+     "league": "葡超",
+     "n": 262,
+     "market_logloss": 1.005803,
+     "calibrated_logloss": 1.002157,
+     "market_rps": 0.202861,
+     "calibrated_rps": 0.202554
+    },
+    {
+     "league": "德乙",
+     "n": 221,
+     "market_logloss": 0.993877,
+     "calibrated_logloss": 0.993513,
+     "market_rps": 0.210639,
+     "calibrated_rps": 0.210345
+    },
+    {
+     "league": "澳超",
+     "n": 210,
+     "market_logloss": 0.969099,
+     "calibrated_logloss": 0.971014,
+     "market_rps": 0.208256,
+     "calibrated_rps": 0.208818
+    },
+    {
+     "league": "芬超",
+     "n": 177,
+     "market_logloss": 1.022072,
+     "calibrated_logloss": 1.022361,
+     "market_rps": 0.210296,
+     "calibrated_rps": 0.210347
+    },
+    {
+     "league": "世预赛",
+     "n": 169,
+     "market_logloss": 1.01372,
+     "calibrated_logloss": 1.015697,
+     "market_rps": 0.205359,
+     "calibrated_rps": 0.206336
+    },
+    {
+     "league": "法乙",
+     "n": 165,
+     "market_logloss": 1.030577,
+     "calibrated_logloss": 1.024882,
+     "market_rps": 0.207675,
+     "calibrated_rps": 0.206544
+    },
+    {
+     "league": "沙职",
+     "n": 160,
+     "market_logloss": 1.027018,
+     "calibrated_logloss": 1.02613,
+     "market_rps": 0.21729,
+     "calibrated_rps": 0.217625
+    },
+    {
+     "league": "荷乙",
+     "n": 148,
+     "market_logloss": 1.074861,
+     "calibrated_logloss": 1.067491,
+     "market_rps": 0.234501,
+     "calibrated_rps": 0.231993
+    },
+    {
+     "league": "日乙",
+     "n": 132,
+     "market_logloss": 0.922402,
+     "calibrated_logloss": 0.930126,
+     "market_rps": 0.184022,
+     "calibrated_rps": 0.186088
+    },
+    {
+     "league": "国际赛",
+     "n": 124,
+     "market_logloss": 1.024913,
+     "calibrated_logloss": 1.023491,
+     "market_rps": 0.204696,
+     "calibrated_rps": 0.204408
+    },
+    {
+     "league": "亚冠精英",
+     "n": 122,
+     "market_logloss": 0.989692,
+     "calibrated_logloss": 0.990329,
+     "market_rps": 0.215629,
+     "calibrated_rps": 0.215721
+    },
+    {
+     "league": "欧国联",
+     "n": 107,
+     "market_logloss": 1.007278,
+     "calibrated_logloss": 1.001241,
+     "market_rps": 0.201488,
+     "calibrated_rps": 0.199799
+    },
+    {
+     "league": "世界杯",
+     "n": 85,
+     "market_logloss": 1.01342,
+     "calibrated_logloss": 1.019632,
+     "market_rps": 0.204197,
+     "calibrated_rps": 0.205814
+    },
+    {
+     "league": "巴甲",
+     "n": 76,
+     "market_logloss": 1.015178,
+     "calibrated_logloss": 1.011862,
+     "market_rps": 0.208863,
+     "calibrated_rps": 0.207716
+    },
+    {
+     "league": "欧协联",
+     "n": 75,
+     "market_logloss": 1.171398,
+     "calibrated_logloss": 1.153537,
+     "market_rps": 0.242562,
+     "calibrated_rps": 0.23779
+    },
+    {
+     "league": "英甲",
+     "n": 62,
+     "market_logloss": 1.035811,
+     "calibrated_logloss": 1.028503,
+     "market_rps": 0.206086,
+     "calibrated_rps": 0.204261
+    },
+    {
+     "league": "英足总杯",
+     "n": 58,
+     "market_logloss": 0.923719,
+     "calibrated_logloss": 0.937012,
+     "market_rps": 0.201781,
+     "calibrated_rps": 0.204876
+    },
+    {
+     "league": "解放者杯",
+     "n": 57,
+     "market_logloss": 1.008599,
+     "calibrated_logloss": 1.010089,
+     "market_rps": 0.207703,
+     "calibrated_rps": 0.206973
+    },
+    {
+     "league": "俱世界杯",
+     "n": 52,
+     "market_logloss": 1.084517,
+     "calibrated_logloss": 1.073268,
+     "market_rps": 0.233819,
+     "calibrated_rps": 0.230291
+    }
+   ],
+   "odds_calibration": [
+    {
+     "odds_band": "<=1.50",
+     "n": 1458,
+     "mean_selected_odds": 1.4264,
+     "market_hit": 0.6358,
+     "calibrated_hit": 0.6358,
+     "market_mean_conf": 0.6816,
+     "calibrated_mean_conf": 0.6479
+    },
+    {
+     "odds_band": "1.50-2.00",
+     "n": 4557,
+     "mean_selected_odds": 1.7343,
+     "market_hit": 0.5275,
+     "calibrated_hit": 0.5275,
+     "market_mean_conf": 0.5516,
+     "calibrated_mean_conf": 0.527
+    },
+    {
+     "odds_band": "2.00-3.00",
+     "n": 2400,
+     "mean_selected_odds": 2.1905,
+     "market_hit": 0.4154,
+     "calibrated_hit": 0.4092,
+     "market_mean_conf": 0.4204,
+     "calibrated_mean_conf": 0.4116
+    }
+   ],
+   "calibration_bins": [
+    {
+     "bin": 3,
+     "n": 831,
+     "mean_conf": 0.3817,
+     "hit_rate": 0.3526,
+     "hits": 293
+    },
+    {
+     "bin": 4,
+     "n": 3062,
+     "mean_conf": 0.45,
+     "hit_rate": 0.4628,
+     "hits": 1417
+    },
+    {
+     "bin": 5,
+     "n": 2856,
+     "mean_conf": 0.5486,
+     "hit_rate": 0.5434,
+     "hits": 1552
+    },
+    {
+     "bin": 6,
+     "n": 1555,
+     "mean_conf": 0.6381,
+     "hit_rate": 0.6238,
+     "hits": 970
+    },
+    {
+     "bin": 7,
+     "n": 110,
+     "mean_conf": 0.7204,
+     "hit_rate": 0.7273,
+     "hits": 80
+    },
+    {
+     "bin": 8,
+     "n": 1,
+     "mean_conf": 0.8021,
+     "hit_rate": 1.0,
+     "hits": 1
+    }
+   ],
+   "blend_vs_market": {
+    "n": 8415,
+    "dlogloss": -0.000977,
+    "dlogloss_ci": [
+     -0.001636,
+     -0.000321
+    ],
+    "drps": -0.000258,
+    "drps_ci": [
+     -0.000423,
+     -9e-05
+    ],
+    "bootstrap_unit": "cluster",
+    "n_clusters": 645
+   },
+   "calibrated_vs_market": {
+    "n": 8415,
+    "dlogloss": -0.001675,
+    "dlogloss_ci": [
+     -0.002969,
+     -0.000461
+    ],
+    "drps": -0.000395,
+    "drps_ci": [
+     -0.000733,
+     -5.9e-05
+    ],
+    "bootstrap_unit": "cluster",
+    "n_clusters": 645
+   },
+   "selection_comparisons": [
+    {
+     "name": "value",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": 0.02,
+      "max_odds": 3.5,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 0,
+      "hit_rate": null,
+      "roi": null,
+      "profit_units": 0,
+      "avg_odds": null
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 0,
+      "hit_rate": null,
+      "roi": null,
+      "profit_units": 0,
+      "avg_odds": null
+     },
+     "sample_sufficient": false,
+     "candidate_positive_roi": false,
+     "droi_per_match": 0.0,
+     "droi_ci": [
+      0.0,
+      0.0
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    },
+    {
+     "name": "confidence",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": -1.0,
+      "max_odds": 3.5,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 4545,
+      "hit_rate": 0.565017,
+      "roi": -0.102972,
+      "profit_units": -468.01,
+      "avg_odds": 1.6015
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 4129,
+      "hit_rate": 0.575442,
+      "roi": -0.097426,
+      "profit_units": -402.27,
+      "avg_odds": 1.5786
+     },
+     "sample_sufficient": true,
+     "candidate_positive_roi": false,
+     "droi_per_match": 0.007812,
+     "droi_ci": [
+      0.003399,
+      0.012422
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    },
+    {
+     "name": "low_odds",
+     "policy": {
+      "min_probability": 0.5,
+      "min_ev": -1.0,
+      "max_odds": 1.8,
+      "min_quality": 0.6,
+      "allow_draw": true,
+      "markets": [
+       "HAD",
+       "HHAD"
+      ]
+     },
+     "probability_source": "calibrated",
+     "market": {
+      "matches": 8415,
+      "bets": 4098,
+      "hit_rate": 0.576867,
+      "roi": -0.096547,
+      "profit_units": -395.65,
+      "avg_odds": 1.5757
+     },
+     "candidate": {
+      "matches": 8415,
+      "bets": 3991,
+      "hit_rate": 0.577549,
+      "roi": -0.098717,
+      "profit_units": -393.98,
+      "avg_odds": 1.5701
+     },
+     "sample_sufficient": true,
+     "candidate_positive_roi": false,
+     "droi_per_match": 0.000198,
+     "droi_ci": [
+      -0.001972,
+      0.002262
+     ],
+     "note": "探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换"
+    }
+   ]
+  }
+ ],
+ "production_changed": false
+}

@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 最小权限: CI 只读源码, 不需要写仓库或 Packages
+permissions:
+  contents: read
+
+# 同一分支/PR 的新提交取消旧的进行中运行, 节省 Runner 配额
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install deps
+        run: pip install -r requirements-dev.txt
+
+      - name: Compile
+        run: python -m compileall -q engine verification webapp storage prediction_v2 scripts tests config domain presentation *.py
+
+      - name: Lint
+        run: python -m ruff check engine verification webapp storage prediction_v2 scripts tests predict.py verify.py update.py simulate.py web.py run.py
+
+      - name: Tests
+        run: python -m pytest

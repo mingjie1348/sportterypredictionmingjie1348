@@ -1,0 +1,655 @@
+{
+ "generated_at": "2026-11-27 23:20:14",
+ "min_n": 50,
+ "steps": {
+  "trap_stats": {
+   "ok": true,
+   "exit_code": 0,
+   "data": [
+    {
+     "label": "last500",
+     "n": 500,
+     "range": [
+      "2026-10-11",
+      "2026-11-17"
+     ],
+     "deep": {
+      "n": 25,
+      "cover": 0.32,
+      "ci": [
+       0.172,
+       0.5159
+      ]
+     },
+     "let_win": {
+      "n": 324,
+      "hit": 0.2994,
+      "ev": -0.1109,
+      "odds": 3.28,
+      "ci": [
+       0.2521,
+       0.3514
+      ]
+     },
+     "let_lose": {
+      "n": 176,
+      "hit": 0.3011,
+      "ev": -0.0762,
+      "odds": 3.448,
+      "ci": [
+       0.2382,
+       0.3726
+      ]
+     },
+     "verdict": [
+      "深盘 n=25<100: 样本不足, 不替换文案",
+      "让胜(让球≤-1) 命中 29.9% / EV -11.1% (n=324, 均赔 3.28)",
+      "让负(受让≥+1) 命中 30.1% / EV -7.6% (n=176, 均赔 3.448)"
+     ]
+    },
+    {
+     "label": "all",
+     "n": 15927,
+     "range": [
+      "2023-01-01",
+      "2026-11-17"
+     ],
+     "deep": {
+      "n": 815,
+      "cover": 0.2957,
+      "ci": [
+       0.2654,
+       0.3279
+      ]
+     },
+     "let_win": {
+      "n": 10543,
+      "hit": 0.2698,
+      "ev": -0.1726,
+      "odds": 3.51,
+      "ci": [
+       0.2615,
+       0.2784
+      ]
+     },
+     "let_lose": {
+      "n": 5384,
+      "hit": 0.2528,
+      "ev": -0.1705,
+      "odds": 3.678,
+      "ci": [
+       0.2414,
+       0.2646
+      ]
+     },
+     "verdict": [
+      "深盘穿盘率 29.6% (n=815, 95%CI 26.5%~32.8%)",
+      "让胜(让球≤-1) 命中 27.0% / EV -17.3% (n=10543, 均赔 3.51)",
+      "让负(受让≥+1) 命中 25.3% / EV -17.1% (n=5384, 均赔 3.678)"
+     ]
+    }
+   ],
+   "stderr_tail": "",
+   "stdout_tail": "",
+   "elapsed_s": 0.4
+  },
+  "shadow_ab": {
+   "ok": true,
+   "exit_code": 0,
+   "data": {
+    "guide_vs_primary": {
+     "n": 243,
+     "a_hits": 141,
+     "b_hits": 145,
+     "a_rate": 0.5802,
+     "b_rate": 0.5967,
+     "a_only": 16,
+     "b_only": 20,
+     "mcnemar_p": 0.6177,
+     "a_ci": [
+      0.5174,
+      0.6406
+     ],
+     "b_ci": [
+      0.534,
+      0.6564
+     ],
+     "by_level": {
+      "cover": {
+       "n": 47,
+       "a_hits": 24,
+       "b_hits": 21,
+       "a_rate": 0.5106,
+       "b_rate": 0.4468,
+       "a_only": 7,
+       "b_only": 4,
+       "mcnemar_p": 0.5488,
+       "a_ci": [
+        0.3724,
+        0.6472
+       ],
+       "b_ci": [
+        0.3141,
+        0.5875
+       ]
+      },
+      "single": {
+       "n": 196,
+       "a_hits": 117,
+       "b_hits": 124,
+       "a_rate": 0.5969,
+       "b_rate": 0.6327,
+       "a_only": 9,
+       "b_only": 16,
+       "mcnemar_p": 0.2295,
+       "a_ci": [
+        0.527,
+        0.6631
+       ],
+       "b_ci": [
+        0.5632,
+        0.697
+       ]
+      }
+     }
+    },
+    "guide_verdict": "discordant 不显著 (p=0.6177): 维持 旧四档参考",
+    "hhad_vs_nopull": {
+     "n": 97,
+     "a_hits": 40,
+     "b_hits": 46,
+     "a_rate": 0.4124,
+     "b_rate": 0.4742,
+     "a_only": 9,
+     "b_only": 15,
+     "mcnemar_p": 0.3075,
+     "a_ci": [
+      0.3196,
+      0.5118
+     ],
+     "b_ci": [
+      0.3777,
+      0.5727
+     ]
+    },
+    "hhad_vs_argmax": {
+     "n": 105,
+     "a_hits": 43,
+     "b_hits": 47,
+     "a_rate": 0.4095,
+     "b_rate": 0.4476,
+     "a_only": 2,
+     "b_only": 6,
+     "mcnemar_p": 0.2891,
+     "a_ci": [
+      0.3203,
+      0.5052
+     ],
+     "b_ci": [
+      0.356,
+      0.5429
+     ]
+    },
+    "hhad_nopull_verdict": "discordant 不显著 (p=0.3075): 维持 HHAD现行"
+   },
+   "stderr_tail": "",
+   "stdout_tail": "",
+   "elapsed_s": 0.1
+  },
+  "selection": {
+   "ok": true,
+   "exit_code": 0,
+   "data": {
+    "matches": 247,
+    "stored_primary": {
+     "n": 247,
+     "hits": 147,
+     "hit_rate": 0.5951,
+     "net": -24.97,
+     "roi": -0.1011,
+     "roi_ci": [
+      -0.1947,
+      -0.0023
+     ],
+     "n_days": 19,
+     "saved_pb_n": 247,
+     "saved_pb_roi": -0.1385,
+     "saved_pb_hit_mismatches": 6,
+     "by_market": {
+      "HAD": {
+       "n": 175,
+       "hits": 112,
+       "hit_rate": 0.64,
+       "net": -8.25,
+       "roi": -0.0471,
+       "roi_ci": [
+        -0.1689,
+        0.0771
+       ],
+       "n_days": 18
+      },
+      "HHAD": {
+       "n": 72,
+       "hits": 35,
+       "hit_rate": 0.4861,
+       "net": -16.72,
+       "roi": -0.2322,
+       "roi_ci": [
+        -0.3767,
+        -0.0449
+       ],
+       "n_days": 18
+      }
+     },
+     "note": "verify_history 已保存主推及实际选项赔率; 非当前方案 B 候选重放"
+    },
+    "ranking_note": "A/B/C 各自完整候选池按比赛日聚合的探索性 top-k 对比; 未预注册, 不直接改变生产排序",
+    "roi_note": "平注 1 单位、净回报 odds-1/-1; CI 按比赛日聚类 bootstrap; 候选重放为落盘 JSON 的 HAD post_swot/HHAD pre_swot 混读口径",
+    "B": {
+     "n": 131,
+     "a_hits": 77,
+     "b_hits": 73,
+     "a_ci": [
+      0.5022,
+      0.6684
+     ],
+     "b_ci": [
+      0.4718,
+      0.6395
+     ],
+     "a_only": 11,
+     "b_only": 7,
+     "mcnemar_p": 0.4807,
+     "name": "历史命中率",
+     "verdict": "discordant 不显著 (p=0.4807): 维持现行星级",
+     "roi": {
+      "n": 131,
+      "a_roi": -0.0862,
+      "b_roi": -0.1102,
+      "a_roi_ci": [
+       -0.2336,
+       0.0855
+      ],
+      "b_roi_ci": [
+       -0.2441,
+       0.0404
+      ],
+      "delta_roi": -0.024,
+      "roi_ci": [
+       -0.1269,
+       0.1166
+      ],
+      "n_days": 19
+     },
+     "roi_verdict": "ROI 差异未形成显著增益: 维持现状"
+    },
+    "C": {
+     "n": 131,
+     "a_hits": 77,
+     "b_hits": 73,
+     "a_ci": [
+      0.5022,
+      0.6684
+     ],
+     "b_ci": [
+      0.4718,
+      0.6395
+     ],
+     "a_only": 8,
+     "b_only": 4,
+     "mcnemar_p": 0.3877,
+     "name": "概率",
+     "verdict": "discordant 不显著 (p=0.3877): 维持现行星级",
+     "roi": {
+      "n": 131,
+      "a_roi": -0.0862,
+      "b_roi": -0.1612,
+      "a_roi_ci": [
+       -0.2336,
+       0.0855
+      ],
+      "b_roi_ci": [
+       -0.3193,
+       0.0318
+      ],
+      "delta_roi": -0.075,
+      "roi_ci": [
+       -0.2087,
+       0.0833
+      ],
+      "n_days": 19
+     },
+     "roi_verdict": "ROI 差异未形成显著增益: 维持现状"
+    },
+    "rankings": {
+     "历史命中率": {
+      "top1": {
+       "n_days": 19,
+       "n_picks": 19,
+       "star_hits": 13,
+       "alt_hits": 14,
+       "star_rate": 0.6842,
+       "alt_rate": 0.7368,
+       "alt_minus_star": 0.0526,
+       "ci_low": -0.1579,
+       "ci_high": 0.2632,
+       "mcnemar_p": 1.0,
+       "n_roi_days": 19,
+       "star_roi": -0.0211,
+       "alt_roi": 0.0295,
+       "roi_delta": 0.0505,
+       "roi_ci_low": -0.2689,
+       "roi_ci_high": 0.3553
+      },
+      "top2": {
+       "n_days": 16,
+       "n_picks": 32,
+       "star_hits": 20,
+       "alt_hits": 23,
+       "star_rate": 0.625,
+       "alt_rate": 0.7188,
+       "alt_minus_star": 0.0938,
+       "ci_low": -0.1562,
+       "ci_high": 0.3438,
+       "mcnemar_p": null,
+       "n_roi_days": 16,
+       "star_roi": -0.0797,
+       "alt_roi": 0.0737,
+       "roi_delta": 0.1534,
+       "roi_ci_low": -0.2219,
+       "roi_ci_high": 0.535
+      },
+      "top3": {
+       "n_days": 14,
+       "n_picks": 42,
+       "star_hits": 23,
+       "alt_hits": 28,
+       "star_rate": 0.5476,
+       "alt_rate": 0.6667,
+       "alt_minus_star": 0.119,
+       "ci_low": -0.119,
+       "ci_high": 0.3333,
+       "mcnemar_p": null,
+       "n_roi_days": 14,
+       "star_roi": -0.1726,
+       "alt_roi": 0.0388,
+       "roi_delta": 0.2114,
+       "roi_ci_low": -0.1424,
+       "roi_ci_high": 0.5336
+      },
+      "verdict": "样本不足 n_days=19<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=19<50: 只记录, 不改生产排序"
+     },
+     "概率": {
+      "top1": {
+       "n_days": 19,
+       "n_picks": 19,
+       "star_hits": 13,
+       "alt_hits": 14,
+       "star_rate": 0.6842,
+       "alt_rate": 0.7368,
+       "alt_minus_star": 0.0526,
+       "ci_low": -0.2105,
+       "ci_high": 0.3158,
+       "mcnemar_p": 1.0,
+       "n_roi_days": 19,
+       "star_roi": -0.0211,
+       "alt_roi": -0.0384,
+       "roi_delta": -0.0174,
+       "roi_ci_low": -0.4058,
+       "roi_ci_high": 0.3616
+      },
+      "top2": {
+       "n_days": 16,
+       "n_picks": 32,
+       "star_hits": 20,
+       "alt_hits": 23,
+       "star_rate": 0.625,
+       "alt_rate": 0.7188,
+       "alt_minus_star": 0.0938,
+       "ci_low": -0.0938,
+       "ci_high": 0.2812,
+       "mcnemar_p": null,
+       "n_roi_days": 16,
+       "star_roi": -0.0797,
+       "alt_roi": -0.0275,
+       "roi_delta": 0.0522,
+       "roi_ci_low": -0.2441,
+       "roi_ci_high": 0.3469
+      },
+      "top3": {
+       "n_days": 14,
+       "n_picks": 42,
+       "star_hits": 23,
+       "alt_hits": 30,
+       "star_rate": 0.5476,
+       "alt_rate": 0.7143,
+       "alt_minus_star": 0.1667,
+       "ci_low": -0.0238,
+       "ci_high": 0.3333,
+       "mcnemar_p": null,
+       "n_roi_days": 14,
+       "star_roi": -0.1726,
+       "alt_roi": 0.021,
+       "roi_delta": 0.1936,
+       "roi_ci_low": -0.1045,
+       "roi_ci_high": 0.475
+      },
+      "verdict": "样本不足 n_days=19<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=19<50: 只记录, 不改生产排序"
+     }
+    }
+   },
+   "stderr_tail": "",
+   "stdout_tail": "",
+   "elapsed_s": 0.5
+  },
+  "calibration": {
+   "ok": true,
+   "exit_code": 0,
+   "data": [
+    {
+     "market": "had",
+     "n_rows": 235,
+     "dates_total": 19,
+     "dates_train_only": 3,
+     "oos_dates": [
+      "2026-11-07",
+      "2026-11-08",
+      "2026-11-11",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27"
+     ],
+     "fitted_dates": [
+      "2026-11-07",
+      "2026-11-08",
+      "2026-11-11",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27"
+     ],
+     "methods": {
+      "raw": {
+       "n": 183,
+       "brier": 0.5468,
+       "logloss": 0.9248,
+       "rps": 0.1896,
+       "hit": 0.5847,
+       "conf": 0.5768,
+       "diag": {
+        "high_n": 23,
+        "stars4_n": 19,
+        "high_mean_conf": 0.7959,
+        "high_hit": 0.8696,
+        "stars4_mean_conf": 0.6785,
+        "stars4_hit": 0.4737,
+        "draw_mean_p": 0.2384,
+        "draw_actual": 0.2186
+       }
+      },
+      "platt": {
+       "n": 183,
+       "brier": 0.5614,
+       "logloss": 0.9494,
+       "rps": 0.1944,
+       "hit": 0.5792,
+       "conf": 0.5752,
+       "diag": {
+        "high_n": 20,
+        "stars4_n": 19,
+        "high_mean_conf": 0.7963,
+        "high_hit": 0.75,
+        "stars4_mean_conf": 0.6624,
+        "stars4_hit": 0.4737,
+        "draw_mean_p": 0.1893,
+        "draw_actual": 0.2186
+       }
+      },
+      "isotonic": {
+       "n": 183,
+       "brier": 0.5665,
+       "logloss": 1.0224,
+       "rps": 0.1972,
+       "hit": 0.5792,
+       "conf": 0.6288,
+       "diag": {
+        "high_n": 51,
+        "stars4_n": 19,
+        "high_mean_conf": 0.8819,
+        "high_hit": 0.6863,
+        "stars4_mean_conf": 0.7835,
+        "stars4_hit": 0.4737,
+        "draw_mean_p": 0.1766,
+        "draw_actual": 0.2186
+       }
+      }
+     },
+     "verdict": "无显著改进 (最佳 platt logloss 0.9248→0.9494, 阈值 0.005); 保持原概率"
+    },
+    {
+     "market": "hhad",
+     "n_rows": 247,
+     "dates_total": 19,
+     "dates_train_only": 3,
+     "oos_dates": [
+      "2026-11-07",
+      "2026-11-08",
+      "2026-11-11",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27"
+     ],
+     "fitted_dates": [
+      "2026-11-07",
+      "2026-11-08",
+      "2026-11-11",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27"
+     ],
+     "methods": {
+      "raw": {
+       "n": 195,
+       "brier": 0.6491,
+       "logloss": 1.0758,
+       "rps": 0.22,
+       "hit": 0.4205,
+       "conf": 0.4401,
+       "diag": {
+        "high_n": 1,
+        "stars4_n": 41,
+        "high_mean_conf": 0.76,
+        "high_hit": 1.0,
+        "stars4_mean_conf": 0.4685,
+        "stars4_hit": 0.5122,
+        "draw_mean_p": 0.2668,
+        "draw_actual": 0.2872
+       }
+      },
+      "platt": {
+       "n": 195,
+       "brier": 0.6537,
+       "logloss": 1.0818,
+       "rps": 0.2234,
+       "hit": 0.4154,
+       "conf": 0.4068,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 41,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": 0.4186,
+        "stars4_hit": 0.5366,
+        "draw_mean_p": 0.3015,
+        "draw_actual": 0.2872
+       }
+      },
+      "isotonic": {
+       "n": 195,
+       "brier": 0.7003,
+       "logloss": 1.4454,
+       "rps": 0.2344,
+       "hit": 0.4051,
+       "conf": 0.5019,
+       "diag": {
+        "high_n": 9,
+        "stars4_n": 41,
+        "high_mean_conf": 0.9416,
+        "high_hit": 0.4444,
+        "stars4_mean_conf": 0.5503,
+        "stars4_hit": 0.4878,
+        "draw_mean_p": 0.2929,
+        "draw_actual": 0.2872
+       }
+      }
+     },
+     "verdict": "无显著改进 (最佳 platt logloss 1.0758→1.0818, 阈值 0.005); 保持原概率"
+    }
+   ],
+   "stderr_tail": "",
+   "stdout_tail": "",
+   "elapsed_s": 2.4
+  }
+ }
+}
