@@ -33,6 +33,7 @@ if ROOT not in sys.path:
 from data import offline_replay as rep  # noqa: E402
 from data import snapshot_archive as sa  # noqa: E402
 from data.pred_log import _hhad_key, STARS_CALIBER_PRE_SWOT  # noqa: E402
+from engine.formatting import format_odds_display  # noqa: E402
 
 # 重放星级口径: 与生产落库同源 (SWOT 融合前), 不是归档文件 conf
 REPLAY_STARS_CALIBER = STARS_CALIBER_PRE_SWOT
@@ -44,6 +45,10 @@ _TOL = 1e-9
 
 def _fmt_stars(v):
     return 'NULL' if v is None else f'{v:g}★'
+
+
+def _odds_key(value):
+    return None if value is None else round(float(value), 4)
 
 
 def _load_db_rows(conn, match_date, match_key):
@@ -328,7 +333,7 @@ def _fmt_pick(r):
 
 
 def _fmt_ticket(t):
-    mem = ' + '.join(f"{m.get('key')}{m.get('option')}@{m.get('odds')}"
+    mem = ' + '.join(f"{m.get('key')}{m.get('option')}{format_odds_display(m.get('odds'))}"
                      for m in t.get('matches') or [])
     return (f"{t.get('bet_type')} {t.get('n_bets')}注 {t.get('stake')}元 "
             f"总赔率{t.get('total_odds')} [{mem}]")
@@ -431,13 +436,15 @@ def cmd_ab(args):
             parts.append('成员出 ' + ', '.join(d['removed']))
         if d['added']:
             parts.append('成员进 ' + ', '.join(d['added']))
+        if d.get('member_odds_changed'):
+            parts.append('成员赔率 ' + ', '.join(d['member_odds_changed']))
         if d['bet_type'][0] != d['bet_type'][1]:
             parts.append(f"串型 {d['bet_type'][0]}→{d['bet_type'][1]}")
         if d['n_bets'][0] != d['n_bets'][1]:
             parts.append(f"注数 {d['n_bets'][0]}→{d['n_bets'][1]}")
         if d['stake'][0] != d['stake'][1]:
             parts.append(f"注额 {d['stake'][0]}→{d['stake'][1]}")
-        if round(float(d['total_odds'][0] or 0), 4) != round(float(d['total_odds'][1] or 0), 4):
+        if _odds_key(d['total_odds'][0]) != _odds_key(d['total_odds'][1]):
             parts.append(f"总赔率 {d['total_odds'][0]}→{d['total_odds'][1]}")
         print(f"  [{d['slot']}] " + ('; '.join(parts) or '无结构差异'))
 

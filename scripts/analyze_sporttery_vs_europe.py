@@ -32,7 +32,6 @@ def get_conn():
 
 def shin_method(odds):
     """Shin's method: 从赔率提取隐含概率"""
-    n = len(odds)
     inv_odds = [1.0 / o for o in odds]
     s = sum(inv_odds)
     eta = 0.0
@@ -466,10 +465,8 @@ def compute_analysis(c):
 
         # 解析亚盘 (格式: "goal_line|h_odds|d_odds|a_odds")
         yazhi_init = str(r['sp_yazhi_init']).split('|')
-        yazhi_final = str(r['sp_yazhi_final']).split('|') if r['sp_yazhi_final'] else None
         goal_line = float(yazhi_init[0]) if len(yazhi_init) >= 1 else None
         yazhi_odds = [float(yazhi_init[1]), float(yazhi_init[2]), float(yazhi_init[3])] if len(yazhi_init) >= 4 else None
-        yazhi_final_odds = [float(yazhi_final[1]), float(yazhi_final[2]), float(yazhi_final[3])] if yazhi_final and len(yazhi_final) >= 4 else None
 
         yazhi_probs = shin_method(yazhi_odds) if yazhi_odds and all(o > 1 for o in yazhi_odds) else None
         yazhi_max_dir = ['H', 'D', 'A'][max(range(3), key=lambda i: yazhi_probs[i])] if yazhi_probs else None

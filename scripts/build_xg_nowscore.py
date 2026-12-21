@@ -40,7 +40,7 @@ import requests
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 
-from build_team_xg import (DEFAULT_CACHE, DEFAULT_DB, LEAGUE_MAP,  # noqa: E402
+from build_team_xg import (DEFAULT_CACHE, DEFAULT_DB,  # noqa: E402
                            fetch_csv, fit_shot_model, parse_csv, shot_xg)
 
 HDR = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -158,21 +158,36 @@ def load_season(code, season):
 
 
 def parse_counts(html):
-    """Count2 页面 -> (shots_h, sot_h, shots_a, sot_a, players) ; 失败 None"""
+    """Count2 页面 -> (shots_h, sot_h, shots_a, sot_a); 单侧缺失或非法时返回 None。"""
     blocks = re.findall(r'<table[^>]*piTable[^>]*>(.*?)</table>', html, re.S | re.I)
     if len(blocks) < 2:
         return None
     res = []
     for b in blocks[:2]:
-        s = sum(int(x) for x in re.findall(r'tcol="3"[^>]*>\s*(\d+)\s*<', b))
-        t = sum(int(x) for x in re.findall(r'tcol="4"[^>]*>\s*(\d+)\s*<', b))
-        rows = len(re.findall(r'tcol="0"', b))
+        # 主队表个别“关键事件”单元格也用 tcol2，按整表列属性数量判定主表前缀。
+        col = ('tcol2' if len(re.findall(r'\btcol2\s*=', b))
+               > len(re.findall(r'\btcol\s*=', b)) else 'tcol')
+        s = sum(int(x) for x in re.findall(rf'{col}="3"[^>]*>\s*(\d+)\s*<', b))
+        t = sum(int(x) for x in re.findall(rf'{col}="4"[^>]*>\s*(\d+)\s*<', b))
+        rows = len(re.findall(rf'{col}="0"', b))
         res.append((s, t, rows))
+    if any(rows == 0 for _s, _t, rows in res):
+        return None
     if res[0][0] == 0 and res[1][0] == 0:
         return None
     if res[0][1] > res[0][0] or res[1][1] > res[1][0]:
         return None
     return res[0][0], res[0][1], res[1][0], res[1][1]
+
+
+def calibration_scale(payload, fit_before):
+    """仅用截止日前样本计算水平校准；无历史样本时拒绝拟合。"""
+    fit = [p for p in payload if p[0] < fit_before]
+    if not fit:
+        return None
+    g = sum(p[3] + p[4] for p in fit) / (2 * len(fit))
+    x = sum(p[5] + p[6] for p in fit) / (2 * len(fit))
+    return g / x if x > 0 else 1.0
 
 
 def name_ok(a, b):
@@ -288,18 +303,18 @@ def main():
                 no_stat += 1
                 continue
             sh, th, sa, ta = c
-            hx = a * th + b * max(0, sh - th)
-            ax = a * ta + b * max(0, sa - ta)
+            hx, ax = shot_xg({'hst': th, 'hsh': sh, 'ast': ta, 'ash': sa}, a, b)
             payload.append((d, h, aw, hs, as_, hx, ax, sh, th, sa, ta, mid))
         print(f'  技术统计可用 {len(payload)} 场, 缺失 {no_stat} 场')
 
         if not payload:
             continue
-        fit = [p for p in payload if p[0] < args.fit_before] or payload
-        g = sum(p[3] + p[4] for p in fit) / (2 * len(fit))
-        x = sum(p[5] + p[6] for p in fit) / (2 * len(fit))
-        sc = g / x if x > 0 else 1.0
-        print(f'  水平校准 scale={sc:.4f} (拟合 {len(fit)} 场: 场均进球 {g:.3f} vs 射门xG {x:.3f})')
+        sc = calibration_scale(payload, args.fit_before)
+        if sc is None:
+            print(f'  ⚠️ {args.fit_before} 之前无可校准样本, 跳过 {lg} (不回退使用后续数据)')
+            continue
+        fit_n = sum(1 for p in payload if p[0] < args.fit_before)
+        print(f'  水平校准 scale={sc:.4f} (拟合 {fit_n} 场, 严格早于 {args.fit_before})')
 
         now = time.strftime('%Y-%m-%d %H:%M:%S')
         rows = []

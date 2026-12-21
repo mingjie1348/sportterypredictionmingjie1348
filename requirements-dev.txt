@@ -1,0 +1,5 @@
+# 开发/CI 依赖 (安装: pip install -r requirements-dev.txt)
+-r requirements.txt
+pytest>=9.0; python_version >= "3.10"
+pytest>=8.4,<9; python_version < "3.10"
+ruff>=0.6

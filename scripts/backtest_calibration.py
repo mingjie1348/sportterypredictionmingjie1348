@@ -420,7 +420,6 @@ def print_report(results, has_change_data, total_matches, oc_results):
     print(f"  {'-'*65}")
     
     base_hit = results['baseline']['correct'] / results['baseline']['total'] if results['baseline']['total'] else 0
-    base_ll = results['baseline']['log_loss'] / results['baseline']['total'] if results['baseline']['total'] else 0
     
     for scheme in ['baseline', 'global_bias', 'odds_change', 'combined']:
         r = results[scheme]
@@ -428,8 +427,6 @@ def print_report(results, has_change_data, total_matches, oc_results):
         ll = r['log_loss'] / r['total'] if r['total'] else 0
         delta = hit - base_hit
         delta_str = f"{delta:+.2%}" if scheme != 'baseline' else '-'
-        ll_delta = ll - base_ll
-        ll_delta_str = f"{ll_delta:+.4f}" if scheme != 'baseline' else '-'
         
         scheme_name = {
             'baseline': '基线 (Shin无校准)',
@@ -471,7 +468,6 @@ def print_report(results, has_change_data, total_matches, oc_results):
         print(f"  {'-'*65}")
         
         base_hit = oc_results['baseline']['correct'] / total_oc
-        base_ll = oc_results['baseline']['log_loss'] / total_oc
         
         for scheme in ['baseline', 'odds_change', 'combined']:
             r = oc_results[scheme]

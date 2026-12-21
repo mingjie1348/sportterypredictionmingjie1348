@@ -34,7 +34,6 @@ def get_conn():
 
 def shin_method(odds):
     """Shin's method: 从赔率提取隐含概率, 修正favorite-longshot bias"""
-    n = len(odds)
     # 迭代求解eta
     inv_odds = [1.0 / o for o in odds]
     s = sum(inv_odds)
@@ -112,7 +111,6 @@ def compute_ttg_analysis(c):
         avg_implied = opt_implied[i] / n
         # 隐含概率的均值(从赔率)
         avg_odds = sum(d['odds'][i] for d in all_data) / n
-        shin_implied = shin_method([avg_odds])[0] if avg_odds > 1 else 0
         bias = actual_freq - avg_implied
         overall[opt_labels[i]] = {
             'n': opt_counts[i],
@@ -250,8 +248,6 @@ def compute_hafu_analysis(c):
     # HAFU选项映射
     hafu_keys = ['hh', 'hd', 'ha', 'dh', 'dd', 'da', 'ah', 'ad', 'aa']
     hafu_labels = ['胜胜', '胜平', '胜负', '平胜', '平平', '平负', '负胜', '负平', '负负']
-    key_to_label = dict(zip(hafu_keys, hafu_labels))
-    label_to_key = dict(zip(hafu_labels, hafu_keys))
     
     all_data = []
     for r in rows:

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>竞彩预测系统 · 控制台</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">⚽</div>
+    <div>
+      <div class="brand-title">竞彩预测系统</div>
+      <div class="brand-sub" id="engine-label">加载中…</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="overview">总览</button>
+    <button class="tab" data-tab="jobs">任务中心</button>
+    <button class="tab" data-tab="artifacts">产物</button>
+    <button class="tab" data-tab="data">数据管理</button>
+  </nav>
+  <div class="top-meta">
+    <span class="dot" id="health-dot"></span>
+    <span id="top-status">连接中</span>
+  </div>
+</header>
+
+<main>
+  <!-- 总览 -->
+  <section class="view active" id="view-overview">
+    <div class="cards" id="ov-cards"></div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h2>最近预测</h2><button class="link-btn" data-goto="artifacts">全部产物 →</button></div>
+        <div class="table-wrap"><table class="data-table" id="ov-preds"></table></div>
+        <div class="hint mt6" id="ov-preds-hint"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>最新产物</h2></div>
+        <div id="ov-outputs" class="output-groups"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>数据库速览</h2>
+        <div class="head-tools">
+          <span class="hint" id="ov-readiness">存储检查中</span>
+          <span class="hint" id="ov-db-hint"></span>
+          <button class="link-btn" id="ov-readiness-refresh">刷新</button>
+        </div>
+      </div>
+      <div class="db-grid" id="ov-db"></div>
+    </div>
+  </section>
+
+  <!-- 任务中心 -->
+  <section class="view" id="view-jobs">
+    <div class="jobs-layout">
+      <div class="panel action-list-panel">
+        <div class="panel-head"><h2>可用操作</h2></div>
+        <div id="action-list" class="action-list"></div>
+      </div>
+      <div class="panel" id="action-panel">
+        <div class="empty">← 选择左侧操作</div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>任务列表</h2>
+        <div class="head-tools">
+          <span class="hint" id="jobs-hint"></span>
+          <button class="ghost-btn" id="jobs-refresh">刷新</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="data-table" id="jobs-table"></table></div>
+    </div>
+    <div class="panel" id="log-panel" hidden>
+      <div class="panel-head">
+        <h2 id="log-title">运行日志</h2>
+        <div class="head-tools">
+          <label class="mini-check"><input type="checkbox" id="log-autoscroll" checked> 自动滚动</label>
+          <button class="ghost-btn" id="log-refresh">刷新</button>
+          <button class="ghost-btn" id="log-close">收起</button>
+        </div>
+      </div>
+      <pre class="log-view" id="log-view"></pre>
+    </div>
+  </section>
+
+  <!-- 产物 -->
+  <section class="view" id="view-artifacts">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>产物浏览</h2>
+        <div class="chips" id="kind-chips">
+          <button class="chip active" data-kind="pred_pdf">预测 PDF</button>
+          <button class="chip" data-kind="verify">验证报告</button>
+          <button class="chip" data-kind="bet_guide">投注指南</button>
+          <button class="chip" data-kind="v2">V2 影子报告</button>
+          <button class="chip" data-kind="pred_json">预测 JSON</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="data-table" id="art-table"></table></div>
+    </div>
+  </section>
+
+  <!-- 数据管理 -->
+  <section class="view" id="view-data">
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h2>数据库</h2><button class="primary-btn small" id="db-backup">手动备份回归库</button></div>
+        <div class="db-grid" id="data-db"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>队名别名维护</h2></div>
+        <form class="form" id="team-form">
+          <label>标准队名<input name="canon" required maxlength="32" placeholder="如：曼彻斯特城"></label>
+          <label>别名<input name="alias" required maxlength="32" placeholder="如：曼城"></label>
+          <label>来源<input name="source" value="leisu" maxlength="16"></label>
+          <p class="hint">追加写入 team_names_db.json，重复别名会被脚本自身逻辑处理。</p>
+          <button class="primary-btn" type="submit">写入别名</button>
+        </form>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>标定 / 状态文件</h2><span class="hint">点击文件名预览 JSON</span></div>
+      <div class="table-wrap"><table class="data-table" id="data-files"></table></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>操作日志</h2><span class="hint">展示当前页面的操作结果</span></div>
+      <ul class="event-log" id="event-log"></ul>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>本地控制台 · 所有操作复用现有 CLI 脚本</span>
+  <span id="footer-time"></span>
+</footer>
+
+<div class="modal-mask" id="modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modal-title">预览</h3>
+      <div class="head-tools">
+        <button class="ghost-btn" id="modal-download">下载</button>
+        <button class="ghost-btn" id="modal-close">关闭</button>
+      </div>
+    </div>
+    <pre class="modal-body" id="modal-body"></pre>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

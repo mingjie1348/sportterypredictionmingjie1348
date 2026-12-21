@@ -17,12 +17,14 @@ import math
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from data.hhad_log import db_path  # noqa: E402
+from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
 HIST_DB = os.path.join(ROOT, 'predictions', 'sporttery_history.db')
 VERIFY_DB = os.path.join(ROOT, 'predictions', 'regression.db')
@@ -39,9 +41,10 @@ BIN_LABELS = ('<0.35', '0.35-0.40', '0.40-0.45', '0.45-0.50', '>=0.50')
 
 def _fnum(x):
     try:
-        return float(x)
+        value = float(x)
     except (TypeError, ValueError):
         return None
+    return value if math.isfinite(value) else None
 
 
 def _parse_score(score):
@@ -63,7 +66,7 @@ def _load_results():
     if not os.path.exists(HIST_DB):
         print(f"未找到赛果库: {HIST_DB}")
         return res
-    conn = sqlite3.connect(f'file:{HIST_DB}?mode=ro', uri=True)
+    conn = sqlite3.connect(Path(HIST_DB).resolve().as_uri() + '?mode=ro', uri=True)
     try:
         rows = conn.execute(
             "SELECT matchDate, home, away, score, goalLine FROM matches "
@@ -77,11 +80,16 @@ def _load_results():
         res.setdefault((str(match_date), home, away), (goals[0], goals[1], goal_line))
 
     if os.path.exists(VERIFY_DB):
-        conn = sqlite3.connect(f'file:{VERIFY_DB}?mode=ro', uri=True)
+        conn = sqlite3.connect(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro', uri=True)
         try:
+            names = {row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {'verify_history', 'verify_stats'}.issubset(names):
+                return res
             vrows = conn.execute(
                 "SELECT match_date, home, away, home_score, away_score, goal_line "
-                "FROM verify_history WHERE home_score IS NOT NULL").fetchall()
+                "FROM verify_history WHERE home_score IS NOT NULL AND away_score IS NOT NULL AND "
+                + latest_verified_history_filter()).fetchall()
         finally:
             conn.close()
         for match_date, home, away, hg, ag, goal_line in vrows:
@@ -132,7 +140,7 @@ def main():
     n_no_result = 0
 
     for row in rows:
-        origin, match_date, home, away, handicap = row[0], row[1], row[2], row[3], row[4]
+        match_date, home, away, handicap = row[1:5]
         key = (str(match_date), home, away)
         hit = results.get(key)
         if not hit:

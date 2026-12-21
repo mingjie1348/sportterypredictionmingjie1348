@@ -9,10 +9,22 @@ deep_analysis.py — 历史数据深度利用 (任务1/2/3/5, 一切为了命中
 
 输出报告: predictions/deep_analysis.md
 """
-import os, json, sqlite3
+import json
+import math
+import os
+import sqlite3
+import sys
 from collections import defaultdict
+from contextlib import closing
+from pathlib import Path
 
 _WS = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _WS not in sys.path:
+    sys.path.insert(0, _WS)
+
+from engine.formatting import stars_to_score  # noqa: E402
+from verification.db_utils import latest_verified_history_filter  # noqa: E402
+
 HDB = os.path.join(_WS, 'predictions', 'sporttery_history.db')
 RDB = os.path.join(_WS, 'predictions', 'regression.db')
 OUT_MD = os.path.join(_WS, 'predictions', 'deep_analysis.md')
@@ -126,7 +138,7 @@ def task3(L):
             continue
         c = json.loads(cj)
         odds = {k: _f(c.get(f's{k}')) for k in range(8)}
-        if not all(odds.values()):
+        if not all(value is not None and value > 1 for value in odds.values()):
             continue
         inv = {k: 1 / v for k, v in odds.items()}
         s = sum(inv.values())
@@ -153,7 +165,7 @@ def task3(L):
         act = (wdl(hh, ah) + wdl(hg, ag)).lower()
         c = json.loads(cj)
         odds = {k: _f(c.get(k)) for k in KEYS}
-        if not all(odds.values()):
+        if not all(value is not None and value > 1 for value in odds.values()):
             continue
         inv = {k: 1 / v for k, v in odds.items()}
         s = sum(inv.values())
@@ -171,37 +183,50 @@ def task3(L):
 
 def _f(x):
     try:
-        return float(x)
+        value = float(x)
     except (TypeError, ValueError):
         return None
+    return value if math.isfinite(value) else None
 
 # ---------- 任务5: 验证库分维度ECE ----------
 def task5(L):
     if not os.path.exists(RDB):
         L.append("\n\n## 任务5: regression.db 不存在, 跳过")
         return
-    conn = sqlite3.connect(RDB)
-    rows = conn.execute("""SELECT league, pred_had_p, pred_had_conf, pred_had_odds, had_hit, pred_had_probs
-                           FROM verify_history WHERE pred_had_p IS NOT NULL AND had_hit IS NOT NULL""").fetchall()
-    conn.close()
+
+    def _p(value):
+        """pred_had_p 实际存储为 '32%/29%/38%' 三向串, 取最大值=主推方向概率"""
+        try:
+            text = str(value).strip()
+            if '/' in text:
+                tokens = text.split('/')
+                percent = ['%' in token for token in tokens]
+                if any(percent) and not all(percent):
+                    return None
+                scale = 0.01 if all(percent) else 1.0
+                parts = [float(token.replace('%', '').strip()) * scale for token in tokens]
+            else:
+                number = float(text)
+                parts = [number / 100 if number > 1 else number]
+        except (TypeError, ValueError):
+            return None
+        if (len(parts) != 3 or any(not math.isfinite(p) or not 0 <= p <= 1 for p in parts)
+                or abs(sum(parts) - 1.0) > 0.020000000001):
+            return None
+        return max(parts) / sum(parts)
+
+    uri = Path(RDB).resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        rows = conn.execute(
+            "SELECT league, pred_had_p, pred_had_conf, pred_had_odds, had_hit "
+            "FROM verify_history WHERE pred_had_p IS NOT NULL AND had_hit IS NOT NULL AND "
+            + latest_verified_history_filter()).fetchall()
+    rows = [row for row in rows if _p(row[1]) is not None]
     L.append(f"\n\n## 任务5: 模型实战校准 (regression.db, n={len(rows)})\n")
     if len(rows) < 20:
         L.append("样本不足20, 仅列出概览")
-    def _p(v):
-        """pred_had_p 实际存储为 '32%/29%/38%' 三向串, 取最大值=主推方向概率"""
-        if v is None:
-            return 0.0
-        if isinstance(v, str) and '%' in v:
-            try:
-                return max(float(x) for x in v.replace('%', '').split('/')) / 100
-            except ValueError:
-                return 0.0
-        try:
-            v = float(v)
-        except (TypeError, ValueError):
-            return 0.0
-        return v / 100 if v > 1 else v
-    def band(title, key_fn, groups):
+
+    def band(title, groups):
         L.append(f"\n{title}:")
         L.append("| 分组 | 样本 | 命中率 | 平均预测P | 偏差 |")
         L.append("|---|---|---|---|---|")
@@ -212,18 +237,32 @@ def task5(L):
             hit = sum(r[4] for r in sub) / len(sub)
             pp = sum(_p(r[1]) for r in sub) / len(sub)
             L.append(f"| {name} | {len(sub)} | {hit:.1%} | {pp:.0%} | {hit - pp:+.1%} |")
-    band("按联赛", None, [(lg, lambda r, lg=lg: r[0] == lg) for lg in set(r[0] for r in rows)])
-    band("按置信度", None, [(f"{s}星", lambda r, s=s: (r[2] or '').count('★') == s) for s in (5, 4, 3, 2, 1)])
-    def _o(v):
-        try:
-            return float(v)
-        except (TypeError, ValueError):
+
+    band("按联赛", [(lg, lambda r, lg=lg: r[0] == lg) for lg in set(r[0] for r in rows)])
+
+    def _conf_matches(value, expected):
+        score = stars_to_score(value)
+        return score is not None and score == expected
+
+    band("按置信度", [
+        (f"{s:g}星", lambda r, s=s: _conf_matches(r[2], s))
+        for s in (5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.0, 0.5)])
+
+    def _odds_band(value):
+        odds = _f(value)
+        if odds is None or odds <= 1:
             return None
-    band("按主推赔率段", None, [
-        ("<1.4", lambda r: (_o(r[3]) or 9) < 1.4),
-        ("1.4–1.8", lambda r: 1.4 <= (_o(r[3]) or 9) < 1.8),
-        ("1.8–2.5", lambda r: 1.8 <= (_o(r[3]) or 9) < 2.5),
-        ("≥2.5", lambda r: (_o(r[3]) or 0) >= 2.5)])
+        if odds < 1.4:
+            return 0
+        if odds < 1.8:
+            return 1
+        if odds < 2.5:
+            return 2
+        return 3
+
+    band("按主推赔率段", [
+        (label, lambda r, index=index: _odds_band(r[3]) == index)
+        for index, label in enumerate(('<1.4', '1.4–1.8', '1.8–2.5', '≥2.5'))])
     L.append("\n用途: 样本破百后, 据此校准 HYBRID_PROB_TOLERANCE 与置信度星级映射")
 
 def main():

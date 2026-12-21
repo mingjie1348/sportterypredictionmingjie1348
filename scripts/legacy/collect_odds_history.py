@@ -453,7 +453,7 @@ def save_odds_history(match_db_id, sporttery_match_id, match_date, league, home_
                      now))
                 if c.rowcount > 0:
                     inserted += 1
-            except Exception as e:
+            except Exception:
                 pass
     
     conn.commit()

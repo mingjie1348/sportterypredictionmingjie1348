@@ -13,6 +13,8 @@
       --out predictions/historical_odds.db.tmp \
       --final predictions/historical_odds.db
 
+可加 --with-team-xg，在临时库历史校验通过后构建 fd_shot；映射门禁通过后才替换正式库。
+
 阶段 2b（在已落盘的正式库上生成滚动统计与 Elo）:
   python scripts/build_historical_odds.py \
       --derived-only predictions/historical_odds.db
@@ -21,8 +23,9 @@
 口径（全部显式，不做隐性决定）
 ====================================================================
 1) 表: historical_matches / odds_change_history / team_rolling_stats / team_elo_history。
-   xG 三表(understat_matches / understat_proxy / team_xg)一律不建 —— 代码继续走既有的
-   实际进球代理(historical_matches.home_score/away_score)。
+   默认不建 xG 表；显式 --with-team-xg 时在临时库构建 team_xg，映射门禁失败则不替换正式库。
+   understat_matches / understat_proxy 仍一律不建，继续走既有的实际进球代理
+   (historical_matches.home_score/away_score)。
 2) 缺失即 NULL: 任何取不到的字段写 NULL, 不用 0 / 均值 / 估算 / 固定值填充。
 3) 未完赛或数据不全的场次整行不入库:
    - 要求 poolStatus == 'Payout' 且 sectionsNo999 能解析为 'a:b';
@@ -64,6 +67,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -72,6 +76,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from storage import sqlite as sqlite_store  # noqa: E402
+from storage.json_store import atomic_replace, atomic_write_json  # noqa: E402
+from storage.migrations import Migration, migrate  # noqa: E402
 
 RESULT_URL = "https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry"
 BONUS_URL = "https://webapi.sporttery.cn/gateway/uniform/football/getFixedBonusV1.qry"
@@ -159,8 +171,7 @@ def cached_get(url, params, cache_dir, limiter, stats, retries=3):
             last_status = r.status_code
             if r.status_code == 200:
                 j = r.json()
-                with open(path, 'w', encoding='utf-8') as f:
-                    json.dump(j, f, ensure_ascii=False)
+                atomic_write_json(path, j, ensure_ascii=False, indent=None)
                 return j, False
             if r.status_code in (403, 429, 567):
                 stats.add(waf=1, failure=f"HTTP {r.status_code} {url} {params}")
@@ -353,6 +364,20 @@ CREATE INDEX IF NOT EXISTS ix_trs_tid ON team_rolling_stats(team_id, match_date)
 CREATE INDEX IF NOT EXISTS ix_teh_team_date ON team_elo_history(team_name, match_date);
 """
 
+
+def _sql_statements(script):
+    statements = []
+    buffer = ''
+    for line in script.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            statements.append(buffer.strip())
+            buffer = ''
+    if buffer.strip():
+        raise ValueError('历史库 DDL 含未完成语句')
+    return tuple(statements)
+
+
 # 赛后窗口列: 用于给已存在的老库做 ALTER TABLE 增量补列(等价于上面的 DDL 新列)
 POST_COLUMNS = [
     ('games_total_post', 'INTEGER'),
@@ -376,19 +401,54 @@ def ensure_post_columns(conn):
         if name not in have:
             conn.execute("ALTER TABLE team_rolling_stats ADD COLUMN %s %s" % (name, typ))
             added.append(name)
-    if added:
-        conn.commit()
     return added
+
+
+def _migrate_post_columns(conn):
+    ensure_post_columns(conn)
+
+
+_BASE_MIGRATIONS = (
+    Migration(1, 'base_schema', statements=_sql_statements(DDL)),
+    Migration(2, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_hm_date_num '
+        'ON historical_matches(match_date, sp_match_num)',
+        'CREATE INDEX IF NOT EXISTS idx_hm_league_date '
+        'ON historical_matches(league, match_date)',
+        'CREATE INDEX IF NOT EXISTS idx_hm_home_date '
+        'ON historical_matches(home_team, match_date)',
+        'CREATE INDEX IF NOT EXISTS idx_hm_away_date '
+        'ON historical_matches(away_team, match_date)',
+        'CREATE INDEX IF NOT EXISTS idx_och_match_time '
+        'ON odds_change_history(match_db_id, odds_type, update_time DESC, id DESC)',
+    )),
+)
+
+_DERIVED_MIGRATIONS = (
+    Migration(1, 'derived_schema', statements=_sql_statements(DERIVED_DDL)),
+    Migration(2, 'post_match_columns', apply=_migrate_post_columns,
+              fingerprint='historical_derived.post_match_columns.v1'),
+    Migration(3, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_trs_league_date '
+        'ON team_rolling_stats(league, match_date, team_name)',
+        'CREATE INDEX IF NOT EXISTS idx_teh_league_date '
+        'ON team_elo_history(league, match_date, team_name)',
+    )),
+)
 
 
 def open_db(path, derived=False):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.executescript(DDL)
-    if derived:
-        conn.executescript(DERIVED_DDL)
-    conn.commit()
-    return conn
+    conn = sqlite_store.connect(path)
+    try:
+        with sqlite_store.transaction(conn, immediate=True):
+            migrate(conn, _BASE_MIGRATIONS, domain='historical_base')
+            if derived:
+                migrate(conn, _DERIVED_MIGRATIONS, domain='historical_derived')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def build_hm_rows(matches, league_abbr, now):
@@ -689,7 +749,6 @@ def build_derived(conn, now=None):
          elo_pre,elo_post,elo_rating,elo_pre_k30,elo_post_k30,
          goals_for,goals_against,is_cross_league,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", teh_rows)
-    conn.commit()
     return {
         'rows_team_rolling_stats': len(trs_rows),
         'rows_team_elo_history': len(teh_rows),
@@ -798,6 +857,21 @@ def _spotcheck(conn):
 
 
 # ---------------------------------------------------------------- 主流程
+def build_team_xg_stage(args, db_path):
+    cmd = [sys.executable, os.path.join(ROOT, 'scripts', 'build_team_xg.py'),
+           '--db', db_path, '--no-backup']
+    if args.team_xg_cache:
+        cmd.extend(['--cache', args.team_xg_cache])
+    if args.team_xg_seasons:
+        cmd.extend(['--seasons', *args.team_xg_seasons])
+    if args.team_xg_codes:
+        cmd.extend(['--codes', *args.team_xg_codes])
+    if args.team_xg_allow_incomplete:
+        cmd.append('--allow-incomplete-mapping')
+    print(f'      执行 team_xg: {subprocess.list2cmdline(cmd)}')
+    return subprocess.run(cmd, cwd=ROOT, check=False).returncode
+
+
 def prepare_tmp(path):
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
@@ -808,7 +882,7 @@ def prepare_tmp(path):
 
 
 def run_collect(args, cache_dir, limiter, stats):
-    """阶段 A: 采集 → 写临时库 → 校验 → 原子替换"""
+    """阶段 A: 采集 → 写临时库 → 校验 → 可选 xG 门禁 → 原子替换"""
     t_start = time.time()
     slices = date_slices(args.start, args.end, args.slice_days)
     print(f"[1/4] 扫描 matchResult: leagueId={args.league_id or '全部'} "
@@ -840,10 +914,10 @@ def run_collect(args, cache_dir, limiter, stats):
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     hm_rows, skipped, derived = build_hm_rows(detail, args.league_abbr, now)
     inserted = 0
-    for r in hm_rows:
-        cur = conn.execute(HM_SQL, r)          # ON CONFLICT(sporttery_match_id) DO NOTHING
-        inserted += cur.rowcount
-    conn.commit()
+    with sqlite_store.transaction(conn, immediate=True):
+        for r in hm_rows:
+            cur = conn.execute(HM_SQL, r)      # ON CONFLICT(sporttery_match_id) DO NOTHING
+            inserted += cur.rowcount
     id_map = {mid: hid for hid, mid in conn.execute(
         "SELECT id, sporttery_match_id FROM historical_matches")}
     total_hm = conn.execute("SELECT COUNT(*) FROM historical_matches").fetchone()[0]
@@ -852,8 +926,8 @@ def run_collect(args, cache_dir, limiter, stats):
     print(f"[3/4] 抓 bonus 赔率历史: workers={args.workers} "
           f"interval={args.interval}s batch={args.batch}")
     if not args.extend:
-        conn.execute("DELETE FROM odds_change_history")
-        conn.commit()
+        with sqlite_store.transaction(conn, immediate=True):
+            conn.execute("DELETE FROM odds_change_history")
         todo_mids = [mid for mid in detail if mid in id_map]
     else:
         have_rows = {r[0] for r in conn.execute(
@@ -878,8 +952,8 @@ def run_collect(args, cache_dir, limiter, stats):
             if mid not in entries:
                 no_bonus.append(mid)
         rows = build_och_rows(chunk, entries, id_map, args.league_abbr, now)
-        conn.executemany(OCH_SQL, rows)
-        conn.commit()
+        with sqlite_store.transaction(conn, immediate=True):
+            conn.executemany(OCH_SQL, rows)
         total_och += len(rows)
         done = min(bi + args.batch, len(items))
         el = time.time() - t0
@@ -895,10 +969,11 @@ def run_collect(args, cache_dir, limiter, stats):
 
     # 清理无主赔率行: 早期版本对未入 historical_matches 的场次写入了 match_db_id=0,
     # 这些行无法归属任何比赛, 且会让 seq 连续性校验(mn!=0)恒失败, 阻塞增量替换
-    _orphan = conn.execute("DELETE FROM odds_change_history WHERE match_db_id=0").rowcount
+    with sqlite_store.transaction(conn, immediate=True):
+        _orphan = conn.execute(
+            "DELETE FROM odds_change_history WHERE match_db_id=0").rowcount
     if _orphan:
         print(f"      已清理无主赔率行 match_db_id=0: {_orphan}")
-    conn.commit()
 
     print("[4/4] 回读校验")
     rep = verify(conn)
@@ -913,11 +988,22 @@ def run_collect(args, cache_dir, limiter, stats):
     if args.extend and ok:
         # 派生表已基于旧覆盖范围算过, 新数据会改变所有场次的窗口与 Elo 链;
         # 与其留下"看似可用但已过期"的派生表, 直接清掉, 由 --derived-only 全量重算。
-        conn.executescript("DROP TABLE IF EXISTS team_rolling_stats;"
-                           "DROP TABLE IF EXISTS team_elo_history;")
-        conn.commit()
-        print("      已清除派生表(待全量重算)")
+        with sqlite_store.transaction(conn, immediate=True):
+            for table in ('team_rolling_stats', 'team_elo_history'):
+                if conn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,)).fetchone():
+                    conn.execute(f'DELETE FROM {table}')
+        print("      已清除派生数据(待全量重算)")
     conn.close()
+
+    team_xg_result = {'requested': bool(args.with_team_xg)}
+    if ok and args.with_team_xg:
+        rc = build_team_xg_stage(args, args.out)
+        team_xg_result.update({'returncode': rc, 'db': args.out})
+        if rc != 0:
+            ok = False
+            print('!! team_xg 构建或映射门禁失败，保留临时库，不替换正式库')
 
     report = {
         'mode': 'full' if args.final else 'adhoc',
@@ -944,16 +1030,16 @@ def run_collect(args, cache_dir, limiter, stats):
         'verify': rep,
         'replaced': False,
         'extend': bool(args.extend),
+        'team_xg': team_xg_result,
     }
     rep_path = os.path.join(os.path.dirname(os.path.abspath(args.out)), 'build_report.json')
     if ok and args.final:
-        os.replace(args.out, args.final)   # 原子替换, 半成品不落到正式路径
+        atomic_replace(args.out, args.final)
         report['replaced'] = True
         rep_path = os.path.join(os.path.dirname(os.path.abspath(args.final)), 'build_report.json')
     elif not ok:
         print("\n!! 校验未通过, 保留临时库, 不替换正式库")
-    with open(rep_path, 'w', encoding='utf-8') as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+    atomic_write_json(rep_path, report, ensure_ascii=False, indent=2)
     print("\n== 报告 ==")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     print(f"\n报告写入: {rep_path}")
@@ -964,21 +1050,19 @@ def run_derived(args):
     """阶段 B: 在已落盘库上生成 team_rolling_stats / team_elo_history"""
     t0 = time.time()
     print(f"[derived] 打开 {args.derived_only}")
-    conn = sqlite3.connect(args.derived_only)
-    conn.executescript(DERIVED_DDL)
-    conn.commit()
-    added = ensure_post_columns(conn)
-    if added:
-        print(f"      ALTER TABLE ADD COLUMN {len(added)} 列: {','.join(added)}")
-    info = build_derived(conn)
-    print("      " + json.dumps(info, ensure_ascii=False))
-    rep = verify_derived(conn)
-    conn.close()
+    conn = open_db(args.derived_only, derived=True)
+    try:
+        with sqlite_store.transaction(conn, immediate=True):
+            info = build_derived(conn)
+        print("      " + json.dumps(info, ensure_ascii=False))
+        rep = verify_derived(conn)
+    finally:
+        conn.close()
     print(json.dumps(rep, ensure_ascii=False, indent=2))
     rep_path = os.path.join(os.path.dirname(os.path.abspath(args.derived_only)), 'derived_report.json')
-    with open(rep_path, 'w', encoding='utf-8') as f:
-        json.dump({'info': info, 'verify': rep, 'elapsed_s': round(time.time() - t0, 1)},
-                  f, ensure_ascii=False, indent=2, default=str)
+    atomic_write_json(
+        rep_path, {'info': info, 'verify': rep, 'elapsed_s': round(time.time() - t0, 1)},
+        ensure_ascii=False, indent=2, default=str)
     print(f"耗时 {time.time()-t0:.1f}s  报告写入: {rep_path}")
     return 0
 
@@ -1001,10 +1085,19 @@ def main():
     ap.add_argument('--derived-only', default='', help='在已有库上生成派生表')
     ap.add_argument('--extend', action='store_true',
                     help='增量扩展: 复制 --final 到 --out 后追加新场次, 不清库')
+    ap.add_argument('--with-team-xg', action='store_true',
+                    help='历史校验通过后在临时库构建 fd_shot，映射门禁通过后才替换正式库')
+    ap.add_argument('--team-xg-cache', default='', help='football-data CSV 缓存目录')
+    ap.add_argument('--team-xg-seasons', nargs='*', default=[])
+    ap.add_argument('--team-xg-codes', nargs='*', default=[])
+    ap.add_argument('--team-xg-allow-incomplete', action='store_true',
+                    help='显式允许 team_xg 部分映射覆盖')
     args = ap.parse_args()
 
     if args.derived_only:
         return run_derived(args)
+    if args.with_team_xg and not args.final:
+        ap.error('--with-team-xg 必须配合 --final，避免误写临时库')
 
     if not (args.start and args.end and args.out):
         ap.print_help()

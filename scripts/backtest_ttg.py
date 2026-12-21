@@ -14,6 +14,7 @@
 用法:
   python scripts/backtest_ttg.py --limit 200 --check-parity
   python scripts/backtest_ttg.py                # 全量 8347 场 + 网格
+  python scripts/backtest_ttg.py --xg-boost-ab --json  # 代理xG权重开/关影子A/B
 """
 from __future__ import annotations
 
@@ -29,6 +30,9 @@ import sqlite3
 import sys
 import tempfile
 from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -40,6 +44,8 @@ from engine.lambda_model import compute_lambdas        # noqa: E402
 from engine.lambda_adjust import apply_ttg_bias_adjustment  # noqa: E402
 from engine.form import exponential_decay_form         # noqa: E402
 from engine.math import shin_method                    # noqa: E402
+from engine.rule_gates import FORWARD_MIN_N           # noqa: E402
+from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
 DB_PATH = os.path.join(os.environ.get('SPORTTERY_WORKSPACE', ROOT),
                        'predictions', 'historical_odds.db')
@@ -67,7 +73,7 @@ LEAGUE_HOME_ADV_DEFAULT = {
 # 数据装载
 # ============================================================
 def _ro(path):
-    return sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True)
+    return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
 
 
 def load_matches(limit=0):
@@ -200,7 +206,7 @@ def _load_json(path):
 # ============================================================
 # λ 复算 (与 v215_e2e.fetch_xg_rolling_stats / load_team_context 同口径)
 # ============================================================
-def xg_stats(xg_idx, team, date, league, window=10):
+def xg_stats(xg_idx, team, date, league, window=40):
     rows = xg_idx.get(team) or []
     if not rows:
         return None
@@ -225,7 +231,7 @@ def xg_stats(xg_idx, team, date, league, window=10):
     small_sample = n < 3
     if small_sample:
         cv_quality *= n / 3.0
-    # team_xg 全为 source='fd_shot' → 生产走 shots_proxy 口径: cv 封顶 0.30, is_proxy=True
+    # 当前 team_xg 的 fd_shot/ns_shot 均为射门代理: cv 封顶 0.30, is_proxy=True
     cv_quality = min(cv_quality, 0.30)
     return {
         'avg_xg_for': round(avg_xg_for, 2),
@@ -242,7 +248,7 @@ def xg_stats(xg_idx, team, date, league, window=10):
     }
 
 
-def proxy_xg_stats(matches_by_team_scores, team, date, window=10):
+def proxy_xg_stats(matches_by_team_scores, team, date, window=40):
     """team_xg 无数据时, 用 historical_matches 实际进球作 xG 代理 (生产回退路径)"""
     rows = matches_by_team_scores.get(team) or []
     if not rows:
@@ -569,10 +575,10 @@ def build_anchor_grid(rows, weights=(0.0, 0.15, 0.25, 0.35, 0.5, 0.65, 0.8, 1.0)
         r['anchor_grid'] = grid
 
 
-def prod_f(r):
-    """复刻生产 f_model 动态公式 (基础值见 engine/markets.py)"""
+def prod_f(r, xg_boost_coefficient=0.12):
+    """复刻生产 f_model 动态公式；系数参数只供离线 A/B 使用。"""
     xgc = r.get('xgc') or 0.0
-    xg_boost = min(0.10, xgc * 0.12)
+    xg_boost = min(0.10, xgc * xg_boost_coefficient)
     _r_n = LEAGUE_R_N.get(r['league'], 0)
     rsb = 0.05 if _r_n >= 100 else (0.03 if _r_n >= 50 else 0.0)
     pen = 0.05 if r.get('depth', 8) < 7 else 0.0
@@ -611,6 +617,100 @@ def paired(base_scores, cand_scores):
     return mean, se, (mean / se if se > 0 else 0.0)
 
 
+def _paired_delta(base, candidate, bootstrap, seed=42):
+    base = np.asarray(base, dtype=float)
+    candidate = np.asarray(candidate, dtype=float)
+    if len(base) == 0:
+        return {}
+    delta = candidate - base
+    rng = np.random.default_rng(seed)
+    out = {}
+    for index, name in enumerate(('nll', 'brier')):
+        differences = delta[:, index]
+        if np.max(differences) - np.min(differences) < 1e-12:
+            lo = hi = None
+        else:
+            picks = rng.integers(0, len(differences), size=(bootstrap, len(differences)))
+            lo, hi = np.quantile(differences[picks].mean(axis=1), [0.025, 0.975])
+        out[name] = {
+            'baseline': round(float(base[:, index].mean()), 6),
+            'candidate': round(float(candidate[:, index].mean()), 6),
+            'delta_candidate_minus_baseline': round(float(differences.mean()), 6),
+            'delta_ci95': [round(float(lo), 6) if lo is not None else None,
+                           round(float(hi), 6) if hi is not None else None],
+        }
+    return out
+
+
+def xg_boost_ab(rows, pools_calib=None, league_pat=None, valid_from=VAL_SPLIT_DATE,
+                min_pairs=FORWARD_MIN_N, bootstrap=1000):
+    """比较当前代理 xG boost 与关闭 boost；只产出影子结论，不改生产。"""
+    if bootstrap < 2:
+        raise ValueError('bootstrap 必须 >=2')
+    selected = [r for r in rows if r['date'] >= valid_from and r.get('market')]
+    base_scores, candidate_scores = [], []
+    for r in selected:
+        actual = bucket(r['total'])
+        base = fuse(r['model'], r['market'], prod_f(r), 1.0, pools_calib,
+                    r['league'], league_pat)
+        candidate = fuse(r['model'], r['market'], prod_f(r, 0.0), 1.0, pools_calib,
+                         r['league'], league_pat)
+        base_scores.append(score(base, actual, r['total']))
+        candidate_scores.append(score(candidate, actual, r['total']))
+
+    n = len(selected)
+    metrics = _paired_delta(
+        [[s['ll'], s['brier']] for s in base_scores],
+        [[s['ll'], s['brier']] for s in candidate_scores], bootstrap)
+    if n:
+        for name in ('top1', 'over_hit'):
+            base_value = sum(s[name] for s in base_scores) / n
+            candidate_value = sum(s[name] for s in candidate_scores) / n
+            metrics[name] = {
+                'baseline': round(base_value, 6),
+                'candidate': round(candidate_value, 6),
+                'delta_candidate_minus_baseline': round(candidate_value - base_value, 6),
+            }
+        nll = metrics['nll']
+        if n < max(2, min_pairs):
+            verdict = 'insufficient_sample'
+            text = f'样本不足 n={n}<{max(2, min_pairs)}: 只记录，不上线'
+        elif nll['delta_ci95'][0] is None:
+            verdict = 'zero_variance'
+            text = '配对差无方差，无法估计 CI: 只记录，不上线'
+        elif nll['delta_ci95'][1] < 0:
+            verdict = 'candidate_better_shadow_only'
+            text = '关闭代理 xG boost 的 NLL 显著改善: 仅影子结论，仍需人工复核'
+        elif nll['delta_ci95'][0] > 0:
+            verdict = 'candidate_worse'
+            text = '关闭代理 xG boost 的 NLL 显著变差: 维持当前生产口径'
+        else:
+            verdict = 'no_significant_difference'
+            text = 'NLL 无显著差异: 维持当前生产口径'
+    else:
+        verdict = 'no_samples'
+        text = '无可用样本: 维持当前生产口径'
+
+    return {
+        'baseline': 'current_proxy_xg_boost',
+        'candidate': 'proxy_xg_boost_off',
+        'valid_from': valid_from,
+        'n': n,
+        'boost_affected': sum(1 for r in selected if (r.get('xgc') or 0.0) > 0),
+        'min_pairs': min_pairs,
+        'bootstrap': bootstrap,
+        'metrics': metrics,
+        'verdict': verdict,
+        'verdict_text': text,
+        'production_action': 'none_shadow_only',
+        'ttg_market_included': True,
+        'limitations': [
+            'xG 与球队滚动按比赛日前缀；联赛均值及 pools/league 校准含全样本信息，A/B 同口径相对比较，不是严格前向验证',
+            '当前 team_xg 为射门代理，结论不可外推真实 xG',
+        ],
+    }
+
+
 def validate_verify_history(rows, pools_calib, league_pat):
     """与生产存档 verify_history 对齐: 同一批比赛上比较 Top1 命中与生产记录"""
     if not os.path.exists(REG_DB):
@@ -619,7 +719,9 @@ def validate_verify_history(rows, pools_calib, league_pat):
     c = con.cursor()
     try:
         c.execute("""SELECT match_date, home, away, pred_tg_main, actual_tg, tg_hit
-                     FROM verify_history""")
+                     FROM verify_history
+                     WHERE tg_hit IS NOT NULL AND actual_tg IS NOT NULL AND """
+                  + latest_verified_history_filter())
         hist = c.fetchall()
     except Exception:
         con.close()
@@ -654,12 +756,18 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='只跑前 N 场(冒烟)')
     ap.add_argument('--check-parity', action='store_true')
     ap.add_argument('--no-cache', action='store_true')
+    ap.add_argument('--xg-boost-ab', action='store_true', help='代理xG boost开/关影子A/B')
+    ap.add_argument('--json', action='store_true', help='配合 --xg-boost-ab 输出纯JSON')
+    ap.add_argument('--bootstrap', type=int, default=1000)
+    ap.add_argument('--min-pairs', type=int, default=FORWARD_MIN_N)
     args = ap.parse_args()
+    if args.bootstrap < 2 or args.min_pairs < 1:
+        ap.error('bootstrap 必须 >=2，min-pairs 必须 >=1')
 
     matches = load_matches(args.limit)
     print(f'比赛样本: {len(matches)} 场 ({matches[0]["date"]} ~ {matches[-1]["date"]})', file=sys.stderr)
 
-    cache_tag = f'v3_{len(matches)}_{args.limit}'
+    cache_tag = f'v4_{len(matches)}_{args.limit}'
     rows = None
     if not args.no_cache and os.path.exists(CACHE_PATH):
         try:
@@ -704,6 +812,18 @@ def main():
     league_pat = _load_json(LEAGUE_PAT_PATH)
     if args.check_parity:
         parity_check(rows[:200], ttg_raw, pools_calib, league_pat)
+
+    if args.xg_boost_ab:
+        report = xg_boost_ab(rows, pools_calib, league_pat, min_pairs=args.min_pairs,
+                             bootstrap=args.bootstrap)
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            print(f'代理xG boost影子A/B: n={report["n"]}, 受影响={report["boost_affected"]}')
+            for name, values in report['metrics'].items():
+                print(f'{name}: {values}')
+            print(report['verdict_text'])
+        return 0
 
     n_mkt = sum(1 for r in rows if r['market'])
     print(f'市场TTG可用: {n_mkt} 场 ({n_mkt / max(len(rows), 1) * 100:.1f}%)', file=sys.stderr)

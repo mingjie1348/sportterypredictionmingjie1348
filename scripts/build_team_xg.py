@@ -12,6 +12,7 @@ football-data.co.uk 的赛季 CSV: 含射门(HS/AS)、射正(HST/AST)、角球�
 1) 射门 → 进球: 逐行 OLS `goals ≈ a*射正 + b*(射门-射正)`, 训练季为除最新季外的全部赛季;
    再按联赛做一次水平校准 (训练季 mean(goals)/mean(shot_xG))。
 2) 入库值 home_xg/away_xg = 0.5*shot_xG + 0.5*实际进球 (P3 混合)。
+   这些值是 proxy 占位符, 不是真实 Understat xG；生产消费时必须标记 is_proxy=True、has_xg=False。
    回测 (25/26 样本外 4,292 场): NLL 0.9126→0.9029 (Δ-0.0194, 95%CI[-0.0238,-0.0149]),
    RPS 0.2143→0.2128, bias +0.0035→-0.0087。纯射门代理 RPS 反而略差, 故取 50/50。
 3) 队名: 不维护手工别名表。用「同联赛 + 同日(±1天) + 同比分」与 historical_matches 配对,
@@ -19,12 +20,15 @@ football-data.co.uk 的赛季 CSV: 含射门(HS/AS)、射正(HST/AST)、角球�
    一对一冲突取票高者, 落选者丢弃并报告。
 4) 幂等: 每次运行先删除 source='fd_shot' 的行, 再整批写入; 不影响其它来源的行。
 5) 不覆盖已有真实 xG: 若库中已存在 source != 'fd_shot' 的同一场次, 跳过该场。
+6) 映射门禁: 任一缓存队名未映射时拒绝写库; 仅 --allow-incomplete-mapping 可显式放行。
+7) --dry-run 使用只读连接, 不建表、不备份、不写库。
 
 用法
 ----
   python scripts/build_team_xg.py                       # 默认写 predictions/historical_odds.db
-  python scripts/build_team_xg.py --dry-run             # 只统计不落库
+  python scripts/build_team_xg.py --dry-run             # 真正只读统计
   python scripts/build_team_xg.py --seasons 2425 2526   # 限定赛季
+  python scripts/build_team_xg.py --allow-incomplete-mapping  # 显式允许部分映射
 """
 import argparse
 import csv
@@ -33,6 +37,7 @@ import io
 import os
 import shutil
 import sqlite3
+import sys
 from collections import Counter, defaultdict
 
 import numpy as np
@@ -107,6 +112,8 @@ def parse_csv(txt, code, season):
             hsh, ash = int(row['HS']), int(row['AS'])
             hst, ast = int(row['HST']), int(row['AST'])
         except (KeyError, TypeError, ValueError):
+            continue
+        if hst > hsh or ast > ash:
             continue
         try:
             dd, mm, yy = (row.get('Date') or '').strip().split('/')
@@ -196,6 +203,7 @@ def build_name_map(fd_rows, db_rows):
             stats['ambiguous'] += 1
 
     # 一对一冲突: 多个英文名落到同一中文名 → 保留票高者
+    conflicted = set()
     by_cn = defaultdict(list)
     for en, cn in mapping.items():
         by_cn[cn].append((sum(votes[en].values()), en))
@@ -204,11 +212,51 @@ def build_name_map(fd_rows, db_rows):
             lst.sort(reverse=True)
             for _, en in lst[1:]:
                 mapping.pop(en, None)
+                conflicted.add(en)
                 stats['conflict'] += 1
+
+    unmapped = []
+    names = {r[key] for r in fd_rows for key in ('h', 'a')}
+    for en in sorted(names - set(mapping)):
+        cnt = votes.get(en, Counter())
+        total = sum(cnt.values())
+        cn, top = cnt.most_common(1)[0] if cnt else (None, 0)
+        if en in conflicted:
+            reason = 'conflict'
+        elif not cnt:
+            reason = 'no_paired_history'
+        elif top < MIN_VOTES:
+            reason = 'insufficient_votes'
+        else:
+            reason = 'ambiguous'
+        unmapped.append({
+            'team': en, 'reason': reason, 'votes': dict(cnt),
+            'top_team': cn, 'top_votes': top, 'total_votes': total,
+            'top_share': round(top / total, 4) if total else 0.0,
+        })
+    stats['unmapped'] = unmapped
     return mapping, stats, date_fix
 
 
-def main():
+def connect_ro(path):
+    uri = 'file:%s?mode=ro' % os.path.abspath(path).replace('\\', '/')
+    return sqlite3.connect(uri, uri=True)
+
+
+def print_mapping_gate(issues):
+    labels = {
+        'no_paired_history': '没有可配对的历史比赛',
+        'insufficient_votes': '最高票数不足',
+        'ambiguous': '最高票占比不足',
+        'conflict': '一对一冲突落选',
+    }
+    for issue in issues:
+        print(f'       门禁失败 {issue["team"]}: {labels[issue["reason"]]}; '
+              f'最高票 {issue["top_votes"]}/{issue["total_votes"]}'
+              f' ({issue["top_share"]:.1%}) -> {issue["top_team"]}')
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--db', default=DEFAULT_DB)
     ap.add_argument('--cache', default=DEFAULT_CACHE)
@@ -216,7 +264,9 @@ def main():
     ap.add_argument('--codes', nargs='*', default=list(LEAGUE_MAP))
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--no-backup', action='store_true')
-    args = ap.parse_args()
+    ap.add_argument('--allow-incomplete-mapping', action='store_true',
+                    help='显式允许未映射队名导致的部分覆盖；默认拒绝写库')
+    args = ap.parse_args(argv)
 
     if not os.path.exists(args.db):
         raise SystemExit(f'数据库不存在: {args.db}')
@@ -225,13 +275,22 @@ def main():
     print(f'[team_xg] 库={args.db}')
     print(f'[team_xg] 赛季={seasons} 训练季={sorted(train)}')
 
-    conn = sqlite3.connect(args.db)
-    conn.executescript(DDL)
-    conn.commit()
+    conn = connect_ro(args.db) if args.dry_run else sqlite3.connect(args.db)
+    has_history = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_matches'"
+    ).fetchone()
+    if not has_history:
+        print('[team_xg] 门禁失败: 数据库缺少 historical_matches，请先完成历史构建')
+        conn.close()
+        return 2
 
     db_leagues = [r[0] for r in conn.execute(
         'SELECT DISTINCT league FROM historical_matches WHERE league IS NOT NULL')]
     codes = [c for c in args.codes if LEAGUE_MAP[c] in db_leagues]
+    if not codes:
+        print('[team_xg] 门禁失败: 请求的联赛不在 historical_matches 中')
+        conn.close()
+        return 2
     print(f'[team_xg] 本库命中联赛: {[LEAGUE_MAP[c] for c in codes]}')
 
     # 1) 取数 (最新赛季强制刷新, 其余走缓存)
@@ -268,7 +327,7 @@ def main():
 
     # 3) 队名映射
     db_matches = load_db_matches(conn, [LEAGUE_MAP[c] for c in codes])
-    total_map, date_fix_all = {}, {}
+    total_map, date_fix_all, mapping_issues = {}, {}, []
     for code in codes:
         lg = LEAGUE_MAP[code]
         fd_lg = [r for r in all_rows if r['code'] == code]
@@ -282,6 +341,18 @@ def main():
         if missing:
             print(f'       未映射({len(missing)}): {", ".join(missing[:12])}'
                   + (' ...' if len(missing) > 12 else ''))
+            print_mapping_gate(st['unmapped'])
+            mapping_issues.extend(
+                dict(issue, league=lg) for issue in st['unmapped'])
+
+    if mapping_issues and not args.allow_incomplete_mapping:
+        print(f'[team_xg] 映射门禁失败: {len(mapping_issues)} 个队名未映射，未写库。'
+              '请补足历史数据后重试，或显式使用 --allow-incomplete-mapping。')
+        conn.close()
+        return 2
+    if mapping_issues:
+        print(f'[team_xg] 已显式放行 {len(mapping_issues)} 个未映射队名，'
+              'fd_shot 将只覆盖可映射比赛。')
 
     # 4) 组装行 + 落库
     now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -320,7 +391,10 @@ def main():
     if args.dry_run:
         print('[team_xg] --dry-run, 未写库')
         conn.close()
-        return
+        return 0
+
+    conn.executescript(DDL)
+    conn.commit()
 
     if not args.no_backup:
         bak = args.db + '.bak'
@@ -346,7 +420,8 @@ def main():
     dmin, dmax = conn.execute('SELECT MIN(match_date), MAX(match_date) FROM team_xg').fetchone()
     print(f'[team_xg] 写入完成: fd_shot {n_fd} 行, 表内合计 {n_total} 行, 日期 {dmin} ~ {dmax}')
     conn.close()
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

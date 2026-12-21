@@ -39,7 +39,6 @@ def get_conn():
 
 def shin_method(odds):
     """Shin's method: 从赔率提取隐含概率"""
-    n = len(odds)
     inv_odds = [1.0 / o for o in odds]
     s = sum(inv_odds)
     eta = 0.0

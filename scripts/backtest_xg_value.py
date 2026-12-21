@@ -186,7 +186,7 @@ def main():
 
     base_map, ha_map = league_params(matches, args.valid_from)
     acc = {'xg': [0, 0.0, 0.0], 'fb': [0, 0.0, 0.0]}
-    pairs, league_acc = [], {}
+    pairs = []
     used = 0
 
     for d, lg, h, a, hs, as_ in matches:
@@ -230,7 +230,6 @@ def main():
         print('无可比较场次')
         return
 
-    nx, nf = acc['xg'][0], acc['fb'][0]
     print('验证集: %d 场 (holdout %s 起, 仅取有 xG 的场次)' % (used, args.valid_from))
     print('%-6s %7s %9s %9s' % ('口径', 'n', 'NLL', 'RPS'))
     for k, lab in (('xg', 'V_xg'), ('fb', 'V_fb')):

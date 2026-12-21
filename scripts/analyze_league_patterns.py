@@ -296,7 +296,6 @@ def compute_score_distribution(matches):
             ht_res = 'A'  # 半场客队领先
 
         ft_res = m['norm_result']
-        pattern_key = f"{ht_res}{ft_res}"
         half_result_counts[ht_res] += 1
         ft_given_ht[ht_res]['total'] += 1
         ft_given_ht[ht_res][ft_res] += 1
@@ -345,7 +344,6 @@ def compute_score_distribution(matches):
 
     # 4. 逆转/追平统计
     log("  分析逆转率...")
-    reversal_stats = {}
 
     # 半场落后但最终不败 (赢或平)
     # 半场落后指: ht_res = A 且主队落后, 或 ht_res = H 且客队落后

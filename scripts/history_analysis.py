@@ -115,13 +115,12 @@ def main():
     L.append("|---|---|---|---|---|")
     for lg in LEAGUE_ORDER + [None]:
         ms = [m for m in allms if m['league'] == lg] if lg else allms
-        n = hit = imps = 0
+        n = hit = 0
         imp_sum = 0.0
         for m in ms:
             pi, pc = implied(m['init']), implied(m['close'])
             if not pi or not pc:
                 continue
-            moves = [(pc[k] - pi[k]) for k in range(3)]
             drops = [k for k in range(3) if m['close'][k] <= m['init'][k] * 0.98]
             if len(drops) != 1:
                 continue

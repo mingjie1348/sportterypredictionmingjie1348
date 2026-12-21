@@ -13,7 +13,8 @@
   星级 —— 键 (match_date, match_key, market), 数值比较(0.5星步进): 升/降/不变;
           --caliber 与库内 stars_caliber 同名:
             pre_swot (别名 pred) 取 pred_row_archive 冻结的生产星级 (SWOT 前);
-            post_swot (别名 file) 取归档文件的 conf (SWOT 后)。
+            post_swot (别名 file) 取归档文件的 HAD.conf (SWOT 后);
+            HHAD 始终为 pre_swot, 在 post 口径下记 caliber_na。
           一次 diff 只用一种口径, 不混用; 行级口径不符(含 unknown) 记 caliber_na,
           不参与升/降/不变; 无星级市场记 none。
           另附"口径自查", 只统计 file=post_swot 且 pred=pre_swot 的键,
@@ -23,7 +24,8 @@
           串型、注数、注额、赔率连乘逐项比较; 缺失字段保持 None。
           票单来源口径(ticket_caliber): 选场读 HAD.conf/HHAD.conf —— 生产内存
           归档为 pre_swot; 常规文件归档 HAD 已融合、HHAD 未融合 → mixed。
-          两侧口径不一致/unknown 时 tickets.comparable=False, 只列槽位不判变化。
+          两侧口径不一致/unknown 时 tickets.comparable=False, 只列槽位不判变化;
+          高赔概率票不读星级, ticket_caliber=NULL, 不受星级票口径门槛影响。
 """
 import argparse
 import glob
@@ -42,10 +44,14 @@ def _fmt_stars(v):
     return 'NULL' if v is None else f'{v:g}★'
 
 
+def _odds_key(value):
+    return None if value is None else round(float(value), 4)
+
+
 def _print_diff(res):
     a, b = res['run_a'], res['run_b']
     caliber = res.get('caliber', 'pre_swot')
-    cal_desc = ('post_swot (归档预测文件 conf, SWOT 融合后)'
+    cal_desc = ('post_swot (归档预测文件 HAD.conf, SWOT 融合后; HHAD 为 pre_swot)'
                 if caliber == 'post_swot'
                 else 'pre_swot (pred_snapshots 冻结行, 预测时点/SWOT 前)')
     print(f'=== 星级 diff (口径={caliber}: {cal_desc}) ===')
@@ -114,16 +120,10 @@ def _print_diff(res):
     print(f"\n=== 票单 diff === 口径 A={tinfo.get('caliber_a')} / "
           f"B={tinfo.get('caliber_b')}")
     if not tinfo.get('comparable', True):
-        print(f"  不直接比较: {tinfo.get('reason')}")
-        print(f"  {len(tinfo['pairs'])} 个槽位记为口径缺失 (caliber_na), 不判变化")
-        for p in tinfo['pairs']:
-            t = p.get('only_a') or p.get('only_b')
-            desc = (f"{t.get('bet_type')} {t.get('n_bets')}注" if t
-                    else '两侧均存在')
-            print(f"  [{p['slot']}] {desc}")
-        return
+        print(f"  星级票不直接比较: {tinfo.get('reason')}")
     print(f"  变化 {tc['changed']} / 一致 {tc['same']} / "
-          f"仅A {tc['only_a']} / 仅B {tc['only_b']}")
+          f"仅A {tc['only_a']} / 仅B {tc['only_b']} / "
+          f"口径缺失 {tc['caliber_na']}")
     for p in res['tickets']['pairs']:
         if p['status'] == 'same':
             continue
@@ -136,18 +136,25 @@ def _print_diff(res):
             print(f"  [{slot}] {label}: {t.get('bet_type')} {t.get('n_bets')}注 "
                   f"{t.get('stake')}元 总赔率{t.get('total_odds')} 成员[{members}]")
             continue
+        if p['status'] == 'caliber_na':
+            print(f"  [{slot}] 口径缺失, 不判变化 "
+                  f"(A={p.get('ticket_caliber_a') or 'null'} / "
+                  f"B={p.get('ticket_caliber_b') or 'null'})")
+            continue
         parts = []
         if p['removed']:
             parts.append('成员出 ' + ', '.join(p['removed']))
         if p['added']:
             parts.append('成员进 ' + ', '.join(p['added']))
+        if p.get('member_odds_changed'):
+            parts.append('成员赔率 ' + ', '.join(p['member_odds_changed']))
         if p['bet_type'][0] != p['bet_type'][1]:
             parts.append(f"串型 {p['bet_type'][0]}→{p['bet_type'][1]}")
         if p['n_bets'][0] != p['n_bets'][1]:
             parts.append(f"注数 {p['n_bets'][0]}→{p['n_bets'][1]}")
         if p['stake'][0] != p['stake'][1]:
             parts.append(f"注额 {p['stake'][0]}→{p['stake'][1]}")
-        if round(float(p['total_odds'][0] or 0), 4) != round(float(p['total_odds'][1] or 0), 4):
+        if _odds_key(p['total_odds'][0]) != _odds_key(p['total_odds'][1]):
             parts.append(f"总赔率 {p['total_odds'][0]}→{p['total_odds'][1]}")
         print(f"  [{slot}] " + '; '.join(parts))
     if not any(p['status'] != 'same' for p in res['tickets']['pairs']):

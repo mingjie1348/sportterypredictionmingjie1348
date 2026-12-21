@@ -1,0 +1,26 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+extend-exclude = [
+    "node_modules",
+    "predictions",
+    "outputs",
+    "baseline",
+    "src",
+    "lab",
+    "football_data_cache",
+    "nowscore_cache",
+    "version_archive_data",
+]
+
+[tool.ruff.lint]
+# 轻量门禁: 语法/未定义名/重复定义/未使用导入 (不追溯历史风格问题)
+select = ["E9", "F401", "F63", "F7", "F82"]
+
+[tool.ruff.lint.per-file-ignores]
+# 兼容入口: 模块级 star re-export 是有意为之
+"v215_verify.py" = ["F403", "F405"]
