@@ -38,6 +38,12 @@ jobs:
             requirements-v2.txt
             requirements-dev.txt
 
+      - name: Install system CJK fonts
+        # pdf_fonts.py 在导入时注册 CJK 字体, Ubuntu runner 默认无中文字体
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+
       - name: Install deps
         run: |
           pip install -r requirements-v2.txt
