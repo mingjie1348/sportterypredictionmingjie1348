@@ -116,15 +116,18 @@ def _command_for(step, ctx, dry_run):
         if batch and not params.get('input'):
             params['input'] = batch
         if not params.get('input'):
-            # 未发现新批次: 用最新预测批次做更新, 保持流水线有产出
+            # 未发现新批次: 用最新预测批次的 6 位编号日期做更新, 保持流水线有产出。
+            # 注意 actions.INPUT_RE 不允许下划线, 只能用纯数字(YYMMDD), 不能用文件 stem。
+            import re
             preds = sorted((ROOT / 'predictions').glob('pred_*.json'),
                            key=lambda p: p.stat().st_mtime, reverse=True)
-            if preds:
-                import re
-                m = re.match(r'pred_(\d{6})_', preds[0].name)
-                params['input'] = m.group(1) if m else preds[0].stem
-            else:
-                params['input'] = datetime.now().strftime('%y%m%d')
+            fallback = datetime.now().strftime('%y%m%d')
+            for pred in preds:
+                m = re.match(r'pred_(\d{6})_', pred.name)
+                if m:
+                    fallback = m.group(1)
+                    break
+            params['input'] = fallback
         params['mode'] = params.get('mode', 'predict')
         cmd, _ = actions.build_command('predict', params)
         return cmd
