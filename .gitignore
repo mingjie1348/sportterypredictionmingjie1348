@@ -44,6 +44,8 @@ predictions/*.polluted.*.bak
 predictions/report_*.pdf
 predictions/report_*.html
 predictions/verify_*.json
+# 验证统计快照: 供 CI 无数据库时构建门户回测板块, 需入库
+!predictions/verify_stats_snapshot.json
 verify_*.html
 verify_*.pdf
 prediction-analysis-*.html

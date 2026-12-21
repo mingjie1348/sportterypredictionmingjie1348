@@ -21,6 +21,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # 独立运行时可 import storage
+from storage.json_store import atomic_write_json  # noqa: E402
+
 PRED_DIR = ROOT / 'predictions'
 
 # 文件名白名单: 数字/字母/中文/下划线/短横/空格/点/括号
@@ -147,7 +151,11 @@ def collect_backtest():
     result = {'verify': [], 'verify_summary': {}, 'v2': [], 'recheck': [],
               'available': False}
 
-    # ---- 1. regression.db 的 verify_stats (按验证日聚合) ----
+    # ---- 1. 验证统计 (verify_stats) ----
+    # 数据源优先级: regression.db (本地有库, 顺带导出快照) → verify_stats_snapshot.json
+    # (CI 无数据库时用它, 该 JSON 由本地流水线导出并入库)。
+    snapshot_path = PRED_DIR / 'verify_stats_snapshot.json'
+    verify_rows = []
     db_path = PRED_DIR / 'regression.db'
     if db_path.is_file():
         try:
@@ -157,44 +165,54 @@ def collect_backtest():
                 rows = conn.execute(
                     'SELECT verify_date, total, has_pred, had_hits, had_rate, '
                     'hhad_rate, avg_roi, avg_rps, guide_rate, primary_rate, '
-                    'brier_score, engine_version '
-                    'FROM verify_stats WHERE has_pred > 0 '
+                    'brier_score FROM verify_stats WHERE has_pred > 0 '
                     'ORDER BY verify_date DESC LIMIT 40').fetchall()
                 for r in rows:
-                    result['verify'].append({
+                    verify_rows.append({
                         'date': _text(r['verify_date'], 16),
                         'total': int(r['total'] or 0),
                         'has_pred': int(r['has_pred'] or 0),
-                        'had_rate': round(float(r['had_rate']), 1)
-                        if r['had_rate'] is not None else None,
-                        'hhad_rate': round(float(r['hhad_rate']), 1)
-                        if r['hhad_rate'] is not None else None,
-                        'roi': round(float(r['avg_roi']), 2)
-                        if r['avg_roi'] is not None else None,
-                        'rps': round(float(r['avg_rps']), 4)
-                        if r['avg_rps'] is not None else None,
-                        'guide_rate': round(float(r['guide_rate']), 1)
-                        if r['guide_rate'] is not None else None,
-                        'primary_rate': round(float(r['primary_rate']), 1)
-                        if r['primary_rate'] is not None else None,
-                        'brier': round(float(r['brier_score']), 4)
-                        if r['brier_score'] is not None else None,
+                        'had_rate': _num(r['had_rate'], 1),
+                        'hhad_rate': _num(r['hhad_rate'], 1),
+                        'roi': _num(r['avg_roi'], 2),
+                        'rps': _num(r['avg_rps'], 4),
+                        'guide_rate': _num(r['guide_rate'], 1),
+                        'primary_rate': _num(r['primary_rate'], 1),
+                        'brier': _num(r['brier_score'], 4),
                     })
-                # 汇总 (加权命中率 = 命中数/场次; 用近 N 批的算术均值展示趋势)
-                valid = [v for v in result['verify'] if v['had_rate'] is not None]
-                rates = [v['had_rate'] for v in valid]
-                rois = [v['roi'] for v in result['verify'] if v['roi'] is not None]
-                result['verify_summary'] = {
-                    'batches': len(result['verify']),
-                    'matches': sum(v['has_pred'] for v in result['verify']),
-                    'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
-                    'best_rate': max(rates) if rates else None,
-                    'avg_roi': round(sum(rois) / len(rois), 2) if rois else None,
-                }
             finally:
                 conn.close()
         except sqlite3.Error:
             pass
+        # 导出快照供 CI 使用 (仅在有库时覆盖, 原子写)
+        if verify_rows:
+            try:
+                atomic_write_json(snapshot_path, {
+                    'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                    'source': 'regression.db.verify_stats',
+                    'rows': verify_rows,
+                }, ensure_ascii=False)
+            except OSError:
+                pass
+    if not verify_rows and snapshot_path.is_file():
+        try:
+            snap = json.loads(snapshot_path.read_text(encoding='utf-8'))
+            verify_rows = [r for r in (snap.get('rows') or []) if isinstance(r, dict)]
+        except (OSError, ValueError):
+            pass
+
+    result['verify'] = verify_rows
+    # 汇总 (用近 N 批的算术均值展示趋势)
+    valid = [v for v in verify_rows if v['had_rate'] is not None]
+    rates = [v['had_rate'] for v in valid]
+    rois = [v['roi'] for v in verify_rows if v['roi'] is not None]
+    result['verify_summary'] = {
+        'batches': len(verify_rows),
+        'matches': sum(v['has_pred'] for v in verify_rows),
+        'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
+        'best_rate': max(rates) if rates else None,
+        'avg_roi': round(sum(rois) / len(rois), 2) if rois else None,
+    }
 
     # ---- 2. v2_backtest.json (市场基线 vs 影子模型) ----
     v2_path = PRED_DIR / 'v2_backtest.json'
@@ -248,12 +266,12 @@ def collect_backtest():
     return result
 
 
-def _num(value):
-    """安全转 float (保留两位), 失败返回 None。"""
+def _num(value, digits=4):
+    """安全转 float (保留 digits 位), 失败返回 None。"""
     if value is None or isinstance(value, bool):
         return None
     try:
-        return round(float(value), 4)
+        return round(float(value), digits)
     except (TypeError, ValueError):
         return None
 
