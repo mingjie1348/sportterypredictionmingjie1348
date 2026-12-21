@@ -2,9 +2,9 @@
 
 所有文件访问都经过白名单根目录检查 (outputs、predictions、baseline),
 路径一律 resolve() 后校验, 拒绝 ../ 穿越与符号链接逃逸。
+根目录与数据路径统一取自集中式布局注册表 storage.layout (统一存储基础)。
 """
 import json
-import os
 import re
 import sqlite3
 import sys
@@ -13,13 +13,16 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from storage.layout import get_layout
+
 CODE_ROOT = Path(__file__).resolve().parent.parent
-ROOT = Path(os.environ.get('SPORTTERY_WORKSPACE') or CODE_ROOT).resolve()
-PRED_DIR = ROOT / 'predictions'
-OUT_DIR = ROOT / 'outputs'
+LAYOUT = get_layout()
+ROOT = LAYOUT.root
+PRED_DIR = LAYOUT.predictions
+OUT_DIR = LAYOUT.outputs
 STATIC_DIR = Path(__file__).resolve().parent / 'static'
 
-ALLOWED_ROOTS = (OUT_DIR, PRED_DIR, ROOT / 'baseline')
+ALLOWED_ROOTS = (OUT_DIR, PRED_DIR, LAYOUT.baseline)
 TEXT_EXT = {'.json', '.md', '.txt', '.log', '.csv', '.html', '.htm', '.yaml', '.yml'}
 BINARY_EXT = {'.pdf', '.png', '.jpg', '.jpeg', '.svg'}
 

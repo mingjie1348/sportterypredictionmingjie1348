@@ -3,6 +3,7 @@
 包含：
   - 数据源优先级 source_priority = sporttery > nowscore > 500.com
   - 校准器最小样本量 min_samples
+  - 路径派生自集中式布局注册表 storage.layout (统一存储基础)
 
 Settings 为 frozen dataclass，运行时不可篡改。
 环境变量 SPORTTERY_WORKSPACE 可覆盖 workspace 路径。
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from domain.rules import MIN_SAMPLES
+from storage.layout import get_layout
 
 
 @dataclass(frozen=True)
@@ -30,20 +32,30 @@ class Settings:
     min_samples: dict = field(default_factory=lambda: dict(MIN_SAMPLES))
 
     @property
+    def layout(self):
+        """当前 workspace 对应的集中式布局。"""
+        return get_layout(self.workspace)
+
+    @property
     def predictions_dir(self) -> Path:
-        return Path(self.workspace) / "predictions"
+        return self.layout.predictions
 
     @property
     def regression_db(self) -> Path:
-        return self.predictions_dir / "regression.db"
+        return self.layout.regression_db
 
     @property
     def history_db(self) -> Path:
-        return self.predictions_dir / "sporttery_history.db"
+        return self.layout.sporttery_history_db
+
+    @property
+    def portal_db(self) -> Path:
+        """正式主库 (统一存储基础)。"""
+        return self.layout.primary_db
 
     @property
     def model_params(self) -> Path:
-        return self.predictions_dir / "model_upgrades_params.json"
+        return self.layout.state_file('model_upgrades_params')
 
     def source_order(self):
         """返回按优先级排序的数据源名称列表"""

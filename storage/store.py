@@ -1,0 +1,544 @@
+"""storage.store — 统一访问门面 (Store / PortalStore)。
+
+重新设计存储基础的核心: 把此前分散在 scripts/portal_db.py、build_site.py、
+webapp/store.py、config/settings.py 与各 data.* 模块里的数据访问, 收敛到一套
+门面 API。所有底层能力复用既有原语, 不重复实现:
+  - 连接/事务        : storage.sqlite (WAL / SAVEPOINT / 只读 URI)
+  - 原子 JSON 读写   : storage.json_store
+  - 迁移/校验和台账  : storage.migrations
+  - 路径与分层       : storage.layout
+  - 主库表结构       : storage.schema
+
+分层:
+  Store        统一门面 (连接、原子 JSON、布局盘点、分层统计)
+  PortalStore  portal.db 仓储 (正式主库: 快照导出 / 建库灌数 / 读 payload)
+
+设计约束: 纯标准库, 无第三方依赖; 不修改任何既有原语模块的公开签名。
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import OrderedDict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from storage import migrations, schema
+from storage import sqlite as sqlite_store
+from storage.json_store import atomic_write_json, read_json
+from storage.layout import (SECONDARY_DB_FILENAMES, PORTAL_SOURCE_FILENAMES,
+                            STATE_FILENAMES, get_layout)
+
+PRED_FILE_RE = re.compile(r'^pred_([0-9A-Za-z_\u4e00-\u9fa5]+)\.json$')
+_RECHECK_LABELS = {'trap_stats': '陷阱实测', 'shadow_ab': '影子评估',
+                   'selection': '选场口径', 'calibration': '概率校准'}
+
+
+# ---------------------------------------------------------------------------
+# 值规范化 (原 portal_db.py 的纯函数, 收敛到门面内)
+# ---------------------------------------------------------------------------
+
+def _text(value, limit=200):
+    if value is None:
+        return ''
+    return str(value).strip()[:limit]
+
+
+def _num(value, digits=4):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return round(float(value), digits)
+    except (TypeError, ValueError):
+        return None
+
+
+def _top3(value):
+    if isinstance(value, (list, tuple)):
+        return [str(x).split(':')[0] for x in value[:3]]
+    s = _text(value, 120)
+    if not s:
+        return []
+    return [seg.split(':')[0] for seg in s.split() if seg][:3]
+
+
+def _load_json(path):
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def _snapshot_rows(path):
+    data = _load_json(path)
+    if not isinstance(data, dict):
+        return []
+    return [r for r in (data.get('rows') or []) if isinstance(r, dict)]
+
+
+# ---------------------------------------------------------------------------
+# Store — 统一访问门面
+# ---------------------------------------------------------------------------
+
+class Store:
+    """项目统一存储门面; 所有路径与连接经此进入。"""
+
+    def __init__(self, layout=None):
+        self.layout = layout or get_layout()
+
+    # --- 路径解析 ---
+    def _db_path(self, target):
+        if target == ':memory:':
+            return ':memory:'
+        if isinstance(target, Path):
+            return target
+        if isinstance(target, str) and target in self.layout.databases():
+            return self.layout.databases()[target]
+        return Path(target).expanduser().resolve()
+
+    # --- 连接 (复用 storage.sqlite) ---
+    def connect(self, target, *, read_only: bool = False, **kwargs):
+        return sqlite_store.connect(self._db_path(target), read_only=read_only, **kwargs)
+
+    def connection(self, target, **kwargs):
+        return sqlite_store.connection(self._db_path(target), **kwargs)
+
+    # --- 原子 JSON (复用 storage.json_store) ---
+    def read_json(self, rel):
+        return read_json(self.layout.resolve(rel) if not Path(rel).is_absolute() else rel)
+
+    def write_json(self, rel, payload, **kwargs):
+        path = self.layout.resolve(rel) if not Path(rel).is_absolute() else Path(rel)
+        return atomic_write_json(path, payload, **kwargs)
+
+    # --- 布局盘点 ---
+    def databases(self):
+        return self.layout.databases()
+
+    def portal_sources(self):
+        return self.layout.portal_sources()
+
+    def prediction_files(self):
+        return self.layout.prediction_files()
+
+    def layers(self) -> OrderedDict:
+        """存储分层统计 (供门户展示统一存储基础)。"""
+        return OrderedDict([
+            ('primary', {'label': schema.STORAGE_LAYERS['primary'], 'count': 1}),
+            ('secondary', {'label': schema.STORAGE_LAYERS['secondary'],
+                           'count': len(SECONDARY_DB_FILENAMES)}),
+            ('portal_sources', {'label': schema.STORAGE_LAYERS['portal_sources'],
+                                'count': len(PORTAL_SOURCE_FILENAMES)}),
+            ('prediction_files', {'label': schema.STORAGE_LAYERS['prediction_files'],
+                                  'count': len(self.layout.prediction_files())}),
+            ('state_files', {'label': schema.STORAGE_LAYERS['state_files'],
+                             'count': len(STATE_FILENAMES)}),
+        ])
+
+    # --- 子仓储 ---
+    @property
+    def portal(self) -> 'PortalStore':
+        return PortalStore(self)
+
+
+# ---------------------------------------------------------------------------
+# PortalStore — portal.db 正式主库仓储
+# ---------------------------------------------------------------------------
+
+class PortalStore:
+    """统一主库的建库、灌数与只读查询。"""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self.layout = store.layout
+
+    @property
+    def db_path(self) -> Path:
+        return self.layout.primary_db
+
+    # --- 快照导出 (本地有 regression.db 时) ---
+    def export_snapshots(self):
+        """从业务库导出逐场/统计快照; CI 无库时保持不变。"""
+        reg = self.layout.regression_db
+        if not reg.is_file():
+            return
+        try:
+            with self.store.connection('regression', read_only=True,
+                                       row_factory=sqlite3.Row) as conn:
+                vd = []
+                for r in conn.execute(
+                        'SELECT pred_file, match_key, verify_date, match_date, '
+                        'had_result, hhad_result, home_score, away_score, had_hit, '
+                        'hhad_hit, score_hit, roi_return, rps_score, guide_hit, '
+                        'primary_hit, goal_line, total_goals FROM verify_history '
+                        "WHERE pred_file IS NOT NULL AND pred_file != '无'"):
+                    vd.append({
+                        'pf': _text(r['pred_file'], 80), 'mk': _text(r['match_key'], 24),
+                        'vd': _text(r['verify_date'], 16), 'md': _text(r['match_date'], 16),
+                        'hadResult': _text(r['had_result'], 8),
+                        'hhadResult': _text(r['hhad_result'], 12),
+                        'hs': _num(r['home_score'], 0), 'as': _num(r['away_score'], 0),
+                        'hadHit': _num(r['had_hit'], 0), 'hhadHit': _num(r['hhad_hit'], 0),
+                        'scoreHit': _num(r['score_hit'], 0), 'roi': _num(r['roi_return'], 2),
+                        'rps': _num(r['rps_score'], 4), 'guideHit': _num(r['guide_hit'], 0),
+                        'primaryHit': _num(r['primary_hit'], 0),
+                        'goalLine': _text(r['goal_line'], 12), 'tg': _num(r['total_goals'], 0),
+                    })
+                if vd:
+                    atomic_write_json(self.layout.verify_details_snapshot, {
+                        'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                        'source': 'regression.db.verify_history', 'rows': vd,
+                    }, ensure_ascii=False)
+
+                vs = []
+                for r in conn.execute(
+                        'SELECT verify_date, total, has_pred, had_rate, hhad_rate, '
+                        'avg_roi, avg_rps, guide_rate, primary_rate, brier_score '
+                        'FROM verify_stats WHERE has_pred > 0 '
+                        'ORDER BY verify_date DESC LIMIT 40'):
+                    vs.append({
+                        'date': _text(r['verify_date'], 16), 'total': int(r['total'] or 0),
+                        'has_pred': int(r['has_pred'] or 0),
+                        'had_rate': _num(r['had_rate'], 1), 'hhad_rate': _num(r['hhad_rate'], 1),
+                        'roi': _num(r['avg_roi'], 2), 'rps': _num(r['avg_rps'], 4),
+                        'guide_rate': _num(r['guide_rate'], 1),
+                        'primary_rate': _num(r['primary_rate'], 1),
+                        'brier': _num(r['brier_score'], 4),
+                    })
+                if vs:
+                    atomic_write_json(self.layout.verify_stats_snapshot, {
+                        'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                        'source': 'regression.db.verify_stats', 'rows': vs,
+                    }, ensure_ascii=False)
+        except sqlite3.Error:
+            pass
+
+    # --- 灌数 (逐表) ---
+    def _ingest_batches(self, conn):
+        batch_rows, match_rows = [], []
+        for path in self.layout.prediction_files():
+            m = PRED_FILE_RE.match(path.name)
+            if not m:
+                continue
+            data = _load_json(path)
+            if not isinstance(data, dict):
+                continue
+            meta = data.get('meta') or {}
+            results = data.get('results') or {}
+            if not isinstance(meta, dict) or not isinstance(results, dict):
+                continue
+            leagues, singles, dates = set(), 0, set()
+            n_for_batch = 0
+            for key, info in meta.items():
+                if not isinstance(info, dict):
+                    continue
+                res = results.get(key) or {}
+                had = res.get('HAD') or {}
+                hhad = res.get('HHAD') or {}
+                score = res.get('score') or {}
+                goals = res.get('goals') or {}
+                kelly = res.get('kelly') or {}
+                dq = res.get('data_quality') or {}
+                if info.get('betting_single'):
+                    singles += 1
+                league = _text(info.get('league'), 40)
+                if league:
+                    leagues.add(league)
+                mdate = _text(info.get('match_date'), 20)
+                if mdate:
+                    dates.add(mdate)
+                n_for_batch += 1
+                match_rows.append((
+                    m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
+                    _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
+                    _text(had.get('dir'), 8),
+                    had.get('odds') if isinstance(had.get('odds'), (int, float)) else None,
+                    _text(had.get('p'), 24), _text(had.get('conf'), 12),
+                    _text(hhad.get('dir'), 12), _num(hhad.get('handicap'), 1),
+                    _text(hhad.get('p'), 24),
+                    json.dumps(_top3(score.get('top3')), ensure_ascii=False),
+                    _text(score.get('wdl'), 24), _text(score.get('main_dir'), 8),
+                    _num(goals.get('total_expected'), 1), _text(goals.get('over_under'), 16),
+                    _num((kelly.get('HAD') or {}).get('ev'), 2),
+                    _num(res.get('model_agreement'), 3), _num(res.get('difficulty'), 1),
+                    _text(dq.get('quality'), 8),
+                ))
+            mdates = sorted(dates)
+            batch_rows.append((
+                m.group(1), path.name, _text(data.get('saved_at'), 32),
+                mdates[0] if mdates else '', json.dumps(mdates, ensure_ascii=False),
+                n_for_batch, len(leagues), singles,
+            ))
+        conn.executemany(
+            'INSERT OR REPLACE INTO batches(id,file,saved_at,match_date,dates,'
+            'n_matches,n_leagues,n_singles) VALUES(?,?,?,?,?,?,?,?)', batch_rows)
+        conn.executemany(
+            'INSERT OR REPLACE INTO matches(batch_id,no,league,home,away,match_time,'
+            'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,'
+            'top3,wdl,main_dir,total_expected,ou,kelly_ev,agreement,difficulty,dq) '
+            'VALUES(' + ','.join(['?'] * 23) + ')', match_rows)
+        return len(batch_rows), len(match_rows)
+
+    def _ingest_verify_detail(self, conn):
+        rows = []
+        for r in _snapshot_rows(self.layout.verify_details_snapshot):
+            if not (r.get('pf') and r.get('mk')):
+                continue
+            rows.append((
+                r['pf'], r['mk'], r.get('vd'), r.get('md'), r.get('hadResult'),
+                r.get('hhadResult'), r.get('hs'), r.get('as'), r.get('hadHit'),
+                r.get('hhadHit'), r.get('scoreHit'), r.get('roi'), r.get('rps'),
+                r.get('guideHit'), r.get('primaryHit'), r.get('goalLine'), r.get('tg'),
+            ))
+        conn.executemany(
+            'INSERT OR REPLACE INTO verify_detail(pred_file,match_key,verify_date,'
+            'match_date,had_result,hhad_result,home_score,away_score,had_hit,hhad_hit,'
+            'score_hit,roi,rps,guide_hit,primary_hit,goal_line,total_goals) '
+            'VALUES(' + ','.join(['?'] * 17) + ')', rows)
+        return len(rows)
+
+    def _ingest_verify_stats(self, conn):
+        rows = []
+        for r in _snapshot_rows(self.layout.verify_stats_snapshot):
+            if not r.get('date'):
+                continue
+            rows.append((r['date'], r.get('total'), r.get('has_pred'), r.get('had_rate'),
+                         r.get('hhad_rate'), r.get('roi'), r.get('rps'),
+                         r.get('guide_rate'), r.get('primary_rate'), r.get('brier')))
+        conn.executemany(
+            'INSERT OR REPLACE INTO verify_stats(verify_date,total,has_pred,had_rate,'
+            'hhad_rate,roi,rps,guide_rate,primary_rate,brier) '
+            'VALUES(' + ','.join(['?'] * 10) + ')', rows)
+        return len(rows)
+
+    def _ingest_v2(self, conn):
+        data = _load_json(self.layout.v2_backtest)
+        rows = []
+        if isinstance(data, dict):
+            for res in (data.get('results') or [])[:6]:
+                if not isinstance(res, dict):
+                    continue
+                score_map = {}
+                for name, payload in (res.get('scores') or {}).items():
+                    if isinstance(payload, dict):
+                        score_map[name] = {
+                            'logloss': _num(payload.get('logloss')),
+                            'rps': _num(payload.get('rps')),
+                            'accuracy': _num(payload.get('accuracy')),
+                        }
+                rows.append((_text(res.get('market'), 8), int(res.get('n') or 0),
+                             _text(res.get('verdict'), 200),
+                             1 if res.get('historical_gate_passed') else 0,
+                             json.dumps(score_map, ensure_ascii=False)))
+        conn.executemany(
+            'INSERT OR REPLACE INTO v2_backtest(market,n,verdict,gate_passed,scores) '
+            'VALUES(?,?,?,?,?)', rows)
+        return len(rows)
+
+    def _ingest_recheck(self, conn):
+        data = _load_json(self.layout.recheck_report)
+        rows, generated = [], ''
+        if isinstance(data, dict):
+            generated = _text(data.get('generated_at'), 24)
+            for key, payload in (data.get('steps') or {}).items():
+                if isinstance(payload, dict):
+                    rows.append((_RECHECK_LABELS.get(key, key),
+                                 1 if payload.get('ok') else 0,
+                                 _num(payload.get('elapsed_s'))))
+        conn.executemany('INSERT OR REPLACE INTO recheck(label,ok,elapsed_s) VALUES(?,?,?)', rows)
+        if generated:
+            conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                         ('recheck_generated', generated))
+        return len(rows)
+
+    # --- 建库 (走统一迁移框架) ---
+    def build(self, db_path=None, export=True):
+        """从结构化源 (重) 建统一主库, 返回统计 dict。"""
+        db_path = Path(db_path) if db_path else self.db_path
+        if export:
+            self.export_snapshots()
+        if db_path.exists():
+            db_path.unlink()
+        conn = self.store.connect(db_path)
+        try:
+            # 与业务库一致: 事务化 + 校验和台账 + user_version
+            migrations.migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
+            self._ingest_batches(conn)
+            stats = {
+                'batches': conn.execute('SELECT count(*) FROM batches').fetchone()[0],
+                'matches': conn.execute('SELECT count(*) FROM matches').fetchone()[0],
+                'verify_detail': self._ingest_verify_detail(conn),
+                'verify_stats': self._ingest_verify_stats(conn),
+                'v2': self._ingest_v2(conn),
+                'recheck': self._ingest_recheck(conn),
+            }
+            conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                         ('built_at', datetime.now(timezone.utc).isoformat(timespec='seconds')))
+            conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                         ('schema_version', str(schema.PORTAL_SCHEMA_VERSION)))
+            conn.commit()
+        finally:
+            conn.close()
+        return stats
+
+    def ensure(self, db_path=None):
+        """确保主库存在; 不存在则现场建库。"""
+        db_path = Path(db_path) if db_path else self.db_path
+        if not db_path.is_file():
+            return self.build(db_path)
+        return None
+
+    def stats(self, db_path=None):
+        db_path = Path(db_path) if db_path else self.db_path
+        self.ensure(db_path)
+        with self.store.connect(db_path, read_only=True) as conn:
+            return {t: conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0]
+                    for t in schema.PORTAL_TABLES}
+
+    # --- 读库 → 页面 payload (前端结构兼容既有 app.js) ---
+    def read_payload(self, db_path=None):
+        """从统一主库读出构建页面所需的全部数据。"""
+        db_path = Path(db_path) if db_path else self.db_path
+        self.ensure(db_path)
+        conn = self.store.connect(db_path, read_only=True, row_factory=sqlite3.Row)
+        try:
+            vd = {}
+            for r in conn.execute('SELECT * FROM verify_detail'):
+                vd.setdefault(r['pred_file'], {})[r['match_key']] = dict(r)
+
+            batches = []
+            for b in conn.execute(
+                    'SELECT * FROM batches ORDER BY match_date DESC, saved_at DESC, id DESC'):
+                ms = []
+                for m in conn.execute('SELECT * FROM matches WHERE batch_id=? ORDER BY no',
+                                      (b['id'],)):
+                    v = vd.get(b['file'], {}).get(m['no'])
+                    verify = None
+                    if v:
+                        verify = {
+                            'hadResult': v['had_result'], 'hhadResult': v['hhad_result'],
+                            'hs': v['home_score'], 'as': v['away_score'],
+                            'hadHit': v['had_hit'], 'hhadHit': v['hhad_hit'],
+                            'scoreHit': v['score_hit'], 'roi': v['roi'], 'rps': v['rps'],
+                            'guideHit': v['guide_hit'], 'primaryHit': v['primary_hit'],
+                            'goalLine': v['goal_line'], 'tg': v['total_goals'],
+                            'vd': v['verify_date'],
+                        }
+                    try:
+                        top3 = json.loads(m['top3']) if m['top3'] else []
+                    except (ValueError, TypeError):
+                        top3 = []
+                    ms.append({
+                        'no': m['no'], 'league': m['league'], 'home': m['home'],
+                        'away': m['away'], 'time': m['match_time'], 'date': m['match_date'],
+                        'hadDir': m['had_dir'], 'hadOdds': m['had_odds'],
+                        'hadP': m['had_p'], 'conf': m['conf'],
+                        'hhadDir': m['hhad_dir'], 'hhadHandicap': m['hhad_handicap'],
+                        'hhadP': m['hhad_p'], 'top3': top3, 'wdl': m['wdl'],
+                        'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
+                        'ou': m['ou'], 'kellyEv': m['kelly_ev'],
+                        'agreement': m['agreement'], 'difficulty': m['difficulty'],
+                        'dq': m['dq'], 'verify': verify,
+                    })
+                vms = [x['verify'] for x in ms if x['verify']]
+
+                def _rate(field):
+                    vals = [v[field] for v in vms if v.get(field) is not None]
+                    return round(sum(1 for x in vals if x >= 1) / len(vals) * 100, 1) if vals else None
+
+                rois = [v['roi'] for v in vms if v.get('roi') is not None]
+                rpss = [v['rps'] for v in vms if v.get('rps') is not None]
+                backtest = {
+                    'verified': len(vms), 'total': len(ms),
+                    'hadRate': _rate('hadHit'), 'hhadRate': _rate('hhadHit'),
+                    'scoreRate': _rate('scoreHit'),
+                    'avgRoi': round(sum(rois) / len(rois), 2) if rois else None,
+                    'avgRps': round(sum(rpss) / len(rpss), 4) if rpss else None,
+                    'hits': sum(1 for v in vms if (v.get('hadHit') or 0) >= 1),
+                }
+                try:
+                    dates = json.loads(b['dates']) if b['dates'] else []
+                except (ValueError, TypeError):
+                    dates = []
+                batches.append({
+                    'id': b['id'], 'file': b['file'], 'savedAt': b['saved_at'],
+                    'matchDate': b['match_date'], 'dates': dates, 'matches': ms,
+                    'stats': {'count': b['n_matches'], 'leagues': b['n_leagues'],
+                              'singles': b['n_singles']},
+                    'backtest': backtest,
+                })
+
+            verify = []
+            for r in conn.execute('SELECT * FROM verify_stats ORDER BY verify_date DESC'):
+                verify.append({
+                    'date': r['verify_date'], 'total': r['total'], 'has_pred': r['has_pred'],
+                    'had_rate': r['had_rate'], 'hhad_rate': r['hhad_rate'], 'roi': r['roi'],
+                    'rps': r['rps'], 'guide_rate': r['guide_rate'],
+                    'primary_rate': r['primary_rate'], 'brier': r['brier'],
+                })
+            rates = [v['had_rate'] for v in verify if v['had_rate'] is not None]
+            rois = [v['roi'] for v in verify if v['roi'] is not None]
+            verify_summary = {
+                'batches': len(verify),
+                'matches': sum(v['has_pred'] for v in verify),
+                'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
+                'best_rate': max(rates) if rates else None,
+                'avg_roi': round(sum(rois) / len(rois), 2) if rois else None,
+            }
+            v2 = []
+            for r in conn.execute('SELECT * FROM v2_backtest'):
+                try:
+                    scores = json.loads(r['scores']) if r['scores'] else {}
+                except (ValueError, TypeError):
+                    scores = {}
+                v2.append({'market': r['market'], 'n': r['n'], 'verdict': r['verdict'],
+                           'gate_passed': bool(r['gate_passed']), 'scores': scores})
+            recheck = [{'label': r['label'], 'ok': bool(r['ok']), 'elapsed_s': r['elapsed_s']}
+                       for r in conn.execute('SELECT * FROM recheck')]
+            meta = {r['key']: r['value'] for r in conn.execute('SELECT * FROM meta')}
+            table_counts = {t: conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0]
+                            for t in schema.PORTAL_TABLES}
+        finally:
+            conn.close()
+
+        backtest_global = {
+            'verify': verify, 'verify_summary': verify_summary, 'v2': v2,
+            'recheck': recheck, 'recheck_generated': meta.get('recheck_generated'),
+            'available': bool(verify or v2 or recheck),
+        }
+        return {
+            'batches': batches,
+            'backtest': backtest_global,
+            'db': {
+                'tables': table_counts,
+                'table_desc': schema.table_descriptions(),
+                'built_at': meta.get('built_at'),
+                'schema_version': meta.get('schema_version')
+                                  or str(schema.PORTAL_SCHEMA_VERSION),
+                'name': self.db_path.name,
+                'primary': True,
+                'domain': schema.PORTAL_DOMAIN,
+                'layers': dict(self.store.layers()),
+            },
+        }
+
+
+# ---------------------------------------------------------------------------
+# 全局门面单例
+# ---------------------------------------------------------------------------
+
+_STORE: Optional[Store] = None
+
+
+def get_store(layout=None) -> Store:
+    """返回统一门面; 显式传入 layout 时总是新建 (便于测试/多工作区)。"""
+    global _STORE
+    if layout is not None:
+        return Store(layout)
+    if _STORE is None:
+        _STORE = Store()
+    return _STORE

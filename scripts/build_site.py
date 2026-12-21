@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""构建静态门户站点 site/ — 供 GitHub Pages 自动部署 (纯数据库设计)。
+"""构建静态门户站点 site/ — 供 GitHub Pages 自动部署 (统一存储基础)。
 
-纯标准库实现, 无第三方依赖。所有数据来自统一门户库 predictions/portal.db
-(由 scripts/portal_db.py 从结构化源建库), 本脚本只读库渲染, 不再扫描/复制
-任何 HTML、PDF 报告文件。站点只产出 index.html / 404.html / assets / .nojekyll,
-不引用任何外部脚本/字体, 可离线预览。
+纯标准库实现, 无第三方依赖。所有数据来自统一访问门面 storage.store 背后的
+正式主库 predictions/portal.db (由 PortalStore 从结构化源建库), 本脚本只读库
+渲染, 不再扫描/复制任何 HTML、PDF 报告文件。站点只产出 index.html / 404.html
+/ assets / .nojekyll, 不引用任何外部脚本/字体, 可离线预览。
 
 布局: 每个「批次卡片」自包含该批次的全量预测结果与对应回测/验证明细
 (逐场命中标记 + 批次命中率/ROI/RPS 摘要), 另有全局回测总览与数据库档案区。
@@ -28,7 +28,7 @@ SCRIPTS = Path(__file__).resolve().parent
 for _p in (str(ROOT), str(SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import portal_db  # noqa: E402  (scripts/ 与根均可 import)
+from storage import get_store  # noqa: E402  (统一访问门面)
 
 
 def write_assets(out_dir):
@@ -123,6 +123,10 @@ tbody tr:hover{background:rgba(59,91,219,.03)}
 .db-card .n{font-size:24px;font-weight:800;color:var(--brand);margin-top:4px}
 .db-card .d{font-size:11px;color:var(--sub);margin-top:2px}
 .db-note{font-size:12px;color:var(--sub);margin-top:12px;line-height:1.7}
+.db-layers{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.db-layer{border:1px solid var(--line);border-radius:10px;padding:8px 13px;background:var(--chip);font-size:11.5px}
+.db-layer b{font-size:15px;color:var(--brand);margin-right:6px}
+.db-layer span{color:var(--sub)}
 .empty{text-align:center;color:var(--sub);padding:40px;font-size:14px}
 .more{display:block;margin:20px auto 0;padding:10px 26px}
 footer{text-align:center;color:var(--sub);font-size:12px;padding:24px 0 40px;border-top:1px solid var(--line)}
@@ -261,17 +265,26 @@ footer{text-align:center;color:var(--sub);font-size:12px;padding:24px 0 40px;bor
   function renderDb(db){
     var box=document.getElementById('dbinfo');
     if(!db||!db.tables){box.innerHTML='<div class="empty">暂无数据库信息</div>';return}
-    var desc={
+    var fallback={
       batches:'预测批次主表',matches:'全量场次预测明细',verify_detail:'逐场验证命中明细',
       verify_stats:'每日验证统计趋势',v2_backtest:'V2 时间外回测结果',recheck:'定期复查四步结论'
     };
-    var order=['batches','matches','verify_detail','verify_stats','v2_backtest','recheck'];
-    box.innerHTML='<div class="db-grid">'+order.map(function(t){
+    var desc=db.table_desc||fallback, order=Object.keys(desc);
+    var h='<div class="db-grid">'+order.map(function(t){
       return '<div class="db-card"><div class="t"><code>'+esc(t)+'</code></div>'+
-        '<div class="n">'+fmtN(db.tables[t])+'</div><div class="d">'+esc(desc[t]||'')+' · 条记录</div></div>'
-    }).join('')+'</div>'+
-    '<div class="db-note">纯 SQLite 统一门户库 <b>'+esc(db.name||'portal.db')+'</b> · schema v'+esc(db.schema_version||'1')+
-    ' · 构建于 '+esc(db.built_at||'-')+'。门户所有数据(预测/回测/验证)均从该库读取, 不再生成或托管任何 HTML/PDF 报告文件。</div>';
+        '<div class="n">'+fmtN(db.tables[t]||0)+'</div><div class="d">'+esc(desc[t]||'')+' · 条记录</div></div>'
+    }).join('')+'</div>';
+    var layers=db.layers||{}, lk=Object.keys(layers);
+    if(lk.length){
+      h+='<div class="db-layers">'+lk.map(function(k){var l=layers[k]||{};
+        return '<div class="db-layer"><b>'+fmtN(l.count||0)+'</b><span>'+esc(l.label||k)+'</span></div>'
+      }).join('')+'</div>';
+    }
+    h+='<div class="db-note">统一存储基础 · 正式主库 <b>'+esc(db.name||'portal.db')+'</b>'+
+      ' (schema v'+esc(db.schema_version||'1')+', 迁移域 '+esc(db.domain||'portal')+')'+
+      ' · 构建于 '+esc(db.built_at||'-')+'。门户所有数据(预测/回测/验证)均经统一访问门面从该库读取, '+
+      '路径 / schema / 连接由集中式基础层管理, 不再生成或托管任何 HTML/PDF 报告文件。</div>';
+    box.innerHTML=h
   }
   var leagues={};
   batches.forEach(function(b){(b.matches||[]).forEach(function(m){if(m.league)leagues[m.league]=1})});
@@ -315,7 +328,7 @@ def render_index(out_dir, payload):
 <body>
 <header><div class="wrap">
   <h1>⚽ {html.escape(payload['siteName'])}<span class="badge">SQLITE · PREDICTION + BACKTEST</span></h1>
-  <div class="sub">统一门户库驱动 · 每个批次卡片自包含全量预测结果与逐场回测验证 — 由 GitHub Actions 全自动生成发布</div>
+  <div class="sub">统一存储基础层驱动 (portal.db 正式主库) · 每个批次卡片自包含全量预测结果与逐场回测验证 — 由 GitHub Actions 全自动生成发布</div>
 </div></header>
 <main class="wrap">
   <div class="kpis">
@@ -341,10 +354,10 @@ def render_index(out_dir, payload):
   <div class="sec">全局回测与验证 <small>命中率趋势 · 验证明细 · V2 影子 · 定期复查</small></div>
   <div id="backtest"></div>
 
-  <div class="sec">统一数据库档案 <small>portal.db 表结构与记录数</small></div>
+  <div class="sec">统一数据库档案 <small>portal.db 表结构 · 存储分层</small></div>
   <div id="dbinfo"></div>
 </main>
-<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 纯 SQLite 统一门户库</footer>
+<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 统一存储基础 · portal.db 正式主库</footer>
 <script type="application/json" id="site-data">{raw}</script>
 <script src="assets/app.js"></script>
 </body>
@@ -360,9 +373,10 @@ def render_index(out_dir, payload):
 
 
 def build(out_dir, rebuild_db=False):
+    portal = get_store().portal
     if rebuild_db:
-        portal_db.build()
-    payload = portal_db.read_payload()  # 只读统一库, 不再扫描 HTML/PDF 报告
+        portal.build()
+    payload = portal.read_payload()  # 只读统一主库, 不再扫描 HTML/PDF 报告
     payload['siteName'] = '竞彩预测数据中心'
     payload['generatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 

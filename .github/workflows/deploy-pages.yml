@@ -5,6 +5,8 @@ name: deploy-pages
 #   → 结构化快照回写 main → 构建静态门户(只读 portal.db) → 部署 GitHub Pages。
 # 门户不再生成/复制任何 HTML、PDF 报告文件; 所有数据汇入统一库 portal.db,
 # 站点只产出 index.html/404.html/assets/.nojekyll。
+# 统一存储基础层 (storage/) 的代码变更也会触发门户重建, 保证门面/布局/schema
+# 与线上产物始终一致。
 # 境外 runner 访问中国境内辅助数据源多不可达, 故流水线用 --soft 容错:
 # 取数类步骤失败仅告警, build(纯标准库)必成, 保证每次都能产出并部署。
 # 数据回写用 GITHUB_TOKEN, 其推送不触发新工作流(GitHub 内置防循环), 加 [skip ci]
@@ -29,6 +31,7 @@ on:
       - 'scripts/pipeline.py'
       - 'scripts/discover_batches.py'
       - 'scripts/publish_site.py'
+      - 'storage/**'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
     inputs:
