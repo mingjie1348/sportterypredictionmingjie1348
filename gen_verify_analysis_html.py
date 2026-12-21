@@ -19,8 +19,8 @@ gen_verify_analysis_html.py — 直观版验证分析报告生成器 (HTML, 数�
   - 只调整呈现方式, 不修改任何统计口径、权重、阈值或预测逻辑。
   - 所有比率仍由同一批字段直接汇总; 新增的 ROI 盈亏拆分与跨批次趋势
     只是对库里已有 roi_return / verify_stats 的重新组织。
-  - 胜平负存在两种分母: 逐场口径(全部场次) 与 verify_stats 批次口径
-    (排除未开盘场次)。两者均在报告中标注, 不做换算。
+  - 分母统一: 各玩法命中率按「有效判定场次」计算, 未开盘/无方向不计入;
+    verify_stats 落库 pred_den/had_denom/hhad_denom/unopened, 页面直接复用。
 
 记录层说明: verify_history/verify_stats 始终保存「最新 run」(读取逻辑无需改动);
            历史 run 追加在 verify_history_archive/verify_stats_archive,
@@ -31,6 +31,7 @@ import html as _html
 import os
 import sqlite3
 import sys
+from pathlib import Path
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
@@ -56,6 +57,15 @@ def _f(v, nd=1):
         return f'{float(v):.{nd}f}'
     except (TypeError, ValueError):
         return 'N/A'
+
+
+def _row_get(row, key, default=None):
+    """sqlite3.Row 安全取值: 旧库缺列时回退 default。"""
+    try:
+        keys = row.keys()
+    except AttributeError:
+        return default
+    return row[key] if key in keys else default
 
 
 def _pctv(v, nd=1):
@@ -122,12 +132,17 @@ def _mark(v):
 
 
 def _rate_bar(label, hit, tot):
-    pct = (hit / tot * 100) if tot else 0
-    cls = 'rf-hi' if pct >= 60 else ('rf-mid' if pct >= 40 else 'rf-low')
+    pct = (hit / tot * 100) if tot else None
+    pct_text = f'{pct:.1f}%' if pct is not None else 'N/A'
+    if pct is None:
+        cls, width = 'rf-na', 0
+    else:
+        cls = 'rf-hi' if pct >= 60 else ('rf-mid' if pct >= 40 else 'rf-low')
+        width = max(pct, 1.5)
     return (f'<div class="rate"><div class="rlabel">{label}</div>'
-            f'<div class="rtrack" role="img" aria-label="{label} 命中 {hit}/{tot}，{pct:.1f}%">'
-            f'<div class="rfill {cls}" style="width:{max(pct, 1.5):.1f}%"></div></div>'
-            f'<div class="rval"><b>{hit}</b><span>/{tot}</span> · {pct:.1f}%</div></div>')
+            f'<div class="rtrack" role="img" aria-label="{label} 命中 {hit}/{tot}，{pct_text}">'
+            f'<div class="rfill {cls}" style="width:{width:.1f}%"></div></div>'
+            f'<div class="rval"><b>{hit}</b><span>/{tot}</span> · {pct_text}</div></div>')
 
 
 def _pred_line(label, direction, odds, p_str, actual, hit, unopened=False):
@@ -152,12 +167,16 @@ def _pred_line(label, direction, odds, p_str, actual, hit, unopened=False):
 
 def _build_match_card(r):
     state = _row_state(r)
-    score = f"{r['home_score']}-{r['away_score']}"
+    score = (f"{r['home_score']}-{r['away_score']}"
+             if r['home_score'] is not None and r['away_score'] is not None else '比分缺失')
     n_hit = sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] == 1)
+    n_valid = sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] is not None)
     if state == 'unopened':
         card_cls = 'unopened'
     elif r['had_hit'] == 1:
         card_cls = 'win'
+    elif r['had_hit'] is None:
+        card_cls = 'na'
     else:
         card_cls = 'lose'
 
@@ -192,46 +211,65 @@ def _build_match_card(r):
             f'<span class="ms">{score}</span></div>'
             f'{chip}'
             f'<div class="plines">{had_line}{hhad_line}</div>'
-            f'<div class="plays">{plays}<span class="psum">{n_hit}/5 命中</span></div>'
+            f'<div class="plays">{plays}<span class="psum">{n_hit}/{n_valid} 命中</span></div>'
             f'</article>')
 
 
-def _batch_card(s, current_date):
+def _batch_card(s, current_date, denoms=None):
     total = s['total']
     low = total is not None and total < 20
     had_rate = s['had_rate']
-    # 逐场口径: 直接用批次命中数/场次; 与批次 rate 不同则标注
-    alt_html = ''
-    try:
-        disp = int(s['had_hits']) / int(total) * 100
-        if had_rate is not None and abs(disp - float(had_rate)) > 0.05:
-            alt_html = (f'<span class="balt">逐场 {disp:.1f}%（{int(s["had_hits"])}/{total}）</span>')
-    except (TypeError, ValueError, ZeroDivisionError):
-        pass
+    denoms = denoms or {}
+    had_den = _row_get(s, 'had_denom')
+    if had_den is None:
+        had_den = denoms.get('had')
+    hhad_den = _row_get(s, 'hhad_denom')
+    if hhad_den is None:
+        hhad_den = denoms.get('hhad')
+    score_den = _row_get(s, 'score_denom')
+    if score_den is None:
+        score_den = denoms.get('score')
+    tg_den = _row_get(s, 'tg_denom')
+    if tg_den is None:
+        tg_den = denoms.get('tg')
+    hf_den = _row_get(s, 'hf_denom')
+    if hf_den is None:
+        hf_den = denoms.get('hf')
+    unopened = _row_get(s, 'unopened')
     flag = ('<span class="bflag blow">样本不足 · 仅陈列</span>' if low
             else '<span class="bflag">样本充足</span>')
     if s['verify_date'] == current_date:
         flag += '<span class="bflag bcur">本批</span>'
+    had_rate = had_rate if had_den != 0 else None
+    hhad_rate = s['hhad_rate'] if hhad_den != 0 else None
+    score_rate = s['score_rate'] if score_den != 0 else None
+    tg_rate = s['tg_rate'] if tg_den != 0 else None
+    hf_rate = s['hf_rate'] if hf_den != 0 else None
     roi = s['avg_roi']
-    roi_cls = 'neg' if (roi is not None and float(roi) < 0) else 'pos'
+    roi_cls = 'na' if roi is None else ('neg' if float(roi) < 0 else 'pos')
+    roi_text = f'{float(roi):+.1f}%' if roi is not None else 'N/A'
+    unopened_txt = f'<span>未开盘/不可判定 {unopened}</span>' if unopened else ''
+
+    def _den_text(value):
+        return str(value) if value is not None else 'N/A'
+
     return (f'<div class="batch{(" low" if low else "")}">'
             f'<div class="bhead"><b>{s["verify_date"]}</b><span class="bn">{total} 场</span>{flag}</div>'
             f'<div class="bgrid">'
             f'<div><span class="bk">胜平负</span><b>{_pctv(had_rate)}</b>'
-            f'<span class="bs">{s["had_hits"]}/{total}</span>{alt_html}</div>'
-            f'<div><span class="bk">让球</span><b>{_pctv(s["hhad_rate"])}</b>'
-            f'<span class="bs">{s["hhad_hits"]}/{total}</span></div>'
-            f'<div><span class="bk">比分Top3</span><b>{_pctv(s["score_rate"])}</b>'
-            f'<span class="bs">{s["score_hits"]}/{total}</span></div>'
-            f'<div><span class="bk">总进球</span><b>{_pctv(s["tg_rate"])}</b>'
-            f'<span class="bs">{s["tg_hits"]}/{total}</span></div>'
-            f'<div><span class="bk">半全场</span><b>{_pctv(s["hf_rate"])}</b>'
-            f'<span class="bs">{s["hf_hits"]}/{total}</span></div>'
+            f'<span class="bs">{s["had_hits"]}/{_den_text(had_den)}</span></div>'
+            f'<div><span class="bk">让球</span><b>{_pctv(hhad_rate)}</b>'
+            f'<span class="bs">{s["hhad_hits"]}/{_den_text(hhad_den)}</span></div>'
+            f'<div><span class="bk">比分Top3</span><b>{_pctv(score_rate)}</b>'
+            f'<span class="bs">{s["score_hits"]}/{_den_text(score_den)}</span></div>'
+            f'<div><span class="bk">总进球</span><b>{_pctv(tg_rate)}</b>'
+            f'<span class="bs">{s["tg_hits"]}/{_den_text(tg_den)}</span></div>'
+            f'<div><span class="bk">半全场</span><b>{_pctv(hf_rate)}</b>'
+            f'<span class="bs">{s["hf_hits"]}/{_den_text(hf_den)}</span></div>'
             f'</div>'
-            f'<div class="bfoot"><span>ROI <b class="{roi_cls}">'
-            f'{("%+.1f%%" % float(roi)) if roi is not None else "N/A"}</b></span>'
+            f'<div class="bfoot"><span>HAD ROI <b class="{roi_cls}">{roi_text}</b></span>'
             f'<span>Brier {_f(s["brier_score"], 3)}</span>'
-            f'<span>RPS {_f(s["avg_rps"], 3)}</span></div></div>')
+            f'<span>RPS {_f(s["avg_rps"], 3)}</span>{unopened_txt}</div></div>')
 
 
 CSS = """
@@ -258,7 +296,7 @@ h1{font-size:20px;font-weight:800;letter-spacing:.4px}
 .rlabel{font-size:13px;color:#334155;font-weight:600}
 .rtrack{height:14px;background:#eef2f7;border-radius:8px;overflow:hidden}
 .rfill{height:100%;border-radius:8px}
-.rf-hi{background:#16a34a}.rf-mid{background:#f59e0b}.rf-low{background:#dc2626}
+.rf-hi{background:#16a34a}.rf-mid{background:#f59e0b}.rf-low{background:#dc2626}.rf-na{background:#94a3b8}
 .rval{font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rval b{font-size:15px}
 .rval span{color:#94a3b8;margin-left:1px}
@@ -267,7 +305,7 @@ h1{font-size:20px;font-weight:800;letter-spacing:.4px}
 .kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
 .kpi span{font-size:12px;color:#64748b;display:block}
 .kpi em{font-style:normal;display:block;font-size:11.5px;color:#94a3b8;margin-top:2px}
-.pos{color:#15803d}.neg{color:#b91c1c}
+.pos{color:#15803d}.neg{color:#b91c1c}.na{color:#64748b}
 .note{font-size:12px;color:#475569;line-height:1.65;margin-top:10px;padding:9px 11px;
   background:#f8fafc;border-left:3px solid #cbd5e1;border-radius:6px}
 .note.warn{background:#fffbeb;border-left-color:#f59e0b;color:#78350f}
@@ -290,6 +328,7 @@ h1{font-size:20px;font-weight:800;letter-spacing:.4px}
 .tt{color:#475569;font-variant-numeric:tabular-nums}
 .ttrack{height:12px;background:#eef2f7;border-radius:7px;overflow:hidden}
 .tfill{height:100%;background:#1d4ed8;border-radius:7px}
+.tfill.na-fill{background:#94a3b8}
 .tb.low .tfill{background:repeating-linear-gradient(45deg,#93c5fd 0 5px,#bfdbfe 5px 10px)}
 .tv{text-align:right;font-variant-numeric:tabular-nums;color:#0f172a;white-space:nowrap}
 .tv em{font-style:normal;color:#94a3b8;font-size:11px}
@@ -315,6 +354,7 @@ h1{font-size:20px;font-weight:800;letter-spacing:.4px}
 .match.win{background:#f7fdf9;border-color:#bbf7d0}
 .match.lose{background:#fffafa;border-color:#fecdd3}
 .match.unopened{background:#f8fafc;border-style:dashed;border-color:#cbd5e1}
+.match.na{background:#f8fafc;border-color:#cbd5e1}
 .mh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .mk{font-weight:800;font-size:12px;color:#334155;background:#f1f5f9;border-radius:5px;padding:1px 6px}
 .mt{font-weight:600;font-size:13.5px}
@@ -371,7 +411,8 @@ def generate(verify_date=None):
     if not os.path.exists(REGRESSION_DB):
         print(f'[错误] 回归库不存在: {REGRESSION_DB}')
         return None
-    conn = sqlite3.connect(REGRESSION_DB)
+    db_uri = Path(REGRESSION_DB).resolve().as_uri() + '?mode=ro'
+    conn = sqlite3.connect(db_uri, uri=True)
     conn.row_factory = sqlite3.Row
     if verify_date is None:
         verify_date = conn.execute(
@@ -381,12 +422,36 @@ def generate(verify_date=None):
         print('[错误] 回归库无验证数据')
         conn.close()
         return None
-    rows = conn.execute(
-        'SELECT * FROM verify_history WHERE verify_date=? ORDER BY match_key', (verify_date,)).fetchall()
     stats_row = conn.execute(
         'SELECT * FROM verify_stats WHERE verify_date=? ORDER BY id DESC LIMIT 1', (verify_date,)).fetchone()
+    # 同一日期重跑会保留历史场次行; 页面按 verify_stats 的最新 run_id 收敛,
+    # 避免「场次=旧run累积、命中率=新run」两套口径混排。无 run_id 的旧库回退全量。
+    run_id = _row_get(stats_row, 'run_id') if stats_row is not None else None
+    if run_id:
+        rows = conn.execute(
+            'SELECT * FROM verify_history WHERE verify_date=? AND run_id=? ORDER BY match_key',
+            (verify_date, run_id)).fetchall()
+        if not rows:
+            print(f'[错误] {verify_date} 的最新 run {run_id} 无验证场次')
+            conn.close()
+            return None
+    else:
+        rows = conn.execute(
+            'SELECT * FROM verify_history WHERE verify_date=? ORDER BY match_key',
+            (verify_date,)).fetchall()
     # 跨批次趋势: 同一日期只保留最新一条批次统计
     trend_rows = conn.execute('SELECT * FROM verify_stats ORDER BY verify_date, id').fetchall()
+    denom_rows = conn.execute('''
+        SELECT verify_date, run_id, COUNT(had_hit) AS had, COUNT(hhad_hit) AS hhad,
+               COUNT(score_hit) AS score, COUNT(tg_hit) AS tg, COUNT(hf_hit) AS hf
+        FROM verify_history GROUP BY verify_date, run_id''').fetchall()
+    batch_denoms = {
+        (r['verify_date'], r['run_id']): {
+            'had': r['had'], 'hhad': r['hhad'], 'score': r['score'],
+            'tg': r['tg'], 'hf': r['hf'],
+        }
+        for r in denom_rows
+    }
     conn.close()
     if not rows:
         print(f'[错误] {verify_date} 无验证数据')
@@ -395,9 +460,12 @@ def generate(verify_date=None):
     # ---------------- 汇总统计 (口径与改造前完全一致) ----------------
     tot = len(rows)
     hits = {k: sum(1 for r in rows if r[HIT_COLS[k]] == 1) for k in PLAY_KEYS}
+    # 分母统一: 各玩法只统计有有效判定(hit 非 NULL)的场次; 未开盘/无方向不计入
+    denoms = {k: sum(1 for r in rows if r[HIT_COLS[k]] is not None) for k in PLAY_KEYS}
+    unopened_n = tot - denoms['had']
     # 无投注记录(roi_return=NULL, 通常为赔率缺失)不参与 ROI 分母
-    roi_rows = [r for r in rows if r['roi_return'] is not None]
-    roi_pct = (sum(r['roi_return'] for r in roi_rows) / len(roi_rows) * 100) if roi_rows else 0
+    roi_rows = [r for r in rows if r['had_hit'] is not None and r['roi_return'] is not None]
+    roi_pct = (sum(r['roi_return'] for r in roi_rows) / len(roi_rows) * 100) if roi_rows else None
     brier_vals = [r['brier_score'] for r in rows if r['brier_score'] is not None]
     rps_vals = [r['rps_score'] for r in rows if r['rps_score'] is not None]
     ll_vals = [r['log_loss'] for r in rows if r['log_loss'] is not None]
@@ -409,12 +477,16 @@ def generate(verify_date=None):
         brier_note = f'批次口径, n={tot}'
     rps = sum(rps_vals) / len(rps_vals) if rps_vals else None
     logloss = sum(ll_vals) / len(ll_vals) if ll_vals else None
-    had_rate = hits['had'] / tot * 100 if tot else 0
+    had_den = denoms['had']
+    had_rate = hits['had'] / had_den * 100 if had_den else None
+    had_rate_text = _pctv(had_rate)
 
-    # 平局漏点统计 (逻辑保持不变)
-    draw_rows = [r for r in rows if r['actual_had'] == '平' or r['had_result'] == '平']
-    draw_missed = [r for r in draw_rows if r['pred_had_dir'] != '平']
-    w_in_d = [r for r in draw_rows if r['pred_had_dir'] == '胜']  # 预测胜实际平
+    # 平局漏点只统计胜平负已有有效判定的场次。
+    draw_rows = [r for r in rows if r['actual_had'] in ('平', '平局') or r['had_result'] in ('平', '平局')]
+    draw_had_rows = [r for r in draw_rows if r['had_hit'] is not None]
+    draw_hhad_rows = [r for r in draw_rows if r['hhad_hit'] is not None]
+    draw_missed = [r for r in draw_had_rows if r['pred_had_dir'] != '平']
+    w_in_d = [r for r in draw_had_rows if r['pred_had_dir'] == '胜']
 
     # 展示层状态分类与 ROI 盈亏拆分
     states = {'normal': 0, 'unopened': 0, 'no_odds': 0, 'degraded': 0}
@@ -426,21 +498,13 @@ def generate(verify_date=None):
     neg_sum = sum(r['roi_return'] for r in neg_rows)
     net = pos_sum + neg_sum
 
-    # 胜平负两种分母对照 (只标注, 不换算)
-    had_scored = sum(1 for r in rows if r[HIT_COLS['had']] is not None)
+    # 分母说明: 只在本批存在未开盘/无方向场次时提示
     had_note_html = ''
-    if had_scored and had_scored != tot:
-        sys_rate = None
-        if stats_row is not None and stats_row['had_rate'] is not None:
-            sys_rate = float(stats_row['had_rate'])
-        elif had_scored:
-            sys_rate = hits['had'] / had_scored * 100
+    if unopened_n:
         had_note_html = (
-            f'<div class="note warn"><b>胜平负两种分母：</b>本报告逐场口径为 '
-            f'{hits["had"]}/{tot} = {had_rate:.1f}%；'
-            f'verify_stats.had_rate 批次口径为 {hits["had"]}/{had_scored} = '
-            f'{sys_rate:.1f}%（排除 {tot - had_scored} 场未开盘）。'
-            f'两处分母不同，仅标注说明，未改动任何计算。</div>')
+            f'<div class="note warn"><b>命中率分母：</b>各玩法按「有效判定场次」计算，'
+            f'未开盘/无方向或赛果缺失等不可判定场次不计入。本批 {tot} 场中胜平负有效 {had_den} 场'
+            f'（排除 {unopened_n} 场），其余玩法分母见各条。</div>')
 
     # ---------------- 顶部状态条 ----------------
     status_strip = (
@@ -450,29 +514,27 @@ def generate(verify_date=None):
         f'<span class="pill blue">数据降级 {states["degraded"]}</span>')
 
     # ---------------- 命中率条 ----------------
-    rate_rows = ''.join(_rate_bar(PLAY_LABELS[k], hits[k], tot) for k in PLAY_KEYS)
+    rate_rows = ''.join(_rate_bar(PLAY_LABELS[k], hits[k], denoms[k]) for k in PLAY_KEYS)
 
-    roi_cls = 'neg' if roi_pct < 0 else 'pos'
+    roi_cls = 'na' if roi_pct is None else ('neg' if roi_pct < 0 else 'pos')
+    roi_text = 'N/A' if roi_pct is None else f'{roi_pct:+.1f}%'
     brier_n = len(brier_vals) if brier_vals else tot
     rps_n = len(rps_vals) if rps_vals else tot
     kpi_brier = f'{brier:.3f}' if brier is not None else 'N/A'
-    kpi_brier_label = f'Brier（{brier_note}）' if brier_note else 'Brier（越低越好）'
+    kpi_brier_label = f'Brier（本批逐场均值 n={brier_n}）' if not brier_note \
+        else f'Brier（本批逐场缺失，回退批次值 n={tot}）'
     kpi_rps = f'{rps:.3f}' if rps is not None else 'N/A'
     kpi_ll = f'{logloss:.2f}' if logloss is not None else 'N/A'
 
-    if had_scored == tot:
-        had_kpi_note = '逐场口径'
-    elif had_scored:
-        had_kpi_note = f'逐场口径 · 批次 {hits["had"] / had_scored * 100:.1f}%'
-    else:
-        had_kpi_note = '无有效胜平负'
+    had_kpi_note = (f'有效判定 {had_den} 场 · 不可判定 {unopened_n} 场'
+                    if unopened_n else ('有效判定口径（本批全部有效）' if had_den else '无有效判定样本'))
 
     kpi_cards = (
-        f'<div class="kpi"><b class="{roi_cls}">{roi_pct:+.1f}%</b>'
-        f'<span>累计ROI（固定1单位）</span><em>可投注 {len(roi_rows)}/{tot} 场</em></div>'
+        f'<div class="kpi"><b class="{roi_cls}">{roi_text}</b>'
+        f'<span>本批 HAD ROI（固定1单位）</span><em>有效结算 {len(roi_rows)}/{tot} 场</em></div>'
         f'<div class="kpi"><b>{kpi_brier}</b><span>{kpi_brier_label}</span><em>n={brier_n}</em></div>'
         f'<div class="kpi"><b>{kpi_rps}</b><span>RPS（越低越好）</span><em>n={rps_n}</em></div>'
-        f'<div class="kpi"><b>{had_rate:.1f}%</b><span>胜平负 · {hits["had"]}/{tot}</span>'
+        f'<div class="kpi"><b>{had_rate_text}</b><span>胜平负 · {hits["had"]}/{had_den}</span>'
         f'<em>{had_kpi_note}</em></div>')
 
     # ---------------- 命中 vs 收益 ----------------
@@ -491,10 +553,10 @@ def generate(verify_date=None):
         roi_dual = (
             f'<div class="roi-dual">'
             f'<div class="bigbox"><div class="bl">胜平负命中</div>'
-            f'<div class="bv">{hits["had"]}/{tot} · {had_rate:.1f}%</div>'
-            f'<div class="bs">逐场口径；批次口径见上方标注</div></div>'
-            f'<div class="bigbox"><div class="bl">累计 ROI（固定1单位）</div>'
-            f'<div class="bv {roi_cls}">{roi_pct:+.1f}%</div>'
+            f'<div class="bv">{hits["had"]}/{had_den} · {had_rate_text}</div>'
+            f'<div class="bs">有效预测口径（排除未开盘/无方向 {unopened_n} 场）</div></div>'
+            f'<div class="bigbox"><div class="bl">本批 HAD ROI（固定1单位）</div>'
+            f'<div class="bv {roi_cls}">{roi_text}</div>'
             f'<div class="bs">可投注 {len(roi_rows)}/{tot} 场 · 净 {net:+.2f} 单位</div></div>'
             f'</div>'
             f'<div class="split">'
@@ -508,38 +570,37 @@ def generate(verify_date=None):
             f'<div class="note {verdict_cls}"><b>结论：</b>{verdict}</div>'
             f'{sample_note}')
     else:
-        roi_dual = '<div class="note">本批次没有可投注记录（roi_return 全为空），ROI 不适用。</div>'
+        roi_dual = '<div class="note">本批次没有可投注记录（roi_return 全为空），HAD ROI 不适用。</div>'
 
     # ---------------- 跨批次趋势 ----------------
     seen = {}
     for s in trend_rows:
         seen[s['verify_date']] = s
     batches = [seen[d] for d in sorted(seen)]
-    batch_cards = ''.join(_batch_card(s, verify_date) for s in batches)
+    batch_cards = ''.join(
+        _batch_card(s, verify_date, batch_denoms.get((s['verify_date'], _row_get(s, 'run_id')), {}))
+        for s in batches
+    )
 
     trend_bars = ''
     for s in batches:
-        n = s['total'] or 0
-        rate = float(s['had_rate']) if s['had_rate'] is not None else 0
-        low = n < 20
+        n = _row_get(s, 'had_denom')
+        if n is None:
+            n = batch_denoms.get((s['verify_date'], _row_get(s, 'run_id')), {}).get('had')
+        rate = float(s['had_rate']) if s['had_rate'] is not None and n else None
+        rate_text = f'{rate:.1f}%' if rate is not None else 'N/A'
+        width = max(rate, 1.5) if rate is not None else 0
+        n_text = str(n) if n is not None else 'N/A'
+        low = n is not None and n < 20
         trend_bars += (
             f'<div class="tb{(" low" if low else "")}">'
             f'<span class="tt">{s["verify_date"][5:]}</span>'
-            f'<div class="ttrack" role="img" aria-label="{s["verify_date"]} 胜平负批次命中率 {rate:.1f}%">'
-            f'<div class="tfill" style="width:{max(rate, 1.5):.1f}%"></div></div>'
-            f'<span class="tv">{rate:.1f}% <em>n={n}</em></span></div>')
+            f'<div class="ttrack" role="img" aria-label="{s["verify_date"]} 胜平负有效样本命中率 {rate_text}">'
+            f'<div class="tfill{(" na-fill" if rate is None else "")}" style="width:{width:.1f}%"></div></div>'
+            f'<span class="tv">{rate_text} <em>n={n_text}</em></span></div>')
 
-    # 是否出现批次口径与逐场口径不一致 (用于趋势脚注)
-    diff_batch = False
-    for s in batches:
-        try:
-            if s['had_rate'] is not None and abs(int(s['had_hits']) / int(s['total']) * 100
-                                                 - float(s['had_rate'])) > 0.05:
-                diff_batch = True
-        except (TypeError, ValueError, ZeroDivisionError):
-            pass
-    diff_note = ('<div class="note warn">标有「逐场」的批次，'
-                 '批次口径与逐场口径分母不同，仅做标注，未换算。</div>' if diff_batch else '')
+    diff_note = ('<div class="note">跨批次命中率统一按各批次 verify_stats 的有效预测分母展示；'
+                 '趋势柱 n 为该批次胜平负有效样本数。</div>')
 
     # ---------------- 每场卡片 ----------------
     match_cards = ''.join(_build_match_card(r) for r in rows)
@@ -551,33 +612,38 @@ def generate(verify_date=None):
             f"⚠️ <b>平局是最大漏点</b>：{tot} 场中 {len(draw_rows)} 场实际平局"
             f"（{', '.join(_e(r['match_key']) + ' ' + _e(r['home']) for r in draw_rows)}），胜平负漏判 {len(draw_missed)} 场"
             f"{'，「预测胜→实际平」' + str(len(w_in_d)) + ' 次' if w_in_d else ''}。"))
-    # 让球盘判别力
-    hhad_in_draw_hit = sum(1 for r in draw_rows if r['hhad_hit'] == 1)
-    had_in_draw_hit = sum(1 for r in draw_rows if r['had_hit'] == 1)
-    if draw_rows and hhad_in_draw_hit > had_in_draw_hit:
+    # 让球盘判别力: 两种玩法各用自己的有效判定分母。
+    hhad_in_draw_hit = sum(1 for r in draw_hhad_rows if r['hhad_hit'] == 1)
+    had_in_draw_hit = sum(1 for r in draw_had_rows if r['had_hit'] == 1)
+    if draw_hhad_rows and draw_had_rows and hhad_in_draw_hit / len(draw_hhad_rows) > had_in_draw_hit / len(draw_had_rows):
         insights.append(('good',
-            f"✅ <b>让球盘在平局场次判别力更强</b>：平局场次让球命中 {hhad_in_draw_hit}/{len(draw_rows)} "
-            f"vs 胜平负 {had_in_draw_hit}/{len(draw_rows)}——受让盘把强弱拉近，平局窗口天然更高。"))
-    # 穿盘
-    through = [r for r in rows if r['had_hit'] == 1 and r['hhad_hit'] == 0 and abs((r['home_score'] or 0) - (r['away_score'] or 0)) >= 2]
+            f"✅ <b>让球盘在平局场次判别力更强</b>：平局场次让球命中 {hhad_in_draw_hit}/{len(draw_hhad_rows)} "
+            f"vs 胜平负 {had_in_draw_hit}/{len(draw_had_rows)}——两种玩法均按各自有效判定分母统计。"))
+    # 穿盘: 比分缺失时不补 0。
+    through = [r for r in rows if r['had_hit'] == 1 and r['hhad_hit'] == 0
+               and r['home_score'] is not None and r['away_score'] is not None
+               and abs(r['home_score'] - r['away_score']) >= 2]
     if through:
         insights.append(('bad',
             f"⚠️ <b>让球盘大比分穿盘</b>：{', '.join(_e(r['match_key']) + ' ' + _e(r['home']) for r in through)} "
             f"净胜≥2球击穿让球盘预测。"))
-    full_hit = [r for r in rows if sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] == 1) >= 4]
+    full_hit = [r for r in rows
+                if (n_valid := sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] is not None)) >= 4
+                and sum(1 for k in PLAY_KEYS if r[HIT_COLS[k]] == 1) == n_valid]
     if full_hit:
         insights.append(('good',
-            f"✅ <b>高置信度场次可靠</b>：{', '.join(_e(r['match_key']) + ' ' + _e(r['home']) for r in full_hit)} 四中四/五中五。"))
+            f"✅ <b>多玩法全中</b>：{', '.join(_e(r['match_key']) + ' ' + _e(r['home']) for r in full_hit)} "
+            "在至少四个有效玩法中全部命中。"))
     # 命中 vs 收益 (新增展示层结论, 数字全部来自逐场 roi_return)
     if roi_rows:
         if roi_pct < 0:
             insights.append(('bad',
-                f"📉 <b>命中≠盈利</b>：胜平负 {hits['had']}/{tot}（{had_rate:.1f}%），"
+                f"📉 <b>命中≠盈利</b>：胜平负 {hits['had']}/{had_den}（{had_rate_text}），"
                 f"但盈利 {len(pos_rows)} 场共 {pos_sum:+.2f}，亏损 {len(neg_rows)} 场共 {neg_sum:+.2f}，"
                 f"净 {net:+.2f} → ROI {roi_pct:+.1f}%。命中收益不足以覆盖每场 -1.00 的失误成本。"))
         else:
             insights.append(('good',
-                f"📈 <b>命中与收益同向</b>：胜平负 {hits['had']}/{tot}（{had_rate:.1f}%），"
+                f"📈 <b>命中与收益同向</b>：胜平负 {hits['had']}/{had_den}（{had_rate_text}），"
                 f"盈利 {len(pos_rows)} 场共 {pos_sum:+.2f}，亏损 {len(neg_rows)} 场共 {neg_sum:+.2f}，"
                 f"净 {net:+.2f} → ROI {roi_pct:+.1f}%。"))
         if len(roi_rows) < 20:
@@ -591,12 +657,12 @@ def generate(verify_date=None):
     # ---------------- 口径与状态说明 ----------------
     run_id = next((r['run_id'] for r in rows if r['run_id']), '')
     run_txt = f' · run {run_id}' if run_id else ''
-    brier_caliber = (f'逐场均值 n={brier_n}；逐场缺失时回退批次值（{brier_note}）'
-                     if brier_note else f'逐场均值 n={brier_n}')
+    brier_caliber = (f'本批逐场均值 n={brier_n}；逐场缺失时回退批次值（{brier_note}）'
+                     if brier_note else f'本批逐场均值 n={brier_n}')
     legend_html = (
         f'<div class="legend">'
-        f'<div class="lg"><span class="tag">命中率</span><div>分子=该玩法命中场次，分母=本批全部 '
-        f'{tot} 场。胜平负若含未开盘场次，逐场口径与 verify_stats 批次口径不同，已在命中率区标注。</div></div>'
+        f'<div class="lg"><span class="tag">命中率</span><div>分子=该玩法命中场次，分母=该玩法有效判定场次'
+        f'（未开盘/无方向场次不计入，不按 0 兜底）。本批总场次 {tot}，胜平负有效 {had_den}。</div></div>'
         f'<div class="lg"><span class="tag">未开盘</span>'
         f'<div>胜平负无盘口/无方向：<b>不参与胜平负命中统计与 ROI</b>，'
         f'让球、比分、总进球、半全场仍照常评估。</div></div>'
@@ -604,9 +670,9 @@ def generate(verify_date=None):
         f'<div>有预测方向但赔率为 0/空：命中照常判定，<b>但不计入 ROI 的分子分母</b>，'
         f'因此 ROI 的可投注场次数可能小于总场次。</div></div>'
         f'<div class="lg"><span class="tag" style="background:#dbeafe;color:#1e40af">数据降级</span>'
-        f'<div>data_source 为空或含 fallback 标记：按现有字段评估，不推断、不补默认值。</div></div>'
-        f'<div class="lg"><span class="tag">ROI</span><div>逐场 roi_return 求和 / 可投注场次；'
-        f'固定 1 单位，未开盘与赔率缺失场次不计入。</div></div>'
+        f'<div>预测侧 pred_degraded 有降级标记：按现有字段评估，不推断、不补默认值。</div></div>'
+        f'<div class="lg"><span class="tag">ROI</span><div>逐场 roi_return 求和 / 有效结算场次；'
+        f'固定 1 单位，不可判定、未结算与赔率缺失场次不计入。</div></div>'
         f'<div class="lg"><span class="tag">Brier</span><div>{brier_caliber}；'
         f'RPS n={rps_n}{f"，LogLoss {kpi_ll}" if logloss is not None else ""}。</div></div>'
         f'<div class="lg"><span class="tag">字段</span><div>「@」后为预测赔率；'
@@ -663,7 +729,7 @@ def generate(verify_date=None):
     os.makedirs(REPORT_DIR, exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(html)
-    print(f'[报告] 已生成: {out_path} ({tot}场, HAD {hits["had"]}/{tot})')
+    print(f'[报告] 已生成: {out_path} ({tot}场, HAD {hits["had"]}/{had_den})')
     return out_path
 
 

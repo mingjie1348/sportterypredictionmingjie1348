@@ -7,10 +7,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional
 
 from domain.enums import DataSourceName
-from domain.rules import DATA_SOURCE_PRIORITY, sorted_data_sources
+from domain.rules import DATA_SOURCE_PRIORITY
 
 
 class DataSource(ABC):

@@ -14,6 +14,7 @@
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -21,7 +22,6 @@ from datetime import datetime, timedelta, timezone
 
 # ── 北京时间 (UTC+8): 系统时区为UTC, 生成时间显示给用户必须换算北京时间 ──
 _BEIJING_TZ = timezone(timedelta(hours=8))
-from io import BytesIO
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -33,7 +33,33 @@ from reportlab.platypus import (
     PageBreak, Flowable,
 )
 
+from engine.formatting import format_odds_display, format_stars, normalize_odds, stars_to_score
+from engine.xg import xg_source_label
 from pdf_fonts import register_cjk_font
+
+
+def _finite_number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _prob_sort_key(item):
+    probability = _finite_number(item.get('prob'))
+    return probability if probability is not None else -math.inf
+
+
+def _format_percent(value, digits=1):
+    number = _finite_number(value)
+    return f'{number:.{digits}f}%' if number is not None else '—'
+
+
+def _format_signed_percent(value, digits=1):
+    number = _finite_number(value)
+    return f'{number:+.{digits}f}%' if number is not None else '—'
+
 
 # ── 字体注册 ──
 # 复用公共模块 pdf_fonts (优先霞鹜文楷, 缺失回退其他CJK字体), 避免 import 崩溃
@@ -68,7 +94,6 @@ C_GOLD_DARK  = HexColor('#8b6914')
 C_HEADER_BG  = HexColor('#0a1628')
 C_FOOTER_BG  = HexColor('#f0ede6')
 C_PAGE_BG    = HexColor('#f7f5f0')
-C_COVER_BG   = HexColor('#0a1628')
 
 # ====================================================================
 # 页面设置 — 紧凑但保留高端感
@@ -118,18 +143,6 @@ def make_style(name, font='CJK', size=12, leading=None, color=C_TEXT, align=TA_L
     )
 
 S = {
-    # 封面
-    'cover_title': make_style('CoverTitle', bold=True, size=42, leading=52,
-                               color=C_GOLD, align=TA_CENTER, space_after=0),
-    'cover_sub': make_style('CoverSub', bold=True, size=18, leading=26,
-                             color=HexColor('#8899bb'), align=TA_CENTER, space_after=0),
-    'cover_date': make_style('CoverDate', size=16, leading=24,
-                              color=HexColor('#aabbcc'), align=TA_CENTER, space_after=0),
-    'cover_match': make_style('CoverMatch', size=14, leading=22,
-                               color=HexColor('#ccddee'), align=TA_CENTER, space_after=0),
-    'cover_footer': make_style('CoverFooter', size=10, leading=15,
-                                color=HexColor('#667788'), align=TA_CENTER, space_after=0),
-
     # 比赛标识 (无标题栏后直接用)
     'match_badge_title': make_style('MatchBadgeTitle', bold=True, size=14, leading=20,
                                      color=C_GOLD, align=TA_CENTER, space_after=0),
@@ -204,21 +217,18 @@ def extract_match(data, match_id):
 
     had = res.get('HAD', {})
     had_dir = had.get('dir', '?')
-    # P1-4 (Ultra 13.10): odds=None/0(SWOT翻转或档位停售) → 显示"以盘口为准", 不渲染"@0"
-    _had_odds_raw = had.get('odds', '?')
-    had_odds = _had_odds_raw if _had_odds_raw else '以盘口为准'
+    had_odds = format_odds_display(had.get('odds'))
     # 星级口径: 预测文件 HAD.conf = post_swot (SWOT 融合后, 原值 conf_old);
     #          HHAD.conf = pre_swot (SWOT 融合前); 展示不混读、不改写
-    had_conf = had.get('conf', '')
+    had_conf = format_stars(stars_to_score(had.get('conf'))) or '星级缺失'
     had_p = had.get('p', '')
     if isinstance(had_p, str):
         had_p = had_p.replace('%', '')
 
     hhad = res.get('HHAD', {})
     hhad_dir = hhad.get('dir', '?')
-    _hhad_odds_raw = hhad.get('odds', '?')
-    hhad_odds = _hhad_odds_raw if _hhad_odds_raw else '以盘口为准'
-    hhad_conf = hhad.get('conf', '')
+    hhad_odds = format_odds_display(hhad.get('odds'))
+    hhad_conf = format_stars(stars_to_score(hhad.get('conf'))) or '星级缺失'
     hhad_h = hhad.get('handicap', '?')
     hhad_p = hhad.get('p', '')
 
@@ -239,9 +249,12 @@ def extract_match(data, match_id):
     hf_top3 = hf.get('top3', '')
 
     goals = res.get('goals', {})
-    home_xg = goals.get('home_xg', '')
-    away_xg = goals.get('away_xg', '')
-    total_exp = goals.get('total_expected', '')
+    home_expected = goals.get('home_expected')
+    away_expected = goals.get('away_expected')
+    home_xg = goals.get('home_xg')
+    away_xg = goals.get('away_xg')
+    total_exp = goals.get('total_expected')
+    xg_label = xg_source_label(goals.get('xg_source'))
     key_insight = goals.get('key_insight', '')
 
     cmb = res.get('cross_market', {})
@@ -284,8 +297,9 @@ def extract_match(data, match_id):
         'high_top3': high_top3, 'high_dir': high_dir,
         'tg_main': tg_main, 'tg_top3': tg_top3,
         'hf_main': hf_main, 'hf_top3': hf_top3,
+        'home_expected': home_expected, 'away_expected': away_expected,
         'home_xg': home_xg, 'away_xg': away_xg,
-        'total_exp': total_exp, 'key_insight': key_insight,
+        'total_exp': total_exp, 'xg_label': xg_label, 'key_insight': key_insight,
         'primary': primary, 'double_rec': double_rec,
         'hhad_primary': hhad_primary,
         'wdl_picks': wdl_picks,
@@ -313,19 +327,6 @@ def _section_header(label):
         GoldLine(CW, 0.8),
         Spacer(1, 0.5 * mm),
     ]
-
-
-def _detect_primary_insight(m):
-    """从洞察中提取一句关键推荐语 — 完整显示"""
-    ins = m['insight']
-    if not ins:
-        return ''
-    # 不再截断，直接显示完整的第一段
-    for prefix in ['主推', '混合', 'HHAD主推']:
-        idx = ins.find(prefix)
-        if idx >= 0:
-            return ins[idx:]
-    return ins
 
 
 def _build_initial_odds_block(initial):
@@ -452,9 +453,8 @@ def build_match_page(m, page_num, total):
         _hcap_label = '平盘(0球)'
     else:
         _hcap_label = f'盘口{_hcap}' if _hcap is not None else '盘口未知'
-    # P1-4: 赔率无效时"胜平负/让球"行不再显示"@以盘口为准", 改为括号说明
-    _had_odds_disp = f'@{m["had_odds"]}' if isinstance(m["had_odds"], (int, float)) else f'({m["had_odds"]})'
-    _hhad_odds_disp = f'@{m["hhad_odds"]}' if isinstance(m["hhad_odds"], (int, float)) else f'({m["hhad_odds"]})'
+    _had_odds_disp = m['had_odds']
+    _hhad_odds_disp = m['hhad_odds']
     data_rows = [
         _make_row('胜平负', f'{m["had_dir"]}  {_had_odds_disp}    {m["had_conf"]}  ({had_p_clean})'),
         _make_row('让球', f'{m["hhad_dir"]}  {_hhad_odds_disp}    {m["hhad_conf"]}  ({_hcap_label})'),
@@ -463,7 +463,7 @@ def build_match_page(m, page_num, total):
         wdl_clean = m['wdl'].replace('%', '')
         data_rows.append(_make_row('概率分布', f'胜 {wdl_clean}'))
 
-    score_parts = [m['top3_score']]
+    score_parts = ['无星级', m['top3_score']]
     if m['market_gl']:
         over_str = f'大 {m["over_main"]}%' if m['over_main'] else ''
         score_parts.append(f'盘口 {m["market_gl"]} {over_str}')
@@ -472,13 +472,19 @@ def build_match_page(m, page_num, total):
     data_rows.append(_make_row('比分 / 盘口', '  |  '.join(score_parts)))
 
     tg_val = m['tg_top3'] if m['tg_top3'] else m['tg_main']
-    data_rows.append(_make_row('总进球', tg_val))
+    data_rows.append(_make_row('总进球', f'无星级 | {tg_val}' if tg_val else '无星级'))
 
     hf_val = m['hf_top3'] if m['hf_top3'] else m['hf_main']
-    data_rows.append(_make_row('半全场', hf_val))
+    data_rows.append(_make_row('半全场', f'无星级 | {hf_val}' if hf_val else '无星级'))
 
-    xg_val = f'主 {m["home_xg"]}  /  客 {m["away_xg"]}    总 {m["total_exp"]} 球'
-    data_rows.append(_make_row('预期进球', xg_val))
+    def _value(value):
+        return '—' if value is None or value == '' else value
+
+    lambda_val = (f'λ预期(校正后): 主 {_value(m.get("home_expected"))} / '
+                  f'客 {_value(m.get("away_expected"))} / 总 {_value(m.get("total_exp"))} 球')
+    rolling_val = (f'{m.get("xg_label") or xg_source_label(None)}: '
+                   f'主 {_value(m.get("home_xg"))} / 客 {_value(m.get("away_xg"))}')
+    data_rows.append(_make_row('λ / xG口径', lambda_val + '<br/>' + rolling_val))
 
     init_block = _build_initial_odds_block(m['initial'])
     if init_block:
@@ -519,17 +525,16 @@ def build_match_page(m, page_num, total):
     if pri and pri.get('option'):
         opt = pri.get('option', '')
         mk = pri.get('market', '')
-        prob = pri.get('prob', 0)
-        odds = pri.get('odds', 0)
-        ev = pri.get('ev_pct', 0)
+        prob = pri.get('prob')
+        odds = pri.get('odds')
+        ev = pri.get('ev_pct')
         val = '★ 价值之选' if pri.get('value') else ''
         cov = pri.get('coverage', '')
 
         inner = []
         title_row = Table(
-            # P1-4: odds=0/None → "未开盘", 不渲染"@0"
             [[Paragraph('● 主推推荐', S['rec_main']),
-              Paragraph(f'@{odds}' if odds else '未开盘', S['rec_main_odds'])]],
+              Paragraph(format_odds_display(odds), S['rec_main_odds'])]],
             colWidths=[full_w * 0.32, full_w * 0.14]
         )
         title_row.setStyle(TableStyle([
@@ -543,7 +548,7 @@ def build_match_page(m, page_num, total):
         inner.append([title_row])
         # option 已含市场前缀(HHAD让负/HAD胜平双选), 不再重复拼 mk
         inner.append([Paragraph(f'{_hhad_option_label(opt, m["hhad_h"])}', S['rec_main_odds'])])
-        detail_parts = [f'P = {prob:.1f}%', f'EV = {ev:+.1f}%']
+        detail_parts = [f'P = {_format_percent(prob)}', f'EV = {_format_signed_percent(ev)}']
         if val:
             detail_parts.append(val)
         # 添加概率说明
@@ -581,16 +586,15 @@ def build_match_page(m, page_num, total):
         for entry_type, entry in sub_entries:
             opt = entry.get('option', '')
             mk = entry.get('market', '')
-            prob = entry.get('prob', 0)
-            odds = entry.get('odds', 0)
-            ev = entry.get('ev_pct', 0)
+            prob = entry.get('prob')
+            odds = entry.get('odds')
+            ev = entry.get('ev_pct')
             val = '★ 价值之选' if entry.get('value') else ''
             dir_ = entry.get('direction', '')
 
             odds_row = Table(
-                # P1-4: odds=0/None → "未开盘"
                 [[Paragraph(f'{_hhad_option_label(opt, m["hhad_h"])}', S['rec_sub_odds']),
-                  Paragraph(f'@{odds}' if odds else '未开盘', S['rec_sub_odds'])]],
+                  Paragraph(format_odds_display(odds), S['rec_sub_odds'])]],
                 colWidths=[full_w * 0.32, full_w * 0.14]
             )
             odds_row.setStyle(TableStyle([
@@ -602,7 +606,7 @@ def build_match_page(m, page_num, total):
                 ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
             ]))
             inner.append([odds_row])
-            detail_parts = [f'P = {prob:.1f}%', f'EV = {ev:+.1f}%']
+            detail_parts = [f'P = {_format_percent(prob)}', f'EV = {_format_signed_percent(ev)}']
             if val:
                 detail_parts.append(val)
             if dir_:
@@ -644,35 +648,35 @@ def build_match_page(m, page_num, total):
     # 让平直推行
     ldr = m['let_draw_rec']
     if ldr and ldr.get('option') and ldr.get('let_draw_direct'):
-        _ldr_prob = ldr.get('prob', 0)
-        _ldr_odds = ldr.get('odds', 0)
-        _ldr_ev = ldr.get('ev_pct', 0)
+        _ldr_prob = ldr.get('prob')
+        _ldr_odds = ldr.get('odds')
+        _ldr_ev = ldr.get('ev_pct')
         _ldr_label = _hhad_option_label(ldr.get('option', ''), m['hhad_h'])
-        _ldr_odds_disp = f'@{_ldr_odds}' if _ldr_odds else '(未开盘)'  # P1-4
+        _ldr_odds_disp = format_odds_display(_ldr_odds)
         alert_rows.append(Paragraph(
-            f'▲ 让平直推  {_ldr_label} {_ldr_odds_disp}  |  P = {_ldr_prob:.1f}%  |  EV = {_ldr_ev:+.1f}%',
+            f'▲ 让平直推  {_ldr_label} {_ldr_odds_disp}  |  P = {_format_percent(_ldr_prob)}  |  EV = {_format_signed_percent(_ldr_ev)}',
             S['alert_line']))
 
     # 平局关注行 (Ultra 11.18)
     dar = m['draw_attention']
     if dar and dar.get('option') and dar.get('draw_attention'):
-        _dar_prob = dar.get('prob', 0)
+        _dar_prob = dar.get('prob')
         _dar_odds = dar.get('odds')
         _dar_ev = dar.get('ev_pct')
-        _dar_odds_disp = f'@{_dar_odds}' if _dar_odds is not None else '@—(平赔缺失)'
-        _dar_ev_disp = f'{_dar_ev:+.1f}%' if _dar_ev is not None else '—'
+        _dar_odds_disp = format_odds_display(_dar_odds)
+        _dar_ev_disp = _format_signed_percent(_dar_ev)
         alert_rows.append(Paragraph(
-            f'▲ 平局关注  HAD平 {_dar_odds_disp}  |  P = {_dar_prob:.1f}%  |  EV = {_dar_ev_disp}  |  历史平局率≈25%',
+            f'▲ 平局关注  HAD平 {_dar_odds_disp}  |  P = {_format_percent(_dar_prob)}  |  EV = {_dar_ev_disp}  |  历史平局率≈25%',
             S['alert_line_sub']))
 
     # 平局窗口HHAD优先行 (Ultra 11.19) — 平局场次让球盘判别力更强
     if m.get('draw_window_priority'):
         _hhd = m.get('hhad_primary') or {}
         _hhd_dir = _hhd.get('option', '')
-        _hhd_odds = _hhd.get('odds', 0)
-        if _hhd_dir and _hhd_odds and _hhd_odds > 0:
+        _hhd_odds = normalize_odds(_hhd.get('odds'))
+        if _hhd_dir and _hhd_odds is not None:
             _hhd_dir_label = _hhad_option_label(_hhd_dir, m['hhad_h'])
-            _dw_line = f'HHAD参考{_hhd_dir_label}@{_hhd_odds}'
+            _dw_line = f'HHAD参考{_hhd_dir_label}{format_odds_display(_hhd_odds)}'
         else:
             # HHAD主推缺失(未开盘)时, 给出通用让球盘优先提示
             _dw_line = '让球盘未开盘, 平局概率偏高, 注意提防平局'
@@ -705,8 +709,8 @@ def build_match_page(m, page_num, total):
     md_parts = []
     if md:
         for k, v in [('赢2+球', 'win_2plus'), ('赢1球', 'win_1'), ('平局', 'draw'), ('输球', 'lose')]:
-            val = md.get(v, 0)
-            if val:
+            val = _finite_number(md.get(v))
+            if val is not None and val != 0:
                 md_parts.append(f'{k} {val:.1f}%')
 
     # 数据质量/难度一行
@@ -730,7 +734,7 @@ def build_match_page(m, page_num, total):
         _opt = _hhad_option_label(_pri.get('option', ''), m['hhad_h'])
         _mk = _pri.get('market', '')
         _tag = '主推' + (f'[{_mk}]' if _mk else '')
-        _desc = f'{_opt}@{_pri.get("odds",0)}  P={_pri.get("prob",0):.1f}%  EV={_pri.get("ev_pct",0):+.1f}%'
+        _desc = f'{_opt}{format_odds_display(_pri.get("odds"))}  P={_format_percent(_pri.get("prob"))}  EV={_format_signed_percent(_pri.get("ev_pct"))}'
         if _pri.get('value'):
             _desc += ' ★价值'
         verdict_rows.append((_tag, _desc))
@@ -740,7 +744,7 @@ def build_match_page(m, page_num, total):
     if _dr and _dr.get('option'):
         _opt = _hhad_option_label(_dr.get('option', ''), m['hhad_h'])
         _tag = '双选'
-        _desc = f'{_opt}@{_dr.get("odds",0)}  P={_dr.get("prob",0):.1f}%  EV={_dr.get("ev_pct",0):+.1f}%'
+        _desc = f'{_opt}{format_odds_display(_dr.get("odds"))}  P={_format_percent(_dr.get("prob"))}  EV={_format_signed_percent(_dr.get("ev_pct"))}'
         if _dr.get('value'):
             _desc += ' ★价值'
         if _dr.get('direction'):
@@ -751,7 +755,7 @@ def build_match_page(m, page_num, total):
     _hp = m['hhad_primary']
     if _hp and _hp.get('option') and (not _pri or _hp.get('option') != _pri.get('option')):
         _opt = _hhad_option_label(_hp.get('option', ''), m['hhad_h'])
-        _desc = f'{_opt}@{_hp.get("odds",0)}  P={_hp.get("prob",0):.1f}%  EV={_hp.get("ev_pct",0):+.1f}%'
+        _desc = f'{_opt}{format_odds_display(_hp.get("odds"))}  P={_format_percent(_hp.get("prob"))}  EV={_format_signed_percent(_hp.get("ev_pct"))}'
         if _hp.get('value'):
             _desc += ' ★价值'
         verdict_rows.append(('HHAD主推', _desc))
@@ -762,7 +766,7 @@ def build_match_page(m, page_num, total):
         _opt = _hhad_option_label(_ldr.get('option', ''), m['hhad_h'])
         verdict_rows.append((
             '让平直推',
-            f'{_opt}@{_ldr.get("odds",0)}  P={_ldr.get("prob",0):.1f}%  EV={_ldr.get("ev_pct",0):+.1f}%'
+            f'{_opt}{format_odds_display(_ldr.get("odds"))}  P={_format_percent(_ldr.get("prob"))}  EV={_format_signed_percent(_ldr.get("ev_pct"))}'
         ))
 
     # 平局关注
@@ -770,21 +774,21 @@ def build_match_page(m, page_num, total):
     if _dar and _dar.get('option') and _dar.get('draw_attention'):
         _dar_odds_v = _dar.get('odds')
         _dar_ev_v = _dar.get('ev_pct')
-        _dar_odds_txt = f'@{_dar_odds_v}' if _dar_odds_v is not None else '@—(平赔缺失)'
-        _dar_ev_txt = f'{_dar_ev_v:+.1f}%' if _dar_ev_v is not None else '—'
+        _dar_odds_txt = format_odds_display(_dar_odds_v)
+        _dar_ev_txt = _format_signed_percent(_dar_ev_v)
         verdict_rows.append((
             '平局关注',
             f'{_hhad_option_label(_dar.get("option",""), m["hhad_h"])}{_dar_odds_txt}  '
-            f'P={_dar.get("prob",0):.1f}%  EV={_dar_ev_txt}'
+            f'P={_format_percent(_dar.get("prob"))}  EV={_dar_ev_txt}'
         ))
 
     # 平局窗口HHAD优先
     if m.get('draw_window_priority'):
         _hhd = m.get('hhad_primary') or {}
         _hhd_dir = _hhd.get('option', '')
-        _hhd_odds = _hhd.get('odds', 0)
-        if _hhd_dir and _hhd_odds and _hhd_odds > 0:
-            _dw_desc = f'HHAD参考{_hhad_option_label(_hhd_dir, m["hhad_h"])}@{_hhd_odds}'
+        _hhd_odds = normalize_odds(_hhd.get('odds'))
+        if _hhd_dir and _hhd_odds is not None:
+            _dw_desc = f'HHAD参考{_hhad_option_label(_hhd_dir, m["hhad_h"])}{format_odds_display(_hhd_odds)}'
         else:
             _dw_desc = '让球盘未开盘, 平局概率偏高, 注意提防平局'
         verdict_rows.append(('平局窗口', f'HHAD优先  {_dw_desc}'))
@@ -836,16 +840,16 @@ def build_match_page(m, page_num, total):
         if not items:
             continue
         # Ultra 11.24: 按命中率(prob)优先排序, 不再按EV
-        sorted_items = sorted(items, key=lambda x: x.get('prob', -999), reverse=True)
+        sorted_items = sorted(items, key=_prob_sort_key, reverse=True)
         # 命中率最高的选项
         pos = sorted_items[:2]
         parts = []
         for it in pos:
             opt = it.get('option', '?')
-            odd = it.get('odds', '?')
-            p2 = it.get('prob', 0)
-            ev2 = it.get('ev_pct', 0)
-            parts.append(f'{opt}@{odd}  P{p2:.0f}%  EV{ev2:+.0f}%')
+            odd = it.get('odds')
+            p2 = it.get('prob')
+            ev2 = it.get('ev_pct')
+            parts.append(f'{opt}{format_odds_display(odd)}  P{_format_percent(p2, 0)}  EV{_format_signed_percent(ev2, 0)}')
         if parts:
             pool_rows.append([
                 Paragraph(pool_label, S['table_key']),
@@ -853,7 +857,7 @@ def build_match_page(m, page_num, total):
             ])
 
     if pool_rows:
-        story.extend(_section_header('竞彩玩法 命中率优选'))
+        story.extend(_section_header('竞彩玩法 命中率优选（无星级）'))
         pool_header = [Paragraph('玩法', S['table_header']), Paragraph('命中率优选选项', S['table_header'])]
         pool_tbl = Table([pool_header] + pool_rows, colWidths=[full_w * 0.28, full_w * 0.72])
         pool_tbl.setStyle(TableStyle([
@@ -910,18 +914,18 @@ def build_summary_pages(matches):
         for pool_key in ('ttg', 'crs'):
             items = sp.get(pool_key, [])
             if items:
-                best = max(items, key=lambda x: x.get('prob', 0))
+                best = max(items, key=_prob_sort_key)
                 pools[pool_key].append({
                     'mid': m['id'], 'home': m['home'], 'away': m['away'],
                     'opt': best.get('option', '?'),
-                    'odds': best.get('odds', '?'),
-                    'prob': best.get('prob', 0),
-                    'ev': best.get('ev_pct', 0),
+                    'odds': best.get('odds'),
+                    'prob': _finite_number(best.get('prob')),
+                    'ev': _finite_number(best.get('ev_pct')),
                 })
             else:
                 pools[pool_key].append({
                     'mid': m['id'], 'home': m['home'], 'away': m['away'],
-                    'opt': '-', 'odds': '-', 'prob': 0, 'ev': 0,
+                    'opt': '-', 'odds': None, 'prob': None, 'ev': None,
                 })
 
     # 标红样式 (Ultra 11.19): 每页概率最高的场次用红色高亮
@@ -929,8 +933,8 @@ def build_summary_pages(matches):
     _red_key = make_style('TableKeyRed', bold=True, size=12, leading=17, color=C_RED)
 
     for idx, (pool_key, page_title, sub) in enumerate([
-        ('ttg', '总进球概率最高汇总', 'Total Goals — 每场概率最高的总进球选项'),
-        ('crs', '比分概率最高汇总', 'Correct Score — 每场概率最高的比分选项'),
+        ('ttg', '总进球概率最高汇总', 'Total Goals — 每场概率最高的总进球选项（无星级）'),
+        ('crs', '比分概率最高汇总', 'Correct Score — 每场概率最高的比分选项（无星级）'),
     ]):
         # 页首 (两页之间用 PageBreak 分隔)
         if idx > 0:
@@ -942,8 +946,8 @@ def build_summary_pages(matches):
         story.append(Spacer(1, 3 * mm))
 
         # 找出本页所有场次里的概率最高值 (只统计有数据的场次)
-        valid = [e['prob'] for e in pools[pool_key] if e['prob'] > 0]
-        max_prob = max(valid) if valid else 0
+        valid = [e['prob'] for e in pools[pool_key] if e['prob'] is not None]
+        max_prob = max(valid) if valid else None
 
         # 表头
         header = [
@@ -956,16 +960,17 @@ def build_summary_pages(matches):
         ]
         rows = [header]
         for entry in pools[pool_key]:
-            is_hi = entry['prob'] > 0 and abs(entry['prob'] - max_prob) < 1e-9
+            is_hi = (entry['prob'] is not None and max_prob is not None
+                     and abs(entry['prob'] - max_prob) < 1e-9)
             pv = _red_val if is_hi else S['table_val']
             pk = _red_key if is_hi else S['table_val']
             rows.append([
                 Paragraph(str(entry['mid']), pk),
                 Paragraph(f'{entry["home"]} vs {entry["away"]}', pv),
                 Paragraph(str(entry['opt']), pv),
-                Paragraph(str(entry['odds']), pv),
-                Paragraph(f'{entry["prob"]:.1f}%', pv),
-                Paragraph(f'{entry["ev"]:+.1f}%', pv),
+                Paragraph(format_odds_display(entry['odds']), pv),
+                Paragraph(_format_percent(entry['prob']), pv),
+                Paragraph(_format_signed_percent(entry['ev']), pv),
             ])
 
         col_w = [full_w * 0.11, full_w * 0.33, full_w * 0.17, full_w * 0.13, full_w * 0.13, full_w * 0.13]
@@ -1012,7 +1017,7 @@ def _wdl_cell(m):
     优化③ (Ultra 13.11): 模型-市场分歧≥15pp时追加红色警示行"""
     wdl = m.get('wdl_picks') or []
     if wdl:
-        wdl = sorted(wdl, key=lambda x: x.get('prob', 0), reverse=True)
+        wdl = sorted(wdl, key=_prob_sort_key, reverse=True)
         parts = []
         for i, it in enumerate(wdl):
             label = _strip_market(it.get('option', '?'))
@@ -1022,11 +1027,11 @@ def _wdl_cell(m):
         candidates = []
         pb = m.get('primary') or {}
         if pb.get('option'):
-            candidates.append((pb.get('prob', 0), _strip_market(pb.get('option'))))
+            candidates.append((pb.get('prob'), _strip_market(pb.get('option'))))
         hpb = m.get('hhad_primary') or {}
         if hpb.get('option'):
-            candidates.append((hpb.get('prob', 0), _strip_market(hpb.get('option'))))
-        candidates.sort(key=lambda x: x[0], reverse=True)
+            candidates.append((hpb.get('prob'), _strip_market(hpb.get('option'))))
+        candidates.sort(key=lambda x: _prob_sort_key({'prob': x[0]}), reverse=True)
         parts = []
         for i, (_, label) in enumerate(candidates):
             parts.append(_hl(label) if i == 0 else label)
@@ -1035,9 +1040,12 @@ def _wdl_cell(m):
     md = m.get('market_divergence')
     if md and md.get('flagged'):
         arrow = '⇄' if md.get('dir_conflict') else '±'
+        market_prob = _format_percent(md.get('market_prob'), 0)
+        max_diff = _finite_number(md.get('max_diff_pp'))
+        diff_text = f'{max_diff:.0f}pp' if max_diff is not None else '—'
         base += (f'<br/><font name="CJKBold" color="#dc2626" size="9.5">'
-                 f'⚠️{arrow}市场{md.get("market_dir", "?")}{md.get("market_prob", 0):.0f}%'
-                 f' 分歧{md.get("max_diff_pp", 0):.0f}pp</font>')
+                 f'⚠️{arrow}市场{md.get("market_dir", "?")}{market_prob}'
+                 f' 分歧{diff_text}</font>')
     # Ultra 13.12: 庄家意图行 — 资金动量×模型方向 (绿=确认 黄=警惕 红=弃赛)
     bk = m.get('bookmaker_intent')
     if bk and bk.get('tier') not in (None, 'neutral'):
@@ -1048,7 +1056,7 @@ def _wdl_cell(m):
               'caution': '💰⚠️', 'fade': '💰🚫'}.get(_t, '💰')
         base += (f'<br/><font name="CJKBold" color="{_c}" size="9.5">'
                  f'{_e}资金{bk.get("tier_label", "")}'
-                 f'({bk.get("model_move_rel_pct", 0):+.1f}%)</font>')
+                 f'({_format_signed_percent(bk.get("model_move_rel_pct"))})</font>')
     return base
 
 
@@ -1062,7 +1070,7 @@ def _pool_cell(items, max_n=2):
     内部按prob降序排序, 不依赖JSON存储顺序 (数据可能为改版前旧排序)"""
     if not items:
         return '-'
-    items = sorted(items, key=lambda x: x.get('prob', 0), reverse=True)
+    items = sorted(items, key=_prob_sort_key, reverse=True)
     parts = []
     for i, it in enumerate(items[:max_n]):
         label = _strip_market(it.get('option', '?'))
@@ -1151,91 +1159,18 @@ def build_overview_pages(matches, match_date=''):
         ('LINEABOVE', (0, 1), (-1, 1), 0.5, C_GOLD),
     ]))
     story.append(tbl)
+    story.append(Spacer(1, 2 * mm))
+    story.append(Paragraph('总进球 / 半全场 / 比分：生产口径无星级，按模型概率展示。',
+                           S['match_info']))
+    xg_counts = {}
+    for match in matches:
+        label = match.get('xg_label') or xg_source_label(None)
+        xg_counts[label] = xg_counts.get(label, 0) + 1
+    xg_summary = ' / '.join(f'{label} {count}场' for label, count in xg_counts.items())
+    real_n = xg_counts.get(xg_source_label('real'), 0)
+    story.append(Paragraph(f'xG口径: {xg_summary}；using_xg=True {real_n}/{len(matches)}。',
+                           S['match_info']))
     return story
-
-
-def _measure_cover_pages(elements):
-    """测量封面元素实际占用页数。
-
-    注意: reportlab 的 build() 会消费(清空)传入的 story, 故测量一律传 deepcopy 副本。
-    """
-    import copy as _copy
-    _buff = BytesIO()
-    _tdoc = SimpleDocTemplate(
-        _buff, pagesize=A4,
-        leftMargin=LM, rightMargin=RM,
-        topMargin=TM, bottomMargin=BM,
-    )
-    _p = [1]
-    def _cb(_c, _d):
-        if _d.page > _p[0]:
-            _p[0] = _d.page
-    _tdoc.build(_copy.deepcopy(elements), onFirstPage=_cb, onLaterPages=_cb)
-    return _p[0]
-
-
-def build_cover_story(matches, match_date, total):
-    """构建封面内容, 返回 (story, cover_pages)。
-
-    封面不设显式 PageBreak, 比赛多时会自动分页溢出到第2+/N页。
-    为保证**每个封面页顶部都有留白**(避免续页第一行压到顶部金线),
-    这里逐行测量、手动在每页开头插入 50mm 顶部 Spacer 后分页。
-    """
-    # 第一页头部块 (标题/日期/共N场)
-    head = []
-    head.append(Paragraph('竞彩足球预测', S['cover_title']))
-    head.append(Spacer(1, 3 * mm))
-
-    gold_line_tbl = Table([['']], colWidths=[CW * 0.35])
-    gold_line_tbl.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), C_GOLD),
-        ('TOPPADDING', (0, 0), (-1, -1), 1),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
-    ]))
-    gl_wrap = Table([[gold_line_tbl]], colWidths=[CW])
-    gl_wrap.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
-    head.append(gl_wrap)
-    head.append(Spacer(1, 6 * mm))
-
-    head.append(Paragraph(f'{match_date}', S['cover_sub']))
-    head.append(Spacer(1, 2 * mm))
-    head.append(Paragraph(f'共 {total} 场比赛', S['cover_date']))
-    head.append(Spacer(1, 10 * mm))
-
-    # 比赛行
-    rows = []
-    for m in matches:
-        line = f'{m["id"]:>8s}    {m["home"]}  vs  {m["away"]}    —  {m["league"]}'
-        rows.append(Paragraph(line, S['cover_match']))
-        rows.append(Spacer(1, 1.5 * mm))
-
-    # 页脚 (仅最后一页)
-    foot = []
-    foot.append(Spacer(1, 35 * mm))
-    foot.append(Paragraph(f'生成时间: {datetime.now(_BEIJING_TZ).strftime("%Y-%m-%d %H:%M")}', S['cover_footer']))
-    foot.append(Paragraph('数据来源: 500.com / Nowscore  |  仅供参考 理性购彩', S['cover_footer']))
-
-    # 逐页组装: 每页顶部统一 50mm 留白, 避免续页第一行压到金线
-    story = []
-    current = [Spacer(1, 50 * mm)] + head
-    cur_page = 1
-    for row in rows:
-        trial = current + [row]
-        if _measure_cover_pages(trial) > cur_page:
-            # 当前页放不下此行 → 收尾当前页, 开新页(也带顶部留白)
-            story.extend(current)
-            story.append(PageBreak())
-            current = [Spacer(1, 50 * mm), row]
-            cur_page += 1
-        else:
-            current = trial
-
-    story.extend(current)
-    story.extend(foot)
-
-    # 修正 cover_pages (页脚可能使末页溢出)
-    cover_pages = _measure_cover_pages(story)
-    return story, cover_pages
 
 
 # ====================================================================
@@ -1245,19 +1180,6 @@ def draw_page_bg(canvas, doc):
     canvas.saveState()
     canvas.setFillColor(C_PAGE_BG)
     canvas.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
-    canvas.restoreState()
-
-
-def draw_cover_bg(canvas, doc):
-    canvas.saveState()
-    canvas.setFillColor(C_COVER_BG)
-    canvas.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
-    canvas.setStrokeColor(C_GOLD)
-    canvas.setLineWidth(0.5)
-    canvas.line(20, PAGE_H - 25, PAGE_W - 20, PAGE_H - 25)
-    canvas.line(20, PAGE_H - 30, PAGE_W - 20, PAGE_H - 30)
-    canvas.line(20, 20, PAGE_W - 20, 20)
-    canvas.line(20, 25, PAGE_W - 20, 25)
     canvas.restoreState()
 
 
@@ -1277,8 +1199,6 @@ def generate_pdf(data, output_path):
 
     if not match_date:
         match_date = '待定'
-
-    total = len(matches)
 
     doc = SimpleDocTemplate(
         output_path,

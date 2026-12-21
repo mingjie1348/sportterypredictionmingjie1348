@@ -148,7 +148,3 @@ def classify(status, headers=None, text='', url_type='html', expect_json=False):
 
     # 5. 正常 (结构是否变更由调用方用 DOM 锚点判断)
     return out
-
-
-def is_blocked(result):
-    return bool(result and result.get('is_blocked'))

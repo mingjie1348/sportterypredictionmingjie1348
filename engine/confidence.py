@@ -106,7 +106,6 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     _xg_away = ctx['_xg_away']
     scores = ctx['scores']
     model_agreement = ctx['model_agreement']
-    hhad = ctx['hhad']
     had_dir = ctx['had_dir']
     hhad_dir = ctx['hhad_dir']
     odds = ctx['odds']
@@ -333,8 +332,8 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     # 升级10: 置信度 ECE 校准封顶
     if mu and upgrades and upgrades.get('conf_ece') and upg_params and upg_params.get('conf_calibrator'):
         try:
-            _sp_had = sorted(had_probs, reverse=True)
-            _delta = _sp_had[0] - _sp_had[1]
+            _delta = had_probs[had_min_idx] - max(
+                p for i, p in enumerate(had_probs) if i != had_min_idx)
             _exp_hit = mu.calibrated_confidence(_delta, upg_params['conf_calibrator'])
             if _exp_hit is not None:
                 _ece_cap = (5.0 if _exp_hit >= 0.65 else

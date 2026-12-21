@@ -22,8 +22,7 @@
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass
 import re
 from difflib import SequenceMatcher
 
@@ -455,20 +454,3 @@ def find_best_match_with_learning(target: MatchFingerprint, candidates: list[Mat
         return i, ctx_score, learned
 
     return None, 0.0, learned
-
-
-# ============================================================
-# 便捷方法: 兼容旧接口
-# ============================================================
-
-def team_match(sp_name: str, other_name: str) -> float:
-    """单队名匹配 (兼容旧 _team_match 接口, 返回 float 而非 bool)
-
-    use: score = team_match("艾卜哈", "艾卜哈")  # 1.0
-    """
-    return _team_name_similarity(sp_name, other_name)
-
-
-def team_match_bool(sp_name: str, other_name: str, threshold: float = 0.4) -> bool:
-    """单队名匹配 (兼容旧 _team_match 接口, 返回 bool)"""
-    return _team_name_similarity(sp_name, other_name) >= threshold

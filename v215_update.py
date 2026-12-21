@@ -44,11 +44,94 @@ import sys, os, json, re, time
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from engine.formatting import format_odds_display, format_stars, normalize_odds, stars_to_score
+from storage.json_store import atomic_write_json
+
 # ── 北京时间时间戳 (Ultra 11.19): 系统时区为UTC, 显示给用户/写入saved_at必须用北京时间(UTC+8) ──
 _BEIJING_TZ = timezone(timedelta(hours=8))
 def bjnow_str():
     """返回北京时间字符串 '%Y-%m-%d %H:%M:%S'"""
     return datetime.now(_BEIJING_TZ).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def _beijing_datetime(now=None):
+    current = now or datetime.now(_BEIJING_TZ)
+    if current.tzinfo is None:
+        return current.replace(tzinfo=_BEIJING_TZ)
+    return current.astimezone(_BEIJING_TZ)
+
+
+def _cache_is_fresh(entry, now=None):
+    """只认场次级 cached_at，且仅接受北京时间 24 小时内的非未来时间。"""
+    if not isinstance(entry, dict):
+        return False
+    try:
+        cached_at = datetime.strptime(
+            str(entry.get('cached_at') or ''), '%Y-%m-%d %H:%M:%S'
+        ).replace(tzinfo=_BEIJING_TZ)
+    except (TypeError, ValueError):
+        return False
+    age_seconds = (_beijing_datetime(now) - cached_at).total_seconds()
+    return 0 <= age_seconds < 24 * 3600
+
+
+def _prekickoff_status(entry, now=None):
+    """返回 (是否允许更新, 拒绝原因)，拒绝日期缺失、已过期或已开赛场次。"""
+    if not isinstance(entry, dict):
+        return False, '场次信息缺失'
+    date_text = str(entry.get('match_date') or '').strip()
+    try:
+        match_date = datetime.strptime(date_text, '%Y-%m-%d').date()
+    except ValueError:
+        return False, '比赛日期缺失或非法'
+
+    current = _beijing_datetime(now)
+    if match_date < current.date():
+        return False, '比赛日期已过'
+    if match_date > current.date():
+        return True, ''
+
+    time_text = str(entry.get('match_time') or '').strip()
+    time_format = '%H:%M:%S' if time_text.count(':') == 2 else '%H:%M'
+    try:
+        match_time = datetime.strptime(time_text, time_format).time()
+    except ValueError:
+        return False, '今日场次缺少有效开赛时间'
+    kickoff = datetime.combine(match_date, match_time, tzinfo=_BEIJING_TZ)
+    if current >= kickoff:
+        return False, '已到开赛时间'
+    return True, ''
+
+
+def _partition_prekickoff(keys, meta, now=None):
+    """把场次划分为可更新与已拦截，保留每场拒绝原因。"""
+    eligible, blocked = [], {}
+    for key in keys:
+        allowed, reason = _prekickoff_status((meta or {}).get(key) or {}, now)
+        if allowed:
+            eligible.append(key)
+        else:
+            blocked[key] = reason
+    return eligible, blocked
+
+
+def _resolve_shuju(cached_entry, fid, fetcher):
+    """新鲜缓存可直接复用；过期缓存刷新失败时显式返回空数据。"""
+    entry = cached_entry if isinstance(cached_entry, dict) else {}
+    cached_shuju = entry.get('shuju') or {}
+    if not isinstance(cached_shuju, dict):
+        cached_shuju = {}
+    if cached_shuju and _cache_is_fresh(entry):
+        return dict(cached_shuju), True, ''
+    try:
+        refreshed = fetcher(fid) or {}
+    except Exception as exc:
+        return {}, False, str(exc)
+    if not isinstance(refreshed, dict):
+        return {}, False, '近况刷新返回格式无效的数据'
+    if not refreshed:
+        return {}, False, '近况刷新返回空数据'
+    return refreshed, False, ''
 
 # Import prediction functions from main script
 # Ultra-Opt: 通用路径 (旧版硬编码 '/workspace')
@@ -67,7 +150,6 @@ from v215_e2e import (
     predict_match,
     estimate_tokens,
     fmt_size,
-    stars_to_score,
 )
 
 PREDICTIONS_DIR = os.path.join(_WORKSPACE, 'predictions')
@@ -160,6 +242,9 @@ def find_prediction_file(date_str, match_numbers):
     3. 体彩周几基于开盘日(businessDate)而非比赛日(matchDate),
        预测文件名中的周几可能与日期推算的周几不同, 因此不做周几精确过滤
 
+    只匹配 date_str 对应的预测文件, 不跨日期回退, 避免同编号场次串档。
+    match_numbers 为空时返回该日期文件内全部场次。
+
     返回: (pred_data, file_path, found_keys) 或 (None, None, [])
       found_keys: 文件中匹配到的完整key列表 (如 ['周一201', '周一202'])
     """
@@ -202,8 +287,8 @@ def find_prediction_file(date_str, match_numbers):
                 with open(pred_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 results = data.get('results', {})
-                # 按编号后3位匹配 (不做周几过滤, 因为体彩周几=开盘日≠比赛日)
-                found = [k for k in results if k[-3:] in match_numbers]
+                # 按编号后3位匹配; 未给编号表示更新该日期文件内全部场次。
+                found = [k for k in results if not match_numbers or k[-3:] in match_numbers]
                 if len(found) > best_hits:
                     best_hits = len(found)
                     best_data, best_file, best_found = data, pred_file, found
@@ -215,27 +300,7 @@ def find_prediction_file(date_str, match_numbers):
         print(f"  [匹配] 在 {os.path.basename(best_file)} 中找到 {len(best_found)} 场: {best_found}")
         return best_data, best_file, best_found
 
-    # 回退: 扫描所有预测文件 (按时间倒序)
-    if not os.path.exists(PREDICTIONS_DIR):
-        return None, None, []
-
-    pred_files = sorted(
-        [f for f in os.listdir(PREDICTIONS_DIR) if f.startswith('pred_') and f.endswith('.json')],
-        reverse=True
-    )
-    for pf in pred_files:
-        filepath = os.path.join(PREDICTIONS_DIR, pf)
-        try:
-            with open(filepath, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            results = data.get('results', {})
-            found = [k for k in results if k[-3:] in match_numbers]
-            if found:
-                print(f"  [匹配] 在 {pf} 中找到 {len(found)} 场: {found}")
-                return data, filepath, found
-        except:
-            continue
-
+    # 指定日期后不扫描其他日期, 避免把同编号场次更新到错误批次。
     return None, None, []
 
 
@@ -294,6 +359,8 @@ def compare_predictions(old_pred, new_pred, history=None):
          {'field': 'HAD.dir', 'old': '平', 'new': '胜', 'type': '方向变化'}]
       trend_info: {'direction': '强化/弱化/稳定/反转', 'details': [...]}
     """
+    old_pred = old_pred or {}
+    new_pred = new_pred or {}
     changes = []
 
     def add_change(field, old_val, new_val, change_type='变化'):
@@ -305,20 +372,30 @@ def compare_predictions(old_pred, new_pred, history=None):
                 'type': change_type,
             })
 
+    def odds_change_value(value):
+        return value if normalize_odds(value) is not None else '赔率缺失'
+
+    def stars_change_value(value):
+        return value if stars_to_score(value) is not None else '星级缺失'
+
     # HAD对比 (Ultra 13.8: null 防护同 initial)
     old_had = old_pred.get('HAD') or {}
     new_had = new_pred.get('HAD') or {}
     add_change('HAD方向', old_had.get('dir', ''), new_had.get('dir', ''), '方向变化')
-    add_change('HAD赔率', old_had.get('odds', ''), new_had.get('odds', ''), '赔率变化')
-    add_change('HAD星级', old_had.get('conf', ''), new_had.get('conf', ''), '星级变化')
+    add_change('HAD赔率', odds_change_value(old_had.get('odds')),
+               odds_change_value(new_had.get('odds')), '赔率变化')
+    add_change('HAD星级', stars_change_value(old_had.get('conf')),
+               stars_change_value(new_had.get('conf')), '星级变化')
     add_change('HAD概率', old_had.get('p', ''), new_had.get('p', ''), '概率变化')
 
     # HHAD对比
     old_hhad = old_pred.get('HHAD') or {}
     new_hhad = new_pred.get('HHAD') or {}
     add_change('HHAD方向', old_hhad.get('dir', ''), new_hhad.get('dir', ''), '方向变化')
-    add_change('HHAD赔率', old_hhad.get('odds', ''), new_hhad.get('odds', ''), '赔率变化')
-    add_change('HHAD星级', old_hhad.get('conf', ''), new_hhad.get('conf', ''), '星级变化')
+    add_change('HHAD赔率', odds_change_value(old_hhad.get('odds')),
+               odds_change_value(new_hhad.get('odds')), '赔率变化')
+    add_change('HHAD星级', stars_change_value(old_hhad.get('conf')),
+               stars_change_value(new_hhad.get('conf')), '星级变化')
 
     # 初赔对比 (Ultra 13.8: JSON null 防护 — initial/score 等字段存为 null 时
     # .get(key, {}) 返回 None, 直接 .get() 崩溃; 500.com降级场次常见)
@@ -341,31 +418,31 @@ def compare_predictions(old_pred, new_pred, history=None):
     add_change('半全场主推', old_hf.get('main', ''), new_hf.get('main', ''), '半全场变化')
 
     # 总进球数对比 (Pro 3.2)
-    old_tg = old_pred.get('total_goals', {})
-    new_tg = new_pred.get('total_goals', {})
+    old_tg = old_pred.get('total_goals') or {}
+    new_tg = new_pred.get('total_goals') or {}
     add_change('总进球主推', old_tg.get('main', ''), new_tg.get('main', ''), '总进球变化')
 
     # λ值对比
     add_change('λ值', old_pred.get('lam', ''), new_pred.get('lam', ''), '参数变化')
 
     # 跨玩法推荐对比 (Pro 3.9)
-    old_cm = old_pred.get('cross_market', {})
-    new_cm = new_pred.get('cross_market', {})
-    old_pb = old_cm.get('primary_bet', {})
-    new_pb = new_cm.get('primary_bet', {})
+    old_cm = old_pred.get('cross_market') or {}
+    new_cm = new_pred.get('cross_market') or {}
+    old_pb = old_cm.get('primary_bet') or {}
+    new_pb = new_cm.get('primary_bet') or {}
     if old_pb and new_pb:
         add_change('主推选项', old_pb.get('option', ''), new_pb.get('option', ''), '推荐变化')
         add_change('主推概率', old_pb.get('prob', ''), new_pb.get('prob', ''), '概率变化')
-    old_hpb = old_cm.get('hhad_primary_bet', {})
-    new_hpb = new_cm.get('hhad_primary_bet', {})
+    old_hpb = old_cm.get('hhad_primary_bet') or {}
+    new_hpb = new_cm.get('hhad_primary_bet') or {}
     if old_hpb and new_hpb:
         add_change('HHAD主推', old_hpb.get('option', ''), new_hpb.get('option', ''), '推荐变化')
-    old_pdb = old_cm.get('pure_direction_bet', {})
-    new_pdb = new_cm.get('pure_direction_bet', {})
+    old_pdb = old_cm.get('pure_direction_bet') or {}
+    new_pdb = new_cm.get('pure_direction_bet') or {}
     if old_pdb and new_pdb:
         add_change('纯方向', old_pdb.get('option', ''), new_pdb.get('option', ''), '推荐变化')
-    old_dr = old_cm.get('double_recommend', {})
-    new_dr = new_cm.get('double_recommend', {})
+    old_dr = old_cm.get('double_recommend') or {}
+    new_dr = new_cm.get('double_recommend') or {}
     if old_dr and new_dr:
         add_change('双选保险', old_dr.get('option', ''), new_dr.get('option', ''), '推荐变化')
 
@@ -374,26 +451,23 @@ def compare_predictions(old_pred, new_pred, history=None):
     trend_direction = '稳定'
 
     # HAD赔率趋势
-    old_had_odds = old_pred.get('HAD', {}).get('odds', 0)
-    new_had_odds = new_pred.get('HAD', {}).get('odds', 0)
-    if isinstance(old_had_odds, (int, float)) and isinstance(new_had_odds, (int, float)):
-        if old_had_odds > 0:
-            change_pct = (new_had_odds - old_had_odds) / old_had_odds * 100
-            if abs(change_pct) > 2:
-                trend_details.append(f"HAD赔率{'↑' if change_pct > 0 else '↓'}{abs(change_pct):.1f}%")
-                trend_direction = '弱化' if change_pct > 0 else '强化'
+    old_had_odds = normalize_odds(old_had.get('odds'))
+    new_had_odds = normalize_odds(new_had.get('odds'))
+    if old_had_odds is not None and new_had_odds is not None:
+        change_pct = (new_had_odds - old_had_odds) / old_had_odds * 100
+        if abs(change_pct) > 2:
+            trend_details.append(f"HAD赔率{'↑' if change_pct > 0 else '↓'}{abs(change_pct):.1f}%")
+            trend_direction = '弱化' if change_pct > 0 else '强化'
 
     # 方向是否反转 (修复: 排除"未开盘"→"胜/平/负"这类开盘事件)
-    old_had_dir = old_pred.get('HAD', {}).get('dir', '')
-    new_had_dir = new_pred.get('HAD', {}).get('dir', '')
+    old_had_dir = old_had.get('dir', '')
+    new_had_dir = new_had.get('dir', '')
     if (old_had_dir and new_had_dir and old_had_dir != new_had_dir
             and '未开' not in old_had_dir and '未开' not in new_had_dir):
         trend_direction = '反转'
         trend_details.append(f"⚠️ HAD方向 {old_had_dir}→{new_had_dir}")
 
     # 初赔变化趋势
-    old_init = old_pred.get('initial', {})
-    new_init = new_pred.get('initial', {})
     if old_init.get('ouzhi_now') and new_init.get('ouzhi_now'):
         # 提取欧指主胜赔率
         try:
@@ -408,6 +482,8 @@ def compare_predictions(old_pred, new_pred, history=None):
     # Ultra 11.10: 历史记录 changes 字段新旧版本结构不同(旧版=int变更数, 新版=dict)。防御性跳过非dict。
     if history:
         for h in history[-2:]:  # 最近2次历史
+            if not isinstance(h, dict):
+                continue
             old_changes = h.get('changes', {})
             if not isinstance(old_changes, dict):
                 continue
@@ -438,13 +514,32 @@ def format_change_report(changes, match_key):
     return '\n'.join(lines)
 
 
+def _confidence_change_alerts(key, conf_changes):
+    alerts = []
+    for change in conf_changes:
+        old_score = stars_to_score(change['old'])
+        new_score = stars_to_score(change['new'])
+        if old_score is None or new_score is None:
+            continue
+        delta = new_score - old_score
+        if delta >= 1.0:
+            alerts.append(f"⭐ {key} {change['field']} 置信度大幅提升: {change['old']}→{change['new']} (+{delta:.1f})")
+        elif delta >= 0.5:
+            alerts.append(f"⭐ {key} {change['field']} 置信度提升: {change['old']}→{change['new']} (+{delta:.1f})")
+        elif delta <= -1.0:
+            alerts.append(f"📉 {key} {change['field']} 置信度大幅下降: {change['old']}→{change['new']} ({delta:.1f})")
+        elif delta <= -0.5:
+            alerts.append(f"📉 {key} {change['field']} 置信度下降: {change['old']}→{change['new']} ({delta:.1f})")
+    return alerts
+
+
 def format_prediction_summary(key, meta, result):
     """格式化单场预测摘要"""
-    m = meta.get(key, {})
-    had = result.get('HAD', {})
-    hhad = result.get('HHAD', {})
-    sc = result.get('score', {})
-    init = result.get('initial', {})
+    m = meta.get(key) or {}
+    had = result.get('HAD') or {}
+    hhad = result.get('HHAD') or {}
+    sc = result.get('score') or {}
+    init = result.get('initial') or {}
 
     ds = m.get('data_source', '500.com')
     fr = m.get('fallback_reason', '')
@@ -452,10 +547,12 @@ def format_prediction_summary(key, meta, result):
     if fr:
         ds_display = f" [{ds} ⚠️{fr}]"
 
+    had_conf = format_stars(stars_to_score(had.get('conf'))) or '星级缺失'
+    hhad_conf = format_stars(stars_to_score(hhad.get('conf'))) or '星级缺失'
     lines = [
         f"  {key} {m.get('home','')} vs {m.get('away','')}{ds_display}",
-        f"    HAD:  {had.get('dir','')}@{had.get('odds','')} {had.get('conf','')} P={had.get('p','')}",
-        f"    HHAD: {hhad.get('dir','')}@{hhad.get('odds','')} {hhad.get('conf','')} 让{hhad.get('handicap','')}",
+        f"    HAD:  {had.get('dir','')}{format_odds_display(had.get('odds'))} {had_conf} P={had.get('p','')}",
+        f"    HHAD: {hhad.get('dir','')}{format_odds_display(hhad.get('odds'))} {hhad_conf} 让{hhad.get('handicap','')}",
     ]
 
     # 初赔对比
@@ -505,10 +602,20 @@ def main():
     print(f"  保存时间: {pred_data.get('saved_at', '未知')}")
     print(f"  匹配场次: {found_keys}")
 
-    meta = pred_data.get('meta', {})
-    cache = pred_data.get('cache', {})
-    old_results = pred_data.get('results', {})
-    history = pred_data.get('history', [])
+    meta = pred_data.get('meta') or {}
+    cache = pred_data.get('cache') or {}
+    old_results = pred_data.get('results') or {}
+    history = pred_data.get('history') or []
+
+    eligible_keys, blocked_keys = _partition_prekickoff(found_keys, meta)
+    if blocked_keys:
+        print(f"  [开赛守卫] 拦截 {len(blocked_keys)} 场，不请求、不重算、不回填:")
+        for key, reason in blocked_keys.items():
+            print(f"    - {key}: {reason}")
+    if not eligible_keys:
+        print("  ❌ 没有尚未开赛且信息完整的场次，本次不更新")
+        return
+    found_keys = eligible_keys
 
     # ===== Step 3: 获取即时sporttery赔率 =====
     print(f"\n[Step3] 获取即时体彩赔率...")
@@ -549,11 +656,15 @@ def main():
     if _fn_wd:
         _file_wd = _fn_wd.group(0)  # 如 '周六'
         for _key, _mi in sporttery_matches.items():
+            _mi = _mi or {}
             if not _key.startswith(_file_wd):
                 continue
             if _key[-3:] not in match_numbers or _key in old_results:
                 continue
-            meta[_key] = {
+            if str(_mi.get('match_date') or '') != date_str:
+                print(f"  [新场次] 跳过 {_key}: 比赛日期与目标批次不一致")
+                continue
+            _new_meta = {
                 'home': _mi.get('home', ''),
                 'away': _mi.get('away', ''),
                 'league': _mi.get('league', ''),
@@ -564,6 +675,11 @@ def main():
                 'data_source': 'sporttery(update补测)',
                 'betting_single': str(_mi.get('bettingSingle', '')),
             }
+            allowed, reason = _prekickoff_status(_new_meta)
+            if not allowed:
+                print(f"  [新场次] 跳过 {_key}: {reason}")
+                continue
+            meta[_key] = _new_meta
             found_keys.append(_key)
             added_new.append(_key)
         if added_new:
@@ -594,6 +710,10 @@ def main():
         """单场更新数据获取"""
         if key not in meta:
             return key, None, False
+        allowed, reason = _prekickoff_status(meta[key])
+        if not allowed:
+            print(f"  [开赛守卫] 跳过 {key}: {reason}")
+            return key, None, False
 
         fid = meta[key].get('fid', 0)
         if not fid:
@@ -612,7 +732,8 @@ def main():
                     'HAD': {}, 'HHAD': {},
                 }
             # P0-4: 从缓存保留 sporttery_bonus (固定奖金赔率)
-            cached_bonus = cache.get(key, {}).get('sporttery_bonus')
+            cached_entry = cache.get(key) or {}
+            cached_bonus = cached_entry.get('sporttery_bonus')
             if cached_bonus and 'sporttery_bonus' not in match_info:
                 match_info['sporttery_bonus'] = cached_bonus
             # --- 首选: nowscore 更新 ---
@@ -628,12 +749,17 @@ def main():
                         ns_data['sporttery_bonus'] = match_info['sporttery_bonus']
                     # P1-2: 标记数据源 (策略首选路径)
                     ns_data['data_source'] = 'nowscore'
-                    # P1-3: 缓存合并方向修正 — 新数据优先, 旧缓存仅填补空缺
-                    cached_shuju = cache.get(key, {}).get('shuju', {})
-                    if cached_shuju:
-                        merged = dict(cached_shuju)  # 以旧缓存为基础
-                        merged.update(ns_data.get('shuju', {}))  # 新数据覆盖旧数据
+                    # P1-3: 新数据优先，只有场次级时间戳证明新鲜的旧缓存才可填补空缺
+                    cached_entry = cache.get(key) or {}
+                    cached_shuju = cached_entry.get('shuju') or {}
+                    if not isinstance(cached_shuju, dict):
+                        cached_shuju = {}
+                    if cached_shuju and _cache_is_fresh(cached_entry):
+                        merged = dict(cached_shuju)
+                        merged.update(ns_data.get('shuju') or {})
                         ns_data['shuju'] = merged
+                    elif cached_shuju:
+                        print(f"  [缓存过期] {key} 近况缓存超过24小时，nowscore分支不复用")
                     return key, ns_data, True
                 print(f"  [降级] {key} nowscore无数据 → 降级500.com fixture_map补全")
             except Exception as e:
@@ -664,7 +790,8 @@ def main():
                 'HHAD': {},
             }
             # P0-4: 从缓存保留 sporttery_bonus
-            cached_bonus = cache.get(key, {}).get('sporttery_bonus')
+            cached_entry = cache.get(key) or {}
+            cached_bonus = cached_entry.get('sporttery_bonus')
             if cached_bonus:
                 match_info['sporttery_bonus'] = cached_bonus
             # P1-2/P1-4: 标记数据源和降级原因
@@ -679,51 +806,24 @@ def main():
         if 'data_source' not in fresh_data:
             fresh_data['data_source'] = '500.com'
 
-        # 合并缓存的shuju数据 (P1-1: 场次级时间戳检查新鲜度)
-        cached_entry = cache.get(key, {})
-        cached_shuju = cached_entry.get('shuju', {})
-        if cached_shuju:
-            # M16修复: 只认场次级 cached_at —
-            # 不再回退到文件级 saved_at(每次更新都刷新→永远新鲜, 导致新鲜度判断失效);
-            # cached_at 缺失视为过期; 负 age(时钟偏移) 视为过期; 无法解析视为过期
-            cache_time_str = cached_entry.get('cached_at', '')
-            is_fresh = False
-            if cache_time_str:
-                try:
-                    # 修复: cached_at 是北京时间(UTC+8), 必须用相同时区比较,
-                    # 否则在 UTC 系统上 age = 真实年龄 - 8h (新鲜缓存被判过期/过期缓存被判新鲜)
-                    cache_time = datetime.strptime(cache_time_str, '%Y-%m-%d %H:%M:%S').replace(tzinfo=_BEIJING_TZ)
-                    age_hours = (datetime.now(_BEIJING_TZ) - cache_time).total_seconds() / 3600
-                    is_fresh = 0 <= age_hours < 24
-                except:
-                    is_fresh = False  # 无法解析时间则视为过期
-            else:
-                is_fresh = False  # 无场次级时间戳则视为过期
-
-            if is_fresh:
-                # P1-3: 合并方向修正 — 新数据(fresh_data)优先, 缓存仅填补空缺
-                if fresh_data.get('shuju'):
-                    merged = dict(cached_shuju)
-                    merged.update(fresh_data['shuju'])
-                    fresh_data['shuju'] = merged
-                else:
-                    fresh_data['shuju'] = cached_shuju
-                return key, fresh_data, True   # cache hit
-            else:
-                print(f"  [缓存过期] {key} 超过24小时, 重新获取shuju...")
-                try:
-                    fresh_data['shuju'] = fetch_shuju_page(fid)
-                except:
-                    fresh_data['shuju'] = cached_shuju  # 回退到旧缓存
-                return key, fresh_data, False  # cache miss (refreshed)
+        # 场次级时间戳控制近况缓存复用；过期刷新失败时不回填旧数据。
+        cached_entry = cache.get(key) or {}
+        cached_shuju = cached_entry.get('shuju') or {}
+        resolved_shuju, is_fresh, shuju_error = _resolve_shuju(
+            cached_entry, fid, fetch_shuju_page)
+        if fresh_data.get('shuju'):
+            merged = dict(resolved_shuju)
+            merged.update(fresh_data['shuju'])
+            fresh_data['shuju'] = merged
         else:
-            # 缓存缺失, 回退获取shuju
-            print(f"  [缓存缺失] {key} shuju为空, 重新获取...")
-            try:
-                fresh_data['shuju'] = fetch_shuju_page(fid)
-            except:
-                fresh_data['shuju'] = {}
-            return key, fresh_data, False  # cache miss
+            fresh_data['shuju'] = resolved_shuju
+        if shuju_error:
+            fresh_data['shuju_error'] = shuju_error
+            print(f"  ⚠️ {key} 近况刷新失败，不使用旧缓存: {shuju_error}")
+        elif not is_fresh:
+            label = '缓存过期' if cached_shuju else '缓存缺失'
+            print(f"  [{label}] {key} 已重新获取shuju")
+        return key, fresh_data, is_fresh
 
     # 并行获取
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -760,13 +860,26 @@ def main():
 
     # ===== Step 5: 重算预测 =====
     print(f"\n[Step5] 重算预测...")
-    t5 = time.time()
     new_results = {}
     all_changes = {}
     all_trends = {}
     skipped_keys = []  # M17: 收集获取失败的场次, 不再静默跳过
 
+    eligible_keys, blocked_keys = _partition_prekickoff(found_keys, meta)
+    if blocked_keys:
+        print(f"  [开赛守卫] 预测前拦截 {len(blocked_keys)} 场:")
+        for key, reason in blocked_keys.items():
+            print(f"    - {key}: {reason}")
+    found_keys = eligible_keys
+    if not found_keys:
+        print("  ❌ 没有可重算场次，本次不更新")
+        return
+
     for key in found_keys:
+        allowed, reason = _prekickoff_status(meta.get(key) or {})
+        if not allowed:
+            print(f"  [开赛守卫] 跳过 {key}: {reason}")
+            continue
         if key not in all_data:
             skipped_keys.append(key)
             continue
@@ -774,12 +887,10 @@ def main():
         new_results[key] = new_result
 
         # 对比新旧预测 (传入历史记录用于趋势分析)
-        old_result = old_results.get(key, {})
+        old_result = old_results.get(key) or {}
         changes, trend_info = compare_predictions(old_result, new_result, history)
         all_changes[key] = changes
         all_trends[key] = trend_info
-
-    dt5 = time.time() - t5
 
     # ===== Step 6: 输出变更报告 =====
     print(f"\n{'=' * 60}")
@@ -827,18 +938,7 @@ def main():
                 alerts.append(f"🔄 {key} 趋势反转: {', '.join(trends.get('details', []))}")
             # 检测: 置信度变化 (Pro 3.1: 5星制半星维度检测)
             conf_changes = [c for c in changes if c['type'] == '星级变化']
-            for cc in conf_changes:
-                old_score = stars_to_score(cc['old'])
-                new_score = stars_to_score(cc['new'])
-                delta = new_score - old_score
-                if delta >= 1.0:
-                    alerts.append(f"⭐ {key} {cc['field']} 置信度大幅提升: {cc['old']}→{cc['new']} (+{delta:.1f})")
-                elif delta >= 0.5:
-                    alerts.append(f"⭐ {key} {cc['field']} 置信度提升: {cc['old']}→{cc['new']} (+{delta:.1f})")
-                elif delta <= -1.0:
-                    alerts.append(f"📉 {key} {cc['field']} 置信度大幅下降: {cc['old']}→{cc['new']} ({delta:.1f})")
-                elif delta <= -0.5:
-                    alerts.append(f"📉 {key} {cc['field']} 置信度下降: {cc['old']}→{cc['new']} ({delta:.1f})")
+            alerts.extend(_confidence_change_alerts(key, conf_changes))
 
     if alerts:
         for a in alerts:
@@ -869,23 +969,39 @@ def main():
     print(f"\n{'=' * 60}")
     print("【保存更新结果】")
 
-    # 构建更新后的缓存 (保留shuju+sporttery_bonus+场次级时间戳)
+    _eligible_results, blocked_at_save = _partition_prekickoff(list(new_results), meta)
+    if blocked_at_save:
+        print(f"  [开赛守卫] 保存前拦截 {len(blocked_at_save)} 场:")
+        for key, reason in blocked_at_save.items():
+            print(f"    - {key}: {reason}")
+            new_results.pop(key, None)
+            all_changes.pop(key, None)
+            all_trends.pop(key, None)
+    found_keys = [key for key in found_keys if key in new_results]
+    if not new_results:
+        print("  ❌ 没有成功重算的场次，本次不写文件、不增加更新计数")
+        return
+    for key in added_new:
+        if key not in new_results:
+            meta.pop(key, None)
+
+    # 构建更新后的缓存 (仅记录成功重算且保存时仍未开赛的场次)
     updated_cache = dict(cache)
     cache_ts = bjnow_str()
     for key in found_keys:
-        if key in all_data:
-            updated_cache[key] = {
-                'shuju': all_data[key].get('shuju', {}),
-                # P0-4: 保留 sporttery_bonus 供下次更新EV分析使用
-                'sporttery_bonus': all_data[key].get('sporttery_bonus'),
-                # P1-1: 场次级时间戳, 替代全局saved_at做新鲜度判断
-                'cached_at': cache_ts,
-                # P1-2/P1-4: 保留数据源和降级原因
-                'data_source': all_data[key].get('data_source', '500.com'),
-                'fallback_reason': all_data[key].get('fallback_reason', ''),
-                'primary_source': 'nowscore',
-                'primary_source_available': all_data[key].get('data_source', '500.com') == 'nowscore',
-            }
+        updated_cache[key] = {
+            'shuju': all_data[key].get('shuju') or {},
+            # P0-4: 保留 sporttery_bonus 供下次更新EV分析使用
+            'sporttery_bonus': all_data[key].get('sporttery_bonus'),
+            # P1-1: 场次级时间戳, 替代全局saved_at做新鲜度判断
+            'cached_at': cache_ts,
+            # P1-2/P1-4: 保留数据源和降级原因
+            'data_source': all_data[key].get('data_source', '500.com'),
+            'fallback_reason': all_data[key].get('fallback_reason', ''),
+            'shuju_error': all_data[key].get('shuju_error', ''),
+            'primary_source': 'nowscore',
+            'primary_source_available': all_data[key].get('data_source', '500.com') == 'nowscore',
+        }
 
     # 历史记录: 保存上次的预测快照
     history_entry = {
@@ -929,10 +1045,7 @@ def main():
     except Exception as _ve:
         print(f"  [版本归档] ⚠️ 归档失败(不影响保存): {_ve}")
 
-    tmp_file = pred_file + '.tmp'
-    with open(tmp_file, 'w', encoding='utf-8') as f:
-        json.dump(updated_pred, f, ensure_ascii=False, indent=1)
-    os.replace(tmp_file, pred_file)
+    atomic_write_json(pred_file, updated_pred, ensure_ascii=False, indent=1)
     print(f"  ✅ 已更新: {pred_file}")
     print(f"  首次预测: {pred_data.get('saved_at', '未知')}")
     print(f"  本次更新: {updated_pred['saved_at']}")

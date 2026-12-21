@@ -9,6 +9,7 @@
 说明: 联赛常量字典由调用方注入，未注入时退化为空字典（走原有默认值分支）。
 """
 from engine.stats import bayesian_shrinkage
+from engine.xg import classify_xg_source, xg_source_label
 
 
 def _variants(team_variants_fn, name):
@@ -147,12 +148,14 @@ def load_team_context(sp, home_form='', away_form='',
     _xg_away = xg_fn(away_name, _md_xg, _lg_xg) if xg_fn else None
     _xg_data = None
     if _xg_home:
-        _ppda_str = f", PPDA={_xg_home.get('avg_ppda', '?')}, 压迫={_xg_home.get('pressure_index', '?')}" if _xg_home.get('avg_ppda') else ""
-        print(f"  [xG] {home_name}: xG进{_xg_home['avg_xg_for']}/失{_xg_home['avg_xg_against']} "
+        _home_xg_label = xg_source_label(classify_xg_source(home=_xg_home))
+        _ppda_str = f", PPDA={_xg_home.get('avg_ppda', '?')}, 压迫={_xg_home.get('pressure_index', '?')}" if _xg_home.get('avg_ppda') is not None else ""
+        print(f"  [xG] {home_name}: {_home_xg_label}进{_xg_home['avg_xg_for']}/失{_xg_home['avg_xg_against']} "
               f"(n={_xg_home['n_games']}, 质量={_xg_home['cv_quality']}, 超额={_xg_home['overperformance']:+.2f}{_ppda_str})")
     if _xg_away:
-        _ppda_str = f", PPDA={_xg_away.get('avg_ppda', '?')}, 压迫={_xg_away.get('pressure_index', '?')}" if _xg_away.get('avg_ppda') else ""
-        print(f"  [xG] {away_name}: xG进{_xg_away['avg_xg_for']}/失{_xg_away['avg_xg_against']} "
+        _away_xg_label = xg_source_label(classify_xg_source(home=_xg_away))
+        _ppda_str = f", PPDA={_xg_away.get('avg_ppda', '?')}, 压迫={_xg_away.get('pressure_index', '?')}" if _xg_away.get('avg_ppda') is not None else ""
+        print(f"  [xG] {away_name}: {_away_xg_label}进{_xg_away['avg_xg_for']}/失{_xg_away['avg_xg_against']} "
               f"(n={_xg_away['n_games']}, 质量={_xg_away['cv_quality']}, 超额={_xg_away['overperformance']:+.2f}{_ppda_str})")
     if _xg_home and _xg_away:
         _xg_data = {
@@ -177,8 +180,8 @@ def load_team_context(sp, home_form='', away_form='',
 
 
 def _ratio_shrink(value, base, n, k):
-    """把 value/base 的比率向 1 收缩; base 非法或 n<=0 时返回 1.0"""
-    if not base or base <= 0 or n <= 0:
+    """把 value/base 的比率向 1 收缩; value 缺失、base 非法或 n<=0 时返回 1.0。"""
+    if value is None or not base or base <= 0 or n <= 0:
         return 1.0
     ratio = value / base
     return (ratio * n + k) / (n + k)
@@ -208,10 +211,10 @@ def opponent_adjusted_lambdas(xg_home, xg_away, league_avg_gf=1.3,
     k_h = small_sample_k if n_h < 3 else k
     k_a = small_sample_k if n_a < 3 else k
 
-    atk_h = _ratio_shrink(xg_home.get('avg_xg_for') or base, base, n_h, k_h)
-    def_h = _ratio_shrink(xg_home.get('avg_xg_against') or base, base, n_h, k_h)
-    atk_a = _ratio_shrink(xg_away.get('avg_xg_for') or base, base, n_a, k_a)
-    def_a = _ratio_shrink(xg_away.get('avg_xg_against') or base, base, n_a, k_a)
+    atk_h = _ratio_shrink(xg_home.get('avg_xg_for'), base, n_h, k_h)
+    def_h = _ratio_shrink(xg_home.get('avg_xg_against'), base, n_h, k_h)
+    atk_a = _ratio_shrink(xg_away.get('avg_xg_for'), base, n_a, k_a)
+    def_a = _ratio_shrink(xg_away.get('avg_xg_against'), base, n_a, k_a)
 
     lam_h = base * atk_h * def_a
     lam_a = base * atk_a * def_h

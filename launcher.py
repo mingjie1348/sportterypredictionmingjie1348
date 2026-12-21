@@ -26,8 +26,10 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or BASE
 RUN = os.path.join(BASE, 'run.py')
-PRED_DIR = os.path.join(BASE, 'predictions')
+PRED_DIR = os.path.join(WORKSPACE, 'predictions')
+OUT_DIR = os.path.join(WORKSPACE, 'outputs')
 
 MENU = """
 ============================================================
@@ -40,6 +42,7 @@ MENU = """
   5) 生成投注指南 (自动选最新预测 JSON)
   6) 重训参数 (model_upgrades.py)
   7) 查看最近产物 (预测 JSON / PDF / 指南)
+  8) Web 控制台 (浏览器操作: 任务/产物/数据库; Ctrl+C 停止)
   0) 退出
 ============================================================"""
 
@@ -73,8 +76,10 @@ def _recent_artifacts(n=5):
     """最近产物: 预测 JSON / PDF 报告 / 投注指南"""
     groups = {
         '预测 JSON': glob.glob(os.path.join(PRED_DIR, 'pred_*.json')),
-        '预测 PDF': glob.glob(os.path.join(BASE, 'pred_*.pdf')),
-        '投注指南': glob.glob(os.path.join(BASE, 'bet_guide_*.html')),
+        '预测 PDF': glob.glob(os.path.join(OUT_DIR, 'pred_pdf', 'pred_*.pdf')),
+        '投注指南': glob.glob(os.path.join(OUT_DIR, 'bet_guide', 'bet_guide_*.html')),
+        '验证报告': glob.glob(os.path.join(OUT_DIR, 'verify', 'verify_*.pdf'))
+                    + glob.glob(os.path.join(OUT_DIR, 'verify', 'verify_analysis_*.html')),
     }
     for label, files in groups.items():
         files = sorted(files, key=os.path.getmtime, reverse=True)[:n]
@@ -91,7 +96,7 @@ def _recent_artifacts(n=5):
 def menu():
     while True:
         print(MENU)
-        choice = _ask('\n请选择 [0-7]: ')
+        choice = _ask('\n请选择 [0-8]: ')
         if choice in ('0', 'q', 'Q', ''):
             print('已退出。')
             return 0
@@ -127,14 +132,24 @@ def menu():
             _run(['--', 'model_upgrades.py'])
         elif choice == '7':
             _recent_artifacts()
+        elif choice == '8':
+            print('\n[Web] 启动控制台并打开浏览器; 按 Ctrl+C 停止服务')
+            try:
+                _run(['web', '--open'])
+            except KeyboardInterrupt:
+                print('\n[Web] 已停止')
         else:
-            print('无效选项, 请输入 0-7')
+            print('无效选项, 请输入 0-8')
 
 
 def main():
     # 直传模式: python launcher.py <run.py 命令及参数>
     if len(sys.argv) > 1:
-        return _run(sys.argv[1:], wait=False)
+        try:
+            return _run(sys.argv[1:], wait=False)
+        except KeyboardInterrupt:
+            print('\n已中断。')
+            return 130
     try:
         return menu()
     except KeyboardInterrupt:

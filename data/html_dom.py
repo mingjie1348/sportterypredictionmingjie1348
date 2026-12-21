@@ -185,14 +185,3 @@ def text_of(node, collapse=True):
         text = text.replace('\xa0', ' ')
         text = ' '.join(text.split())
     return text.strip()
-
-
-def closest(node, tag):
-    """向上查找最近的指定祖先 (含自身)"""
-    tag = tag.lower()
-    cur = node
-    while cur is not None:
-        if cur.tag == tag:
-            return cur
-        cur = cur.parent
-    return None

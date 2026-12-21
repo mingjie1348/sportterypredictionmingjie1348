@@ -19,6 +19,8 @@ _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(
 if _WORKSPACE not in sys.path:
     sys.path.insert(0, _WORKSPACE)
 
+from engine.xg import classify_xg_source  # noqa: E402
+
 
 def _pct_list(text):
     """把 '12%/34%/54%' 解析成 [0.12,0.34,0.54]; 失败返回 None。"""
@@ -155,18 +157,9 @@ def _match_metrics(key, r, meta=None):
                        or _policy_reason(had))
     m['prob_state_used'] = bool(ps_had.get('final'))
 
-    # xG 来源真实性
-    home_xg = xg.get('home') or {}
-    away_xg = xg.get('away') or {}
-    if home_xg or away_xg:
-        _kind = home_xg.get('xg_kind') or away_xg.get('xg_kind')
-        if _kind == 'shots_proxy':
-            src = 'shots_proxy'
-        else:
-            src = 'proxy' if (home_xg.get('is_proxy') or away_xg.get('is_proxy')) else 'real'
-    else:
-        src = None
-    m['xg_source'] = goals.get('xg_source') or src
+    # xG 来源真实性: 两侧明细优先于旧文件可能误标的 goals.xg_source。
+    src = classify_xg_source(xg.get('home'), xg.get('away'))
+    m['xg_source'] = src if src is not None else goals.get('xg_source')
     # 旧版 pred 的 using_xg 在 proxy 时也写 True, 这里按"有真实xG数据"重新判定
     m['using_xg_recorded'] = goals.get('using_xg')
     m['using_xg'] = bool(m['xg_source'] == 'real')
@@ -275,8 +268,11 @@ def render_html(pred_data, out_path):
         _card('半全场FT vs HAD', f'{s["half_vs_had_dir_same"]}/{n}', '方向一致场次'),
         _card('比分方向 vs 总进球OU', f'{s["score_vs_goals_ou_same"]}/{n}', '口径一致场次'),
         _card('概率和偏差>1pp', f'{len(c["offenders"]["sum_off"])}/{n}', 'HAD/HHAD/wdl 合计'),
-        _card('xG 来源', f'proxy {s["xg_proxy"]} / real {s["xg_real"]} / 空 {s["xg_none"]}',
-              f'真实可用 using_xg=True {s["using_xg_true"]}/{n}'
+        _card('xG 来源',
+              f'proxy占位(射门) {s["xg_shots_proxy"]} / proxy占位(其它) {s["xg_proxy"]}'
+              f' / real {s["xg_real"]} / 空 {s["xg_none"]}',
+              '代理均非真实Understat'
+              f' · 真实可用 using_xg=True {s["using_xg_true"]}/{n}'
               f' · 字段记录True {s["using_xg_recorded_true"]}'),
         _card('HAD 方向 vs 概率argmax', f'不一致 {s["dir_mismatch"]}/{n}', '原因见下表 dir_reason'),
         _card('prob_state 消费', f'{s["prob_state_used"]}/{n}', '优先读状态对象, 缺失回退现算'),
@@ -385,8 +381,10 @@ def main(argv=None):
           f'半全场一致 {s["half_vs_had_dir_same"]}/{s["n"]} | '
           f'比分/总进球OU一致 {s["score_vs_goals_ou_same"]}/{s["n"]} | '
           f'HAD方向≠argmax {s["dir_mismatch"]}/{s["n"]} | '
-          f'xG proxy {s["xg_proxy"]}/real {s["xg_real"]}/空 {s["xg_none"]} '
-          f'(真实可用 {s["using_xg_true"]}, 字段记录True {s["using_xg_recorded_true"]})')
+          f'xG proxy占位(射门) {s["xg_shots_proxy"]}/proxy占位(其它) {s["xg_proxy"]}'
+          f'/real {s["xg_real"]}/空 {s["xg_none"]} '
+          f'(代理均非真实Understat; 真实可用 {s["using_xg_true"]}, '
+          f'字段记录True {s["using_xg_recorded_true"]})')
     return 0
 
 

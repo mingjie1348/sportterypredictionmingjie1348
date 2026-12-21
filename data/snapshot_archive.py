@@ -6,7 +6,8 @@
   - 只新增 snapshot_runs / star_snapshots / ticket_snapshots 三张表,
     绝不 UPDATE/覆盖 pred_snapshots 的任何生产行。
   - 星级与星级输入只取预测文件中已落盘的结果 (build_markets / build_star_inputs),
-    缺失一律 None, 不用 0/均值/估算兜底。
+    缺失一律 None, 不用 0/均值/估算兜底; HAD 按归档阶段标注, HHAD 始终 pre_swot,
+    TTG/CRS/HAFU 等玩法无星级, stars 与 stars_caliber 均为 NULL。
   - 票单结构复用生产同一路径 (build_candidates + build_all_bets), 成员/串型/
     赔率连乘全部来自预测文件, 不另立规则, 不动 2/3/5 串关结构; 金额未配置时
     stake/potential_payout 为 NULL。
@@ -33,13 +34,16 @@ import glob
 import hashlib
 import json
 import os
-import sqlite3
 from datetime import datetime
 
+from storage import sqlite as sqlite_store
+from storage.migrations import Migration, migrate
+from storage.sqlite import transaction
 from data.pred_log import (db_path, build_markets, build_star_inputs, _stars,
                            STARS_CALIBER_PRE_SWOT, STARS_CALIBER_POST_SWOT,
                            STARS_CALIBER_UNKNOWN)
 from engine.bet_decision import build_candidates, build_all_bets
+from engine.formatting import format_odds_display
 
 # --caliber 历史别名 → 库内口径; 新增口径一律用库内词
 _CALIBER_ALIASES = {'file': STARS_CALIBER_POST_SWOT, 'pred': STARS_CALIBER_PRE_SWOT}
@@ -75,7 +79,7 @@ CREATE TABLE IF NOT EXISTS snapshot_runs(
     label TEXT,                      -- 可选变体标签 (如 baseline / draw-cover)
     source_type TEXT NOT NULL,       -- pred_file / pred_data
     source_path TEXT,                -- 预测文件路径 (可回溯批次)
-    source_sha1 TEXT,                -- 文件内容 sha1 (内容变更可识别)
+    source_sha1 TEXT,                -- 文件或内存载荷内容 sha1 (内容变更可识别)
     engine_version TEXT,
     mode TEXT,                       -- predict / update
     update_count INTEGER,
@@ -165,15 +169,7 @@ def _ensure_column(conn, table, column, decl):
     return False
 
 
-def connect(path=None):
-    """打开归档库 (与 pred_snapshots 同库), 仅保证归档表存在 (不触碰生产表)"""
-    p = path or db_path()
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    conn = sqlite3.connect(p)
-    conn.execute(_SCHEMA)
-    conn.execute(_STAR_SCHEMA)
-    conn.execute(_TICKET_SCHEMA)
-    conn.execute(_ROW_SCHEMA)
+def _migrate_archive(conn):
     _ensure_column(conn, 'snapshot_runs', 'binding_summary', 'TEXT')
     _ensure_column(conn, 'snapshot_runs', 'stars_caliber', 'TEXT')
     _ensure_column(conn, 'snapshot_runs', 'ticket_caliber', 'TEXT')
@@ -229,8 +225,57 @@ def connect(path=None):
         "UPDATE ticket_snapshots SET ticket_caliber=? WHERE run_id IN "
         "(SELECT run_id FROM snapshot_runs WHERE ticket_caliber=?)",
         (TICKET_CALIBER_MIXED, TICKET_CALIBER_MIXED))
-    conn.commit()
-    return conn
+
+
+def _migrate_market_calibers(conn):
+    # 文件归档的 post_swot 只适用于 HAD; HHAD 从不参与 SWOT 融合。
+    conn.execute(
+        "UPDATE star_snapshots SET stars_caliber=? "
+        "WHERE market='HHAD' AND stars IS NOT NULL AND stars_caliber=? "
+        "AND EXISTS (SELECT 1 FROM snapshot_runs r "
+        "WHERE r.run_id=star_snapshots.run_id AND r.stars_caliber=?)",
+        (STARS_CALIBER_PRE_SWOT, STARS_CALIBER_POST_SWOT,
+         STARS_CALIBER_POST_SWOT))
+    # 高赔玩法按概率选场, 不读取星级, 票单来源口径不适用。
+    conn.execute("UPDATE ticket_snapshots SET ticket_caliber=NULL WHERE kind='special'")
+
+
+_SCHEMA_MIGRATIONS = (
+    Migration(1, 'legacy_columns_and_caliber', apply=_migrate_archive,
+              fingerprint='snapshot_archive.legacy_columns.caliber_backfill.v1'),
+    Migration(2, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_snapshot_runs_created '
+        'ON snapshot_runs(created_at, run_id)',
+        'CREATE INDEX IF NOT EXISTS idx_star_match_caliber '
+        'ON star_snapshots(match_date, match_key, market, stars_caliber)',
+        'CREATE INDEX IF NOT EXISTS idx_star_run_market_inputs '
+        'ON star_snapshots(run_id, market, id) WHERE star_inputs IS NOT NULL',
+        'CREATE INDEX IF NOT EXISTS idx_ticket_run_kind '
+        'ON ticket_snapshots(run_id, kind)',
+        'CREATE INDEX IF NOT EXISTS idx_row_match_bind '
+        'ON pred_row_archive(match_date, match_key, bind_status)',
+    )),
+    Migration(3, 'per_market_star_and_special_ticket_caliber',
+              apply=_migrate_market_calibers,
+              fingerprint='snapshot_archive.per_market_caliber.v3'),
+)
+
+
+def connect(path=None):
+    """打开归档库 (与 pred_snapshots 同库), 仅迁移归档域 (不触碰生产表)"""
+    p = path or db_path()
+    conn = sqlite_store.connect(p)
+    try:
+        with transaction(conn, immediate=True):
+            conn.execute(_SCHEMA)
+            conn.execute(_STAR_SCHEMA)
+            conn.execute(_TICKET_SCHEMA)
+            conn.execute(_ROW_SCHEMA)
+            migrate(conn, _SCHEMA_MIGRATIONS, domain='snapshot_archive')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _now():
@@ -246,6 +291,15 @@ def _sha1_file(path):
         return h.hexdigest()
     except OSError:
         return None
+
+
+def _sha1_data(pred_data):
+    payload = json.dumps(pred_data, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha1(payload.encode('utf-8')).hexdigest()
+
+
+def _source_sha1(pred_data, source_path):
+    return _sha1_file(source_path) if source_path else _sha1_data(pred_data)
 
 
 def input_fingerprint(result):
@@ -303,11 +357,12 @@ _BIND_SQL = (
 )
 
 
-def bind_run_rows(conn, run_id, pred_data, commit=False):
+def bind_run_rows(conn, run_id, pred_data):
     """把本批次在 pred_snapshots 里的行冻结到 pred_row_archive (只读生产表)
 
     只有"概率与本批次输入一致 且 写入时间==批次 saved_at"的行才冻结为 bound;
     已被后续批次覆盖 / 写入时点不同 / 无行 一律不冻结, 明确记录原因, 不补造。
+    写事务由调用方管理, 以便与运行记录、星级和票单一起提交或回滚。
     """
     results = pred_data.get('results') or {}
     meta = pred_data.get('meta') or {}
@@ -351,8 +406,6 @@ def bind_run_rows(conn, run_id, pred_data, commit=False):
                                          now, sha, status, note))
     conn.execute("UPDATE snapshot_runs SET binding_summary=? WHERE run_id=?",
                  (json.dumps(summary, ensure_ascii=False), run_id))
-    if commit:
-        conn.commit()
     return summary
 
 
@@ -401,9 +454,10 @@ def load_star_inputs(conn, run_id):
 
 def bind_existing_runs(conn, tokens=None):
     """对已归档运行补做行冻结 (历史行若已被覆盖则保持未绑定, 不补造)"""
-    rows = conn.execute("SELECT run_id, source_path FROM snapshot_runs ORDER BY created_at").fetchall()
+    rows = conn.execute(
+        "SELECT run_id, source_path, source_sha1 FROM snapshot_runs ORDER BY created_at").fetchall()
     out = []
-    for run_id, path in rows:
+    for run_id, path, source_sha1 in rows:
         if tokens and run_id not in tokens:
             continue
         if not path or not os.path.exists(path):
@@ -417,9 +471,11 @@ def bind_existing_runs(conn, tokens=None):
             else:
                 if run_identity(data, path) != run_id:
                     summary = {'error': 'run_identity_mismatch', 'source_path': path}
+                elif source_sha1 is not None and _sha1_file(path) != source_sha1:
+                    summary = {'error': 'source_sha1_mismatch', 'source_path': path}
                 else:
-                    summary = bind_run_rows(conn, run_id, data)
-                    conn.commit()
+                    with transaction(conn, immediate=True):
+                        summary = bind_run_rows(conn, run_id, data)
         out.append((run_id, os.path.basename(path or '') or None, summary))
     return out
 
@@ -442,33 +498,39 @@ def run_identity(pred_data, source_path=None):
     return 'RUN_' + hashlib.sha1('|'.join(parts).encode('utf-8')).hexdigest()[:16]
 
 
-def detect_ticket_caliber(pred_data):
-    """按"选场实际读取的 conf"判定票单来源口径
+def detect_ticket_caliber(pred_data, stars_caliber=None):
+    """判定选场实际读取的 HAD/HHAD.conf 来源口径。
 
-    build_candidates 读 HAD.conf / HHAD.conf:
-      - HAD 带 conf_old → SWOT 已融合 (post_swot); 无 conf_old → pre_swot;
-      - HHAD.conf 不被 SWOT 改写 → pre_swot;
-      - 两处时点不同 → mixed; 两处都没有 conf → unknown (无候选, 不出票)。
-    只依据结果中的可观测字段, 不按"文件应该已融合"假设取值。
+    调用方声明的归档阶段优先: pre_swot → 两处均为 pre; post_swot → HAD post、
+    HHAD pre, 即 mixed。未声明阶段时仅合法且发生变化的 conf_old 能证明 HAD
+    已融合; 缺失、非法或与 conf 相同的 conf_old 均不足以证明, 返回 unknown。
     """
+    if stars_caliber == STARS_CALIBER_PRE_SWOT:
+        return TICKET_CALIBER_PRE_SWOT
+    if stars_caliber == STARS_CALIBER_POST_SWOT:
+        return TICKET_CALIBER_MIXED
     results = (pred_data or {}).get('results') or {}
-    had_post = had_pre = hhad_pre = False
+    had_post = had_ambiguous = hhad_pre = False
     for res in results.values():
         res = res or {}
         had = res.get('HAD') or {}
         hhad = res.get('HHAD') or {}
-        if had.get('conf'):
-            if 'conf_old' in had:
+        had_score = _stars(had.get('conf'))
+        if had_score is not None:
+            old_score = _stars(had.get('conf_old'))
+            if old_score is not None and old_score != had_score:
                 had_post = True
             else:
-                had_pre = True
-        if hhad.get('conf'):
+                had_ambiguous = True
+        if _stars(hhad.get('conf')) is not None:
             hhad_pre = True
-    if had_post and (had_pre or hhad_pre):
+    if had_ambiguous:
+        return TICKET_CALIBER_UNKNOWN
+    if had_post and hhad_pre:
         return TICKET_CALIBER_MIXED
     if had_post:
         return TICKET_CALIBER_POST_SWOT
-    if had_pre or hhad_pre:
+    if hhad_pre:
         return TICKET_CALIBER_PRE_SWOT
     return TICKET_CALIBER_UNKNOWN
 
@@ -496,7 +558,7 @@ def _insert_run(conn, run_id, pred_data, source_path, label, note=None,
          str(pred_data.get('saved_at') or ''),
          _now(), label,
          'pred_file' if source_path else 'pred_data',
-         source_path, _sha1_file(source_path) if source_path else None,
+         source_path, _source_sha1(pred_data, source_path),
          pred_data.get('engine_version'), pred_data.get('mode'),
          pred_data.get('update_count') or 0,
          json.dumps(_match_dates(pred_data.get('meta')), ensure_ascii=False),
@@ -523,38 +585,58 @@ def _enrich_members(bet, meta, cand_map):
         key = m.get('key')
         c = cand_map.get((key, m.get('option'))) or cand_map.get((key, None))
         md = (meta.get(key) or {}).get('match_date')
+        market = m.get('market')
+        has_stars = market in ('HAD', 'HHAD')
         out.append({
             'match_date': md, 'key': key, 'home': m.get('home'), 'away': m.get('away'),
-            'market': m.get('market'), 'option': m.get('option'),
-            'odds': m.get('odds'), 'conf': m.get('conf'), 'prob': m.get('prob'),
-            'star_score': (c or {}).get('star_score'),
+            'market': market, 'option': m.get('option'),
+            'odds': m.get('odds'), 'conf': m.get('conf') if has_stars else None,
+            'prob': m.get('prob'),
+            'star_score': (c or {}).get('star_score') if has_stars else None,
         })
     return out
 
 
 def archive_pred_data(pred_data, source_path=None, label=None, conn=None, note=None,
-                      stars_caliber=STARS_CALIBER_POST_SWOT, ticket_caliber=None):
+                      stars_caliber=None, ticket_caliber=None):
     """归档一次运行的星级与票单结构; 已归档的同批次直接复用 (幂等)
 
-    stars_caliber: 本次归档的星级口径, 调用方必须显式声明来源时点。
+    stars_caliber: 本次归档的 HAD 来源时点。内存输入默认 'pre_swot',
+      带 source_path 的文件输入默认 'post_swot'; 其他来源必须显式声明。
       生产主流程在 Phase 5 SWOT 融合前归档 → 传 'pre_swot';
-      从已融合的预测文件归档 (CLI 默认) → 'post_swot'。
-      无星级的市场仍写 NULL 口径, 不把"无星级"混成某个口径。
-    ticket_caliber: 票单来源口径。缺省按 detect_ticket_caliber 从结果中实际
-      参与选场的 HAD.conf/HHAD.conf 判定 (pre_swot/mixed/post_swot/unknown);
+      从已融合的预测文件归档 (CLI 默认) → 传 'post_swot'。
+      HHAD 始终写 'pre_swot'; 无星级市场写 NULL 口径。
+    ticket_caliber: 星级票单来源口径。缺省按归档阶段判定: pre_swot → pre_swot,
+      post_swot → mixed (HAD post + HHAD pre); 高赔概率票不适用, 写 NULL。
       调用方也可显式传入覆盖。与 stars_caliber 独立, 不假设两者一致。
     返回 {'run_id','reused','star_rows','ticket_rows','note','ticket_caliber'}。
+    重复归档只复用同口径、同内容记录; 显式口径或文件哈希冲突时抛错, 不覆盖旧快照。
     任何写库异常向上抛给调用方决定是否忽略 (生产主流程按"不影响预测"忽略)。
     """
+    if stars_caliber is None:
+        stars_caliber = (STARS_CALIBER_POST_SWOT if source_path
+                         else STARS_CALIBER_PRE_SWOT)
+    stars_caliber = normalize_caliber(stars_caliber)
+    if ticket_caliber is not None and ticket_caliber not in TICKET_CALIBERS:
+        raise ValueError(f'未知票单来源口径: {ticket_caliber!r}')
     own = conn is None
     conn = conn or connect()
     try:
         run_id = run_identity(pred_data, source_path)
-        if conn.execute("SELECT 1 FROM snapshot_runs WHERE run_id=?", (run_id,)).fetchone():
-            old = conn.execute("SELECT ticket_caliber FROM snapshot_runs WHERE run_id=?",
-                               (run_id,)).fetchone()
+        old = conn.execute(
+            "SELECT stars_caliber, ticket_caliber, source_sha1 FROM snapshot_runs WHERE run_id=?",
+            (run_id,)).fetchone()
+        if old:
+            if old[2] is not None and _source_sha1(pred_data, source_path) != old[2]:
+                raise ValueError(f'归档内容冲突: {run_id} 的 source_sha1 已变化, 不覆盖旧快照')
+            if old[0] != stars_caliber:
+                raise ValueError(f'归档口径冲突: {run_id} 已冻结 stars_caliber={old[0]}, '
+                                 f'本次请求={stars_caliber}')
+            if ticket_caliber is not None and old[1] != ticket_caliber:
+                raise ValueError(f'归档口径冲突: {run_id} 已冻结 ticket_caliber={old[1]}, '
+                                 f'本次请求={ticket_caliber}')
             return {'run_id': run_id, 'reused': True, 'star_rows': 0, 'ticket_rows': 0,
-                    'ticket_caliber': old[0] if old else None, 'note': None}
+                    'ticket_caliber': old[1], 'note': None}
 
         results = pred_data.get('results') or {}
         meta = pred_data.get('meta') or {}
@@ -564,63 +646,69 @@ def archive_pred_data(pred_data, source_path=None, label=None, conn=None, note=N
                     'skipped': True, 'ticket_caliber': None, 'note': 'no_results'}
         engine_version = pred_data.get('engine_version')
         now = _now()
-        ticket_caliber = ticket_caliber or detect_ticket_caliber(pred_data)
-        # 先建运行行, 再冻结本批次在 pred_snapshots 里的生产行 (只读生产表)
-        _insert_run(conn, run_id, pred_data, source_path, label,
-                    stars_caliber=stars_caliber, ticket_caliber=ticket_caliber)
-        binding = bind_run_rows(conn, run_id, pred_data)
-        star_rows = 0
-        for key, res in results.items():
-            res = res or {}
-            m = meta.get(key) or {}
-            markets = build_markets(res)
-            star_inputs = build_star_inputs(res, m.get('league'), m)
-            star_json = (json.dumps(star_inputs, ensure_ascii=False)
-                         if isinstance(star_inputs, dict) else None)
-            for market, info in markets.items():
-                stars, stars_text, src = _star_meta(market, res)
+        ticket_caliber = ticket_caliber or detect_ticket_caliber(pred_data, stars_caliber)
+        with transaction(conn, immediate=True):
+            # 先建运行行, 再冻结本批次在 pred_snapshots 里的生产行 (只读生产表)
+            _insert_run(conn, run_id, pred_data, source_path, label,
+                        stars_caliber=stars_caliber, ticket_caliber=ticket_caliber)
+            binding = bind_run_rows(conn, run_id, pred_data)
+            star_rows = 0
+            for key, res in results.items():
+                res = res or {}
+                m = meta.get(key) or {}
+                markets = build_markets(res)
+                star_inputs = build_star_inputs(res, m.get('league'), m,
+                                                stars_caliber=stars_caliber)
+                star_json = (json.dumps(star_inputs, ensure_ascii=False)
+                             if isinstance(star_inputs, dict) else None)
+                for market, info in markets.items():
+                    stars, stars_text, src = _star_meta(market, res)
+                    row_caliber = None
+                    if stars is not None:
+                        row_caliber = (STARS_CALIBER_PRE_SWOT if market == 'HHAD'
+                                       else stars_caliber)
+                    conn.execute(
+                        "INSERT OR IGNORE INTO star_snapshots(run_id, match_date, match_key, league, "
+                        "home, away, market, stars, stars_text, stars_source, stars_caliber, "
+                        "star_inputs, pick, pick_p, pick_odds, engine_version, created_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (run_id, m.get('match_date'), key, m.get('league'),
+                         m.get('home'), m.get('away'), market, stars, stars_text, src,
+                         row_caliber,
+                         star_json if market in ('HAD', 'HHAD') else None,
+                         info.get('pick'), info.get('pick_p'), info.get('pick_odds'),
+                         engine_version, now))
+                    star_rows += 1
+
+            ticket_rows = 0
+            ticket_note = None
+            try:
+                candidates = build_candidates(results, meta)
+                cand_map = {}
+                for c in candidates:
+                    cand_map[(c['key'], c.get('option'))] = c
+                    cand_map.setdefault((c['key'], None), c)
+                bets = build_all_bets(candidates, results, meta)
+            except Exception as e:  # 票单重建失败只记录, 不伪造
+                bets, ticket_note = [], f'ticket_build_failed: {e}'
+            for bet in bets:
+                members = _enrich_members(bet, meta, cand_map)
+                tk = _ticket_key(bet, members)
+                bet_caliber = None if bet.get('kind') == 'special' else ticket_caliber
                 conn.execute(
-                    "INSERT OR IGNORE INTO star_snapshots(run_id, match_date, match_key, league, "
-                    "home, away, market, stars, stars_text, stars_source, stars_caliber, "
-                    "star_inputs, pick, pick_p, pick_odds, engine_version, created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (run_id, m.get('match_date'), key, m.get('league'),
-                     m.get('home'), m.get('away'), market, stars, stars_text, src,
-                     (stars_caliber if stars is not None else None),
-                     star_json if market in ('HAD', 'HHAD') else None,
-                     info.get('pick'), info.get('pick_p'), info.get('pick_odds'),
-                     engine_version, now))
-                star_rows += 1
+                    "INSERT OR IGNORE INTO ticket_snapshots(run_id, ticket_key, kind, bet_type, "
+                    "special_market, legs, n_bets, stake, multiplier, total_odds, potential_payout, "
+                    "members_json, ticket_caliber, created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (run_id, tk, bet.get('kind'), bet.get('bet_type'), bet.get('special_market'),
+                     bet.get('legs'), bet.get('n_bets'), bet.get('stake'), bet.get('multiplier'),
+                     bet.get('total_odds'), bet.get('potential_payout'),
+                     json.dumps(members, ensure_ascii=False), bet_caliber, now))
+                ticket_rows += 1
 
-        ticket_rows = 0
-        ticket_note = None
-        try:
-            candidates = build_candidates(results, meta)
-            cand_map = {}
-            for c in candidates:
-                cand_map[(c['key'], c.get('option'))] = c
-                cand_map.setdefault((c['key'], None), c)
-            bets = build_all_bets(candidates, results, meta)
-        except Exception as e:  # 票单重建失败只记录, 不伪造
-            bets, ticket_note = [], f'ticket_build_failed: {e}'
-        for bet in bets:
-            members = _enrich_members(bet, meta, cand_map)
-            tk = _ticket_key(bet, members)
-            conn.execute(
-                "INSERT OR IGNORE INTO ticket_snapshots(run_id, ticket_key, kind, bet_type, "
-                "special_market, legs, n_bets, stake, multiplier, total_odds, potential_payout, "
-                "members_json, ticket_caliber, created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (run_id, tk, bet.get('kind'), bet.get('bet_type'), bet.get('special_market'),
-                 bet.get('legs'), bet.get('n_bets'), bet.get('stake'), bet.get('multiplier'),
-                 bet.get('total_odds'), bet.get('potential_payout'),
-                 json.dumps(members, ensure_ascii=False), ticket_caliber, now))
-            ticket_rows += 1
-
-        if note or ticket_note:
-            conn.execute("UPDATE snapshot_runs SET note=? WHERE run_id=?",
-                         (note or ticket_note, run_id))
-        conn.commit()
+            if note or ticket_note:
+                conn.execute("UPDATE snapshot_runs SET note=? WHERE run_id=?",
+                             (note or ticket_note, run_id))
         return {'run_id': run_id, 'reused': False, 'star_rows': star_rows,
                 'ticket_rows': ticket_rows, 'ticket_caliber': ticket_caliber,
                 'note': ticket_note, 'binding': binding}
@@ -633,9 +721,9 @@ def archive_pred_file(path, label=None, stars_caliber=STARS_CALIBER_POST_SWOT,
                       ticket_caliber=None):
     """从预测文件归档一次运行
 
-    stars_caliber 默认 'post_swot': 正常落盘的预测文件已过 Phase 5 SWOT 融合
-    (HAD.conf 被写回, 原值在 conf_old)。若归档的是融合前文件, 必须显式传 'pre_swot'。
-    ticket_caliber 缺省由文件内容判定 (HAD 有 conf_old + HHAD 未融合 → 'mixed')。
+    stars_caliber 默认 'post_swot': 正常落盘的预测文件已过 Phase 5 SWOT 融合,
+    仅 HAD 属于该口径; HHAD 始终为 'pre_swot'。若归档的是融合前文件,
+    必须显式传 'pre_swot'。ticket_caliber 缺省按该阶段判定, 不依赖 conf_old。
     """
     with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)
@@ -740,7 +828,7 @@ def caliber_inventory(conn, run_id):
     for cal, n in conn.execute(
             "SELECT ticket_caliber, COUNT(*) FROM ticket_snapshots WHERE run_id=? "
             "GROUP BY ticket_caliber", (run_id,)).fetchall():
-        dist[cal or 'null'] = n
+        dist[cal or 'null(高赔概率票不适用)'] = n
     out['ticket_snapshots'] = dist
     return out
 
@@ -785,8 +873,16 @@ def _leg_label(m):
     return option if option.startswith(market) else f'{market}{option}'
 
 
+def _member_label(m):
+    return f"{m.get('match_date')} {m.get('key')} {_leg_label(m)}"
+
+
 def _member_brief(m):
-    return f"{m.get('match_date')} {m.get('key')} {_leg_label(m)}@{m.get('odds')}"
+    return f"{_member_label(m)}{format_odds_display(m.get('odds'))}"
+
+
+def _odds_key(value):
+    return None if value is None else round(float(value), 4)
 
 
 def _diff_ticket(a, b):
@@ -796,14 +892,21 @@ def _diff_ticket(a, b):
     b_members = {_member_sig(m): m for m in b.get('members') or []}
     added = [b_members[k] for k in b_members if k not in a_members]
     removed = [a_members[k] for k in a_members if k not in b_members]
-    odds_changed = (round(float(a.get('total_odds') or 0), 4) != round(float(b.get('total_odds') or 0), 4))
+    member_odds_changed = [
+        f"{_member_label(a_members[k])}{format_odds_display(a_members[k].get('odds'))}"
+        f"→{format_odds_display(b_members[k].get('odds'))}"
+        for k in a_members if k in b_members
+        and _odds_key(a_members[k].get('odds')) != _odds_key(b_members[k].get('odds'))
+    ]
+    odds_changed = _odds_key(a.get('total_odds')) != _odds_key(b.get('total_odds'))
 
     def _stake_key(x):
         v = x.get('stake')
         return None if v is None else round(float(v), 3)
 
     stake_changed = _stake_key(a) != _stake_key(b)
-    changed = bool(added or removed or a.get('bet_type') != b.get('bet_type')
+    changed = bool(added or removed or member_odds_changed
+                   or a.get('bet_type') != b.get('bet_type')
                    or a.get('legs') != b.get('legs') or a.get('n_bets') != b.get('n_bets')
                    or odds_changed or stake_changed)
     return {
@@ -813,11 +916,14 @@ def _diff_ticket(a, b):
         'only_b': b if not a else None,
         'added': [_member_brief(m) for m in added],
         'removed': [_member_brief(m) for m in removed],
+        'member_odds_changed': member_odds_changed,
         'bet_type': (a.get('bet_type'), b.get('bet_type')) if a and b else None,
         'legs': (a.get('legs'), b.get('legs')) if a and b else None,
         'n_bets': (a.get('n_bets'), b.get('n_bets')) if a and b else None,
         'stake': (a.get('stake'), b.get('stake')) if a and b else None,
         'total_odds': (a.get('total_odds'), b.get('total_odds')) if a and b else None,
+        'ticket_caliber_a': a.get('ticket_caliber'),
+        'ticket_caliber_b': b.get('ticket_caliber'),
     }
 
 
@@ -830,6 +936,24 @@ def _run_ticket_caliber(conn, run_id):
     return row[0] or TICKET_CALIBER_UNKNOWN
 
 
+def _ticket_pair_comparable(a, b, run_comparable):
+    if ((a or {}).get('kind') == 'special'
+            or (b or {}).get('kind') == 'special'):
+        return ((a is None or (a.get('kind') == 'special'
+                               and a.get('ticket_caliber') is None))
+                and (b is None or (b.get('kind') == 'special'
+                                   and b.get('ticket_caliber') is None)))
+    if not run_comparable:
+        return False
+    cal_a = (a or {}).get('ticket_caliber')
+    cal_b = (b or {}).get('ticket_caliber')
+    if a is not None and cal_a in (None, TICKET_CALIBER_UNKNOWN):
+        return False
+    if b is not None and cal_b in (None, TICKET_CALIBER_UNKNOWN):
+        return False
+    return cal_a == cal_b if a is not None and b is not None else True
+
+
 def diff_runs(conn, run_a, run_b, caliber=STARS_CALIBER_PRE_SWOT):
     """两次运行的星级 + 票单 diff (只读), 返回结构化结果
 
@@ -839,8 +963,9 @@ def diff_runs(conn, run_a, run_b, caliber=STARS_CALIBER_PRE_SWOT):
     行级 stars_caliber 与所选口径不符 (含 unknown/NULL) 时记 caliber_na,
     不参与 up/down/same; 无星级市场 (stars 为 NULL) 仍记 none。
 
-    票单: 两侧 ticket_caliber 必须相同且可证明 (非 unknown) 才比较; 否则
-    tickets.comparable=False, 所有槽位记 caliber_na, 并给出 reason。
+    票单: 运行与行级 ticket_caliber 都必须可证明 (非 unknown); 成对星级票
+    两侧行级口径还须相同。成员赔率逐腿比较, 总赔率缺失不补 0。
+    高赔概率票不读取星级, ticket_caliber 为 NULL 时可直接比较。
     """
     canonical = normalize_caliber(caliber)
     loader = (_load_stars if canonical == STARS_CALIBER_POST_SWOT
@@ -929,7 +1054,8 @@ def diff_runs(conn, run_a, run_b, caliber=STARS_CALIBER_PRE_SWOT):
     ticket_reason = None
     if not ticket_comparable:
         ticket_reason = (f'票单来源口径不一致/不可证明: a={ta_cal or "null"} '
-                         f'b={tb_cal or "null"}; 不直接比较票单, 仅列槽位')
+                         f'b={tb_cal or "null"}; 星级票不直接比较, '
+                         '高赔概率票仍按结构比较')
     a_slots, b_slots = {}, {}
     for t in a_ticks:
         slot = _ticket_slot(t)
@@ -942,7 +1068,7 @@ def diff_runs(conn, run_a, run_b, caliber=STARS_CALIBER_PRE_SWOT):
         a_t, b_t = a_slots.get(slot), b_slots.get(slot)
         p = _diff_ticket(a_t, b_t)
         p['status'] = 'only_a' if b_t is None else ('only_b' if a_t is None else p['status'])
-        if not ticket_comparable:
+        if not _ticket_pair_comparable(a_t, b_t, ticket_comparable):
             p['status'] = 'caliber_na'
         ticket_pairs.append(p)
     tcounts = {'same': 0, 'changed': 0, 'only_a': 0, 'only_b': 0, 'caliber_na': 0}

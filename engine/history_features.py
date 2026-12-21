@@ -1,12 +1,12 @@
-"""data.history — 历史比赛库（historical_odds.db）特征查询
+"""engine.history_features — 历史比赛库（historical_odds.db）特征查询
 
-从 v215_e2e.py 迁入，行为完全一致：
+从 data.history 迁入，行为完全一致：
   - compute_rest_days: 主客队休息天数
   - compute_form_score: 近 n 场场均积分
   - compute_h2h: 历史交锋统计
 
 数据库连接通过 conn_fn 注入（v215 传入 _get_adv_db，复用其进程级单例），
-未注入时视为无历史库，直接返回空结果。
+本模块不自行打开数据库；未注入时视为无历史库，直接返回空结果。
 """
 from datetime import datetime
 
@@ -79,21 +79,22 @@ def compute_form_score(team, match_date_str, n=5, conn_fn=None):
         return None
 
 
-def compute_h2h(home_team, away_team, conn_fn=None):
-    """计算H2H历史交锋统计
+def compute_h2h(home_team, away_team, match_date_str=None, conn_fn=None):
+    """计算比赛日前的H2H历史交锋统计
     返回: {'home_wins', 'away_wins', 'draws', 'total', 'avg_goals'} 或 None
     """
     conn = _get_conn(conn_fn)
-    if not conn or not home_team or not away_team:
+    if not conn or not home_team or not away_team or not match_date_str:
         return None
     try:
         c = conn.cursor()
+        md = match_date_str[:10]
         c.execute('''SELECT home_team, away_team, home_score, away_score, result
                      FROM historical_matches
                      WHERE ((home_team=? AND away_team=?) OR (home_team=? AND away_team=?))
-                     AND result IN ('H','D','A')
+                     AND match_date<? AND result IN ('H','D','A')
                      ORDER BY match_date DESC LIMIT 10''',
-                  (home_team, away_team, away_team, home_team))
+                  (home_team, away_team, away_team, home_team, md))
         rows = c.fetchall()
         if not rows:
             return None

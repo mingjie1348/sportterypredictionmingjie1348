@@ -10,8 +10,11 @@
 import math
 import os
 import re
-import sqlite3
 import time
+
+from engine.formatting import stars_to_score
+from storage import sqlite as sqlite_store
+from verification.db_utils import latest_verified_history_filter
 
 
 _GOAL_BIAS_CACHE = {'value': None}
@@ -36,11 +39,13 @@ def query_goal_bias(db_path=None):
         path = db_path or _default_db_path()
         if not os.path.exists(path):
             return 0.0
-        conn = sqlite3.connect(path)
+        conn = sqlite_store.connect(path, read_only=True)
+        latest_history = latest_verified_history_filter()
         rows = conn.execute(
             "SELECT match_key, pred_file, actual_tg FROM verify_history "
             "WHERE actual_tg IS NOT NULL AND actual_tg != '' "
-            "  AND pred_file IS NOT NULL AND pred_file != ''").fetchall()
+            "  AND pred_file IS NOT NULL AND pred_file != '' AND "
+            + latest_history).fetchall()
         base = os.path.dirname(path)
         diffs = []
         for mk, pf, atg in rows:
@@ -109,12 +114,13 @@ def query_draw_bias(db_path=None):
         path = db_path or _default_db_path()
         if not os.path.exists(path):
             return 0.0
-        conn = sqlite3.connect(path)
+        conn = sqlite_store.connect(path, read_only=True)
         c = conn.cursor()
+        latest_history = latest_verified_history_filter()
         c.execute("""SELECT pred_had_probs, pred_had_p, had_result FROM verify_history
             WHERE (pred_had_probs IS NOT NULL AND pred_had_probs != ''
                    OR pred_had_p IS NOT NULL AND pred_had_p != '')
-              AND had_result IN ('胜','平','负')""")
+              AND had_result IN ('胜','平','负') AND """ + latest_history)
         rows = c.fetchall()
         preds, draws = [], 0
         for probs_s, p_s, r in rows:
@@ -151,17 +157,9 @@ _FEEDBACK_CACHE_TTL = 30.0
 
 
 def _match_high_conf(conf):
-    """复刻原 SQL 的高置信星级筛选 (GLOB '*★★★★★' / '*★★★★½' / '*★★★★')
-
-    GLOB 的 '*X' 等价于「以 X 结尾」; 4★ 分支额外排除 4.5★/5★ 与原 SQL 一致。
-    """
-    if not conf:
-        return False
-    s = str(conf)
-    return (s.endswith('★★★★★') or s.endswith('★★★★½')
-            or (s.endswith('★★★★')
-                and not s.endswith('★★★★★')
-                and not s.endswith('★★★★½')))
+    """高置信反馈只接收可证明的 4.0 星及以上标准文本。"""
+    score = stars_to_score(conf)
+    return score is not None and score >= 4.0
 
 
 def _load_feedback_agg(db_path):
@@ -179,10 +177,11 @@ def _load_feedback_agg(db_path):
         return None
     conn = None
     try:
-        conn = sqlite3.connect(db_path)
+        conn = sqlite_store.connect(db_path, read_only=True)
+        latest_history = latest_verified_history_filter()
         rows = conn.execute(
             'SELECT pred_had_dir, league, had_hit, pred_had_conf, pred_had_odds '
-            'FROM verify_history').fetchall()
+            'FROM verify_history WHERE ' + latest_history).fetchall()
     except Exception:
         return None
     finally:
@@ -196,10 +195,9 @@ def _load_feedback_agg(db_path):
     by_league, by_dir = {}, {}
     high_conf, odds_rows = [], []
     for pred_dir, lg, hit, conf, od in rows:
-        if pred_dir is None or pred_dir == '':
+        if pred_dir is None or pred_dir in ('', '无预测') or hit is None:
             continue
-        if pred_dir != '无预测':
-            all_hits.append(hit)
+        all_hits.append(hit)
         if lg is not None:
             by_league.setdefault(lg, []).append(hit)
         by_dir.setdefault(pred_dir, []).append(hit)

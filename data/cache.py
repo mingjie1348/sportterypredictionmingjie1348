@@ -6,13 +6,13 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 from hashlib import md5
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from config.settings import SETTINGS
+from storage.json_store import atomic_write_json, read_json
 
 
 class DiskCache:
@@ -42,17 +42,12 @@ class DiskCache:
         if ttl > 0 and (time.time() - p.stat().st_mtime) > ttl:
             return None
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                return json.load(f)
+            return read_json(p)
         except (json.JSONDecodeError, OSError):
             return None
 
     def set(self, key: str, value: Any) -> None:
-        p = self._path(key)
-        tmp = p.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(value, f, ensure_ascii=False)
-        os.replace(tmp, p)
+        atomic_write_json(self._path(key), value, ensure_ascii=False, indent=None)
 
 
 def with_retry(

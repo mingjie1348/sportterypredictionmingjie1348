@@ -21,17 +21,14 @@
 
 匹配策略 (又快又准):
   1. 精确命中 (快): 启动时构建反向索引 alias → 标准名, O(1) 判定同队/异队
-  2. 模糊兜底 (准): SequenceMatcher(译名差异) + 字符重叠(简称/全称), 仅精确未命中时
-  3. 歧义保护: 同一别名映射多个标准名时(如"水原")不进反向索引, 交给模糊+上下文
+  2. 歧义保护: 同一别名映射多个标准名时(如"水原")不进反向索引, 返回未知交调用方处理
 
 维护: team_names.add_alias(标准名, 别名, source='leisu') 或命令行
       python team_names.py add <标准名> <别名> <source>
 """
 import json
 import os
-import re
 import sys
-from difflib import SequenceMatcher
 
 # Windows 控制台 GBK 编码兼容: 强制 UTF-8 (失败则忽略)
 for _stream in (sys.stdout, sys.stderr):
@@ -116,16 +113,6 @@ def is_known(name):
     return canonicalize(name) is not None
 
 
-def aliases_of(name):
-    """返回某队名的所有别名(含标准名), 未知则返回 [name]"""
-    canon = canonicalize(name) or str(name).strip()
-    _load()
-    info = _cache['teams'].get(canon)
-    if info:
-        return [canon] + list(info.get('aliases') or [])
-    return [canon]
-
-
 def team_similarity(a, b):
     """精确判定两队名是否同队:
        同队(精确命中) → 1.0
@@ -139,23 +126,6 @@ def team_similarity(a, b):
     if ca is not None and cb is not None:
         return 1.0 if ca == cb else 0.0
     return None
-
-
-def fuzzy_similarity(a, b):
-    """模糊兜底 (0~1): SequenceMatcher(译名差异) 与字符重叠(简称/全称) 取较高者"""
-    if not a or not b:
-        return 0.0
-    a, b = str(a).strip(), str(b).strip()
-    if not a or not b:
-        return 0.0
-    if a == b:
-        return 1.0
-    # 1) SequenceMatcher: 对 埃夫斯堡/埃尔夫斯堡 这类译名差异有效 (0.89)
-    seq = SequenceMatcher(None, a, b).ratio()
-    # 2) 字符重叠: 对 金泉/金泉尚武 这类简称/全称有效
-    set_a, set_b = set(a), set(b)
-    overlap = len(set_a & set_b) / max(1, min(len(set_a), len(set_b))) if set_a and set_b else 0.0
-    return round(max(seq, overlap * 0.9), 4)
 
 
 def add_alias(canon, alias, source='leisu'):
@@ -175,28 +145,6 @@ def add_alias(canon, alias, source='leisu'):
     src = info.setdefault('sources', {}).setdefault(source, [])
     if alias not in src:
         src.append(alias)
-    _save()
-    _load(force=True)
-    return True
-
-
-def remove_alias(canon, alias):
-    """删除一条别名并持久化; 若该标准名已无任何别名, 一并删除该标准名条目"""
-    canon = str(canon).strip()
-    alias = str(alias).strip()
-    _load()
-    info = _cache['teams'].get(canon)
-    if not info:
-        return False
-    if alias in info.get('aliases', []):
-        info['aliases'].remove(alias)
-    for src in info.get('sources', {}).values():
-        if alias in src:
-            src.remove(alias)
-    # 清理空的标准名条目
-    has_any = bool(info.get('aliases')) or any(v for v in info.get('sources', {}).values())
-    if not has_any:
-        _cache['teams'].pop(canon, None)
     _save()
     _load(force=True)
     return True

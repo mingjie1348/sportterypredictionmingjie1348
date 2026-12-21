@@ -189,16 +189,6 @@ def cn_to_en_team(cn_name: str) -> str | None:
     return TEAM_NAME_MAP.get(cn_name)
 
 
-def en_to_cn_team(en_name: str) -> str | None:
-    """Understat 英文名 → 中文球队名"""
-    return TEAM_NAME_MAP_REVERSE.get(en_name)
-
-
-def cn_to_en_league(cn_league: str) -> str | None:
-    """中文联赛名 → soccerdata 代码"""
-    return LEAGUE_MAP.get(cn_league)
-
-
 def is_big5_league(cn_league: str) -> bool:
     """是否为五大联赛"""
     return cn_league in LEAGUE_MAP

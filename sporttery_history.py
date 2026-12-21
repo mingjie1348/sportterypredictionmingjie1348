@@ -17,9 +17,12 @@ sporttery_history.py — 竞彩历史赛果+赔率历史抓取 (通用, 纯reque
   python sporttery_history.py stats          # 数据覆盖统计
 默认日期范围 2025-01-01 ~ 今天; 联赛过滤: 瑞超/芬超/挪超/巴甲/韩职
 """
-import os, sys, json, time, sqlite3, requests, threading
+import os, sys, json, time, requests, threading
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
+
+from storage import sqlite as sqlite_store
+from storage.migrations import Migration, migrate
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'sporttery_history.db')
@@ -36,20 +39,40 @@ _rate_lock = threading.Lock()
 _last_request_time = [0.0]
 REQUEST_INTERVAL = 0.3  # 每秒最多约3次
 
+_HISTORY_MIGRATIONS = (
+    Migration(1, 'base_schema', statements=(
+        """CREATE TABLE IF NOT EXISTS matches(
+            matchId INTEGER PRIMARY KEY, matchDate TEXT, matchNumStr TEXT,
+            league TEXT, home TEXT, away TEXT, homeId INTEGER, awayId INTEGER,
+            score TEXT, halfScore TEXT, winFlag TEXT, goalLine TEXT,
+            close_h REAL, close_d REAL, close_a REAL, poolStatus TEXT,
+            odds_fetched INTEGER DEFAULT 0)""",
+        """CREATE TABLE IF NOT EXISTS odds(
+            matchId INTEGER, pool TEXT,
+            init_json TEXT, close_json TEXT,
+            PRIMARY KEY(matchId, pool))""",
+    )),
+    Migration(2, 'scan_progress', statements=(
+        'CREATE TABLE IF NOT EXISTS scan_meta('
+        'league TEXT, matchDate TEXT, PRIMARY KEY(league, matchDate))',
+    )),
+    Migration(3, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_matches_date ON matches(matchDate)',
+        'CREATE INDEX IF NOT EXISTS idx_matches_odds_date '
+        'ON matches(odds_fetched, matchDate)',
+    )),
+)
+
+
 def db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("""CREATE TABLE IF NOT EXISTS matches(
-        matchId INTEGER PRIMARY KEY, matchDate TEXT, matchNumStr TEXT,
-        league TEXT, home TEXT, away TEXT, homeId INTEGER, awayId INTEGER,
-        score TEXT, halfScore TEXT, winFlag TEXT, goalLine TEXT,
-        close_h REAL, close_d REAL, close_a REAL, poolStatus TEXT,
-        odds_fetched INTEGER DEFAULT 0)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS odds(
-        matchId INTEGER, pool TEXT,
-        init_json TEXT, close_json TEXT,
-        PRIMARY KEY(matchId, pool))""")
-    conn.commit()
-    return conn
+    conn = sqlite_store.connect(DB_PATH)
+    try:
+        with sqlite_store.transaction(conn, immediate=True):
+            migrate(conn, _HISTORY_MIGRATIONS, domain='sporttery_history')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 def get_json(url, params, retries=3):
     for i in range(retries):
@@ -73,7 +96,6 @@ def scan(only_league=None):
     """only_league: 单联赛补抓模式 — 强制按日期扫描, 仅插入该联赛 (用于后补联赛)。
     补抓进度记录在 scan_meta 表, 中断后重跑自动续扫。"""
     conn = db()
-    conn.execute("CREATE TABLE IF NOT EXISTS scan_meta(league TEXT, matchDate TEXT, PRIMARY KEY(league, matchDate))")
     if only_league:
         have = {r[0] for r in conn.execute("SELECT matchDate FROM scan_meta WHERE league=?", (only_league,))}
     else:
@@ -96,32 +118,33 @@ def scan(only_league=None):
                 break
             v = j.get('value') or {}
             ms = v.get('matchResult') or []
-            for m in ms:
-                if only_league:
-                    if m.get('leagueNameAbbr') != only_league:
+            with sqlite_store.transaction(conn, immediate=True):
+                for m in ms:
+                    if only_league:
+                        if m.get('leagueNameAbbr') != only_league:
+                            continue
+                    elif m.get('leagueNameAbbr') not in LEAGUES:
                         continue
-                elif m.get('leagueNameAbbr') not in LEAGUES:
-                    continue
-                # 修复: 原 INSERT OR REPLACE 会删行重建, 把 odds_fetched 重置为0,
-                # 导致已抓赔率的场次每次重扫都被重新抓取; 改用 ON CONFLICT DO UPDATE 保留该列
-                conn.execute("""INSERT INTO matches
-                    (matchId,matchDate,matchNumStr,league,home,away,homeId,awayId,
-                     score,halfScore,winFlag,goalLine,close_h,close_d,close_a,poolStatus)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(matchId) DO UPDATE SET
-                        matchDate=excluded.matchDate, matchNumStr=excluded.matchNumStr,
-                        league=excluded.league, home=excluded.home, away=excluded.away,
-                        homeId=excluded.homeId, awayId=excluded.awayId,
-                        score=excluded.score, halfScore=excluded.halfScore,
-                        winFlag=excluded.winFlag, goalLine=excluded.goalLine,
-                        close_h=excluded.close_h, close_d=excluded.close_d, close_a=excluded.close_a,
-                        poolStatus=excluded.poolStatus""",
-                    (m.get('matchId'), m.get('matchDate'), m.get('matchNumStr'),
-                     m.get('leagueNameAbbr'), m.get('allHomeTeam') or m.get('homeTeam'),
-                     m.get('allAwayTeam') or m.get('awayTeam'), m.get('homeTeamId'), m.get('awayTeamId'),
-                     m.get('sectionsNo999'), m.get('sectionsNo1'), m.get('winFlag'), m.get('goalLine'),
-                     _f(m.get('h')), _f(m.get('d')), _f(m.get('a')), m.get('poolStatus')))
-                n_new += 1
+                    # 修复: 原 INSERT OR REPLACE 会删行重建, 把 odds_fetched 重置为0,
+                    # 导致已抓赔率的场次每次重扫都被重新抓取; 改用 ON CONFLICT DO UPDATE 保留该列
+                    conn.execute("""INSERT INTO matches
+                        (matchId,matchDate,matchNumStr,league,home,away,homeId,awayId,
+                         score,halfScore,winFlag,goalLine,close_h,close_d,close_a,poolStatus)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(matchId) DO UPDATE SET
+                            matchDate=excluded.matchDate, matchNumStr=excluded.matchNumStr,
+                            league=excluded.league, home=excluded.home, away=excluded.away,
+                            homeId=excluded.homeId, awayId=excluded.awayId,
+                            score=excluded.score, halfScore=excluded.halfScore,
+                            winFlag=excluded.winFlag, goalLine=excluded.goalLine,
+                            close_h=excluded.close_h, close_d=excluded.close_d, close_a=excluded.close_a,
+                            poolStatus=excluded.poolStatus""",
+                        (m.get('matchId'), m.get('matchDate'), m.get('matchNumStr'),
+                         m.get('leagueNameAbbr'), m.get('allHomeTeam') or m.get('homeTeam'),
+                         m.get('allAwayTeam') or m.get('awayTeam'), m.get('homeTeamId'), m.get('awayTeamId'),
+                         m.get('sectionsNo999'), m.get('sectionsNo1'), m.get('winFlag'), m.get('goalLine'),
+                         _f(m.get('h')), _f(m.get('d')), _f(m.get('a')), m.get('poolStatus')))
+                    n_new += 1
             # S5: 兼容 totalPage/pages 两种字段名; 修复: 缺字段时不能默认1页(会丢第2页起的数据),
             # 改为以"本页无数据"作为终止条件
             tp = v.get('totalPage') or v.get('pages')
@@ -132,8 +155,8 @@ def scan(only_league=None):
                 break
             page += 1
         if only_league:
-            conn.execute("INSERT OR REPLACE INTO scan_meta VALUES(?,?)", (only_league, d))
-        conn.commit()
+            with sqlite_store.transaction(conn, immediate=True):
+                conn.execute("INSERT OR REPLACE INTO scan_meta VALUES(?,?)", (only_league, d))
         if (idx + 1) % 30 == 0:
             print(f"  进度 {idx+1}/{len(todo)} 天, 已入库 {n_new} 场")
         time.sleep(0.25)
@@ -177,13 +200,12 @@ def odds(limit=500):
             if rows is None:
                 fail += 1
                 continue
-            conn.executemany("INSERT OR REPLACE INTO odds VALUES(?,?,?,?)", rows)
-            conn.execute("UPDATE matches SET odds_fetched=1 WHERE matchId=?", (mid,))
+            with sqlite_store.transaction(conn, immediate=True):
+                conn.executemany("INSERT OR REPLACE INTO odds VALUES(?,?,?,?)", rows)
+                conn.execute("UPDATE matches SET odds_fetched=1 WHERE matchId=?", (mid,))
             ok += 1
             if ok % 100 == 0:
-                conn.commit()
                 print(f"  进度 {ok}/{len(todo)}")
-    conn.commit()
     print(f"✅ 赔率抓取: 成功 {ok}, 失败 {fail} (重跑可补)")
     conn.close()
 

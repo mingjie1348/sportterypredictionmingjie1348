@@ -1,25 +1,11 @@
-"""engine.bma_weights — BMA 权重 + Dirichlet 后验不确定性 (E 方案)
+"""engine.bma_weights — Dirichlet 后验不确定性 (E1)
 
-设计原则:
-  1. 本模块**独立纯函数**, 不 import 任何内部模块, 不做 IO。
-  2. 默认零行为变化: history_losses=None 或 sample_count=0 时,
-     bma_softmax_weights 的输出 = prior_weights 逐项归一化 (与现有
-     compute_fuse_weights 的"先验启发式"归一化结果完全一致)。
-  3. 激活门槛: sample_count >= 60 才认为 BMA 学习信号足够可靠;
-     低于门槛时 Dirichlet 后验向先验强收缩 (prior_strength=4 虚拟样本)。
-  4. 市场源保底份额 >= 0.25。
+不依赖历史样本, 基于多个概率源之间的离散度估算有效样本数与 95% CI。
+本模块为独立纯函数, 不 import 内部模块, 不做 IO。
 
-用法 (由融合管线调用):
-    from engine.bma_weights import bma_softmax_weights, dirichlet_ci_from_sources
+用法:
+    from engine.bma_weights import dirichlet_ci_from_sources
 
-    # E2: BMA 权重 — 先算启发式, 再叠加 BMA 学习
-    prior = compute_fuse_weights(dq_score, ...)    # [1.5, 0.8, 1.2, 1.0]
-    history_losses = [0.9, 1.1, 0.85, 1.05]        # 每源平均负 log-loss, 越小越好
-    weights = bma_softmax_weights(
-        prior, history_losses, sample_count=N,
-        kappa=2.0, market_floor=0.25)              # 默认 sample_count=0 → 零变化
-
-    # E1: Dirichlet 后验不确定性 — 不依赖历史样本, 基于四源间离散度
     ci = dirichlet_ci_from_sources(
         [market_probs, power_probs, poisson_calibrated, elo_probs],
         fused_probs)
@@ -27,117 +13,6 @@
 from __future__ import annotations
 
 import math
-
-
-# ---------------------------------------------------------------------------
-# E2: BMA 权重融合
-# ---------------------------------------------------------------------------
-
-# Dirichlet 后验中的先验强度 (虚拟样本数)
-# 4 = 每源 1 个虚拟样本 (四个源各占一份), 保证样本很少时不跳变
-PRIOR_STRENGTH = 4.0
-
-# 激活门槛: 历史样本 >= 60 场时, BMA 权重开始有足够统计功效
-ACTIVATION_N = 60
-
-# softmax 的缩放温度 κ
-# κ 越大 → 对"好源"(低 loss) 加权越激进; 默认 2.0 适中
-DEFAULT_KAPPA = 2.0
-
-# 市场源保底份额
-DEFAULT_MARKET_FLOOR = 0.25
-
-# 源名 → 索引
-SOURCE_NAMES = ('market', 'power', 'poisson', 'elo')
-
-
-def _normalize(w):
-    s = sum(w)
-    if s <= 0:
-        return [0.25, 0.25, 0.25, 0.25]
-    return [x / s for x in w]
-
-
-def bma_softmax_weights(prior_weights, history_losses=None, sample_count=0,
-                        kappa=DEFAULT_KAPPA, market_floor=DEFAULT_MARKET_FLOOR,
-                        prior_strength=PRIOR_STRENGTH, activation_n=ACTIVATION_N):
-    """BMA 软最大化权重融合 (Dirichlet 后验 + softmax 学习)
-
-    参数:
-      prior_weights:   [market_w, power_w, poisson_w, elo_w] — 启发式先验 (compute_fuse_weights 输出)
-      history_losses:  [loss_m, loss_p, loss_po, loss_e] — 每源历史平均负 log-loss (越小越好);
-                       None 或含 None 项时视为"无历史"
-      sample_count:    参与计算 history_losses 的有效历史场次
-      kappa:           softmax 温度, 默认 2.0
-      market_floor:    市场源保底份额, 默认 0.25
-      prior_strength:  Dirichlet 后验先验强度 (虚拟样本数)
-      activation_n:    BMA 有效激活门槛 (历史样本 ≥ 此数, 学习量才显著)
-
-    返回:
-      [market_w, power_w, poisson_w, elo_w] — 归一化后的最终权重 (和=1)
-
-    关键不变量 (硬性验收):
-      - sample_count == 0 或 history_losses 全 None → 输出 = _normalize(prior_weights)
-        与 compute_fuse_weights 归一化后逐项相同, 零行为变化。
-    """
-    if not prior_weights or len(prior_weights) < 4:
-        # 兜底: 按源名默认
-        return [0.40, 0.20, 0.20, 0.20]
-
-    w_prior = _normalize(prior_weights[:4])
-
-    # --- 无历史 → 零变化 ---
-    if (sample_count <= 0
-            or not history_losses
-            or len(history_losses) < 4
-            or any(l is None or not math.isfinite(l) for l in history_losses[:4])):
-        out = list(w_prior)
-        out = _apply_floor(out, market_floor)
-        return out
-
-    # --- softmax(-κ · loss) ---
-    losses = [max(float(l), 1e-6) for l in history_losses[:4]]
-    # 归一化 loss 为非负, 避免 loss 差距过大导致 softmax 饱和
-    l_min, l_max = min(losses), max(losses)
-    if l_max - l_min > 1e-6:
-        losses_n = [(l - l_min) / (l_max - l_min) for l in losses]
-    else:
-        losses_n = [0.0] * 4
-    exps = [math.exp(-kappa * l) for l in losses_n]
-    w_bma = [e / sum(exps) for e in exps]
-
-    # --- Dirichlet 后验: 按 sample_count 向 w_bma 平滑过渡 ---
-    # sample_count < activation_n 时, 学习量只占小部分权重
-    # activation_n <= 0 → 立即全激活 (除零保护)
-    if activation_n > 0:
-        learn_share = min(1.0, sample_count / activation_n)
-    else:
-        learn_share = 1.0 if sample_count > 0 else 0.0
-    alpha = [
-        prior_strength * w_prior[i]
-        + (sample_count * learn_share) * w_bma[i]
-        for i in range(4)
-    ]
-    alpha_total = sum(alpha)
-    if alpha_total <= 0:
-        return _apply_floor(list(w_prior), market_floor)
-    out = [a / alpha_total for a in alpha]
-
-    # --- 市场保底 ---
-    out = _apply_floor(out, market_floor)
-    return out
-
-
-def _apply_floor(weights, floor):
-    """给 weights[0] (market) 保底 floor, 超出部分均摊给其余源。"""
-    if weights[0] >= floor:
-        return weights
-    deficit = floor - weights[0]
-    weights[0] = floor
-    others = weights[1:]
-    if sum(others) > 0:
-        weights[1:] = [w - deficit * (w / sum(others)) for w in others]
-    return weights
 
 
 # ---------------------------------------------------------------------------

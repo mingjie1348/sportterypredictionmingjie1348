@@ -23,40 +23,24 @@ Ultra 11.13/11.14 (让平覆盖双选): 让平概率大时体现在HAD双选兜�
   让平高发窗口触发 → 强制HAD双选=让平侧+平(让球盘→胜平, 受让盘→平负),
   覆盖"让平+平局+让平侧HAD方向"三大类, 让平场双选命中率100%(单选0/20必失)
 """
-import math, json, re, time, os, sys, random, threading, difflib
+import json, re, time, os, sys, random, threading, difflib
 from datetime import datetime, timedelta
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import sqlite3
 
-# 架构重构: 纯数学函数迁入 engine.math
-from engine.math import (
-    poisson, negbin_pmf, skellam_pmf, _iv,
-    normalize, shin_method, power_method,
-    pool_margin, kelly_criterion,
-)
-# 架构重构: 场景检测迁入 engine.scenario
-from engine.scenario import (
-    detect_form_slump, detect_defensive_away,
-    detect_cross_market_trap, detect_zero_zero_mispricing,
-)
-# 架构重构: 统计方法迁入 engine.stats
-from engine.stats import (
-    dynamic_dc_rho, bayesian_shrinkage,
-    ensemble_fuse, compute_js_agreement,
-)
+from storage.json_store import atomic_write_json
+
 # 架构重构: 星级格式化迁入 engine.formatting
-from engine.formatting import format_stars, stars_to_score
+from engine.formatting import format_odds_display, format_stars, stars_to_score
 # 架构重构: 比分矩阵迁入 engine.matrix (BP_RHO/LEAGUE_R_PARAM 为单一真源)
 from engine.matrix import BP_RHO, LEAGUE_R_PARAM, LEAGUE_HT_RATIO, LEAGUE_R_N as _LEAGUE_R_N, LEAGUE_RHO_PARAM, LEAGUE_BP_WEIGHT
-# 架构重构: 概率校准迁入 engine.calibration (LEAGUE_DRAW_RATE/CUP_DRAW_BASE 为单一真源)
-from engine.calibration import (LEAGUE_DRAW_RATE, CUP_DRAW_BASE,
+# 架构重构: 概率校准常量迁入 engine.calibration
+from engine.calibration import (LEAGUE_DRAW_RATE,
                                 SMALL_CUP_LEAGUE_ALIAS, SMALL_CUP_POOL_AVG_GOALS,
                                 SMALL_CUP_POOL_DRAW_RATE, SMALL_CUP_POOL_HOME_ADV,
                                 resolve_league_alias)
-# 架构重构: 市场计算迁入 engine.markets (比分/半全场/总进球)
-from engine.markets import compute_half_full
 # 架构重构: 历史验证库反馈(SQLite IO)迁入 data.feedback
 from data.feedback import query_draw_bias, query_historical_feedback, query_goal_bias
 # 取数解析层: 容错 DOM / 软拦截识别 / 失败原因分层记录
@@ -65,6 +49,23 @@ from data.html_dom import child_nodes, find_all, find_first, parse_html, text_of
 from data.softblock import classify as classify_response
 # 架构重构: predict_match 核心编排 迁入 engine.predict
 from engine.predict import predict_match as _engine_predict_match
+from engine.cross_market import configure_trap_stats
+from engine.xg import SHOT_PROXY_SOURCES, is_known_xg_source
+
+
+def _load_trap_stats():
+    """实测陷阱统计 (scripts/rolling_trap_stats.py --write); 缺失则保持定性提示。"""
+    path = os.path.join(
+        os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__)),
+        'predictions', 'trap_stats.json')
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+configure_trap_stats(_load_trap_stats())
 
 # Windows 控制台 GBK 编码兼容: 脚本输出含 emoji(⚠️/✅/★)与中文,
 # 默认 GBK 控制台会 UnicodeEncodeError; 强制 UTF-8 输出 (失败则忽略)
@@ -202,16 +203,23 @@ def apply_cli_mode():
     i = 1
     while i < len(sys.argv):
         arg = sys.argv[i]
-        if arg == '--mode' and i + 1 < len(sys.argv):
+        if arg == '--mode':
+            if i + 1 >= len(sys.argv):
+                print('  [输入] ❌ --mode 缺少 predict/update 参数')
+                return False
             mode = sys.argv[i + 1].strip().lower()
-            if mode in ('predict', 'update'):
-                PRED_MODE = mode
+            if mode not in ('predict', 'update'):
+                print(f'  [输入] ❌ 不支持的模式: {mode} (仅支持 predict/update)')
+                return False
+            PRED_MODE = mode
             i += 2
             continue
         if arg.startswith('--mode='):
             mode = arg.split('=', 1)[1].strip().lower()
-            if mode in ('predict', 'update'):
-                PRED_MODE = mode
+            if mode not in ('predict', 'update'):
+                print(f'  [输入] ❌ 不支持的模式: {mode} (仅支持 predict/update)')
+                return False
+            PRED_MODE = mode
             i += 1
             continue
         if arg in _flags_to_strip:
@@ -222,6 +230,7 @@ def apply_cli_mode():
         i += 1
     # 恢复 --force 等标志到 argv 末尾 (供 inject_memory_context 检查)
     sys.argv = [sys.argv[0]] + _argv_filtered + sorted(_flags_seen)
+    return True
 
 
 def apply_cli_match_input():
@@ -244,7 +253,7 @@ def apply_cli_match_input():
     # 不过滤会破坏编号/日期解析, 导致回退文件顶部配置跑错比赛)
     args = [a for a in sys.argv[1:] if a.strip() and a != '--force']
     if not args:
-        return
+        return True
     text = ' '.join(args).replace('，', ',').replace('、', ',').strip()
 
     # 先尝试去除空格匹配: 260801 周六 001-016 → 260801周六001-016
@@ -261,7 +270,7 @@ def apply_cli_match_input():
             MATCH_NUMBERS = None    # None=不限场次, fetch按matchNumDate筛
             print(f"  [输入] 编号日期 {m0.group(1)} → 开盘日批次({d} {wd}开售), "
                   f"不限周几/场次, 按matchNumDate={m0.group(1)}筛全部场次")
-            return
+            return True
         print(f"  [输入] ⚠️ '{m0.group(1)}' 不是合法编号日期, 忽略单日期模式")
 
     # 形式3 (Ultra 11.1): 编号日期+周几+范围 260801周六001-003
@@ -270,21 +279,27 @@ def apply_cli_match_input():
         d, wd = parse_code_date(m3.group(1))
         if wd and wd == m3.group(2):
             start, end = int(m3.group(3)), int(m3.group(4))
+            if start > end:
+                print('  [输入] ❌ 场次范围起始编号不能大于结束编号')
+                return False
             TARGET_WEEKDAY = wd
             TARGET_NUM_DATE = m3.group(1)  # Ultra-Opt: 保留批次日期, 防回退跨7天抓错批次
             MATCH_NUMBERS = [f"{i:03d}" for i in range(start, end + 1)]
             print(f"  [输入] {m3.group(1)}{wd} {MATCH_NUMBERS[0]}-{MATCH_NUMBERS[-1]} → {wd}, 场次 {MATCH_NUMBERS}")
-            return
+            return True
     m3b = re.match(r'^(\d{6})(周[一二三四五六日])([0-9,]+)$', text_no_space)
     if m3b:
         d, wd = parse_code_date(m3b.group(1))
         if wd and wd == m3b.group(2):
             nums = sorted(set([x.strip()[-3:] for x in m3b.group(3).split(',') if x.strip()]))
+            if not nums:
+                print('  [输入] ❌ 场次列表不能为空')
+                return False
             TARGET_WEEKDAY = wd
             TARGET_NUM_DATE = m3b.group(1)  # Ultra-Opt: 保留批次日期, 防回退跨7天抓错批次
             MATCH_NUMBERS = nums
             print(f"  [输入] {m3b.group(1)}{wd} {nums} → {wd}, 场次 {MATCH_NUMBERS}")
-            return
+            return True
 
     # 形式1: 完整编号 260728001,260728002 (同日多场)
     full = re.findall(r'(\d{6})(\d{3})', text_no_space)
@@ -293,9 +308,10 @@ def apply_cli_match_input():
         d, wd = parse_code_date(full[0][0])
         if wd:
             TARGET_WEEKDAY = wd
+            TARGET_NUM_DATE = full[0][0]
             MATCH_NUMBERS = [f[1] for f in full]
             print(f"  [输入] 编号日期 {full[0][0]} → {wd}, 场次 {MATCH_NUMBERS}")
-            return
+            return True
     # 形式2: 编号日期+场次 260728 001,002 或 260728 001-010
     m = re.match(r'^(\d{6})\s+([0-9,\s\-]+)$', text)
     if m:
@@ -313,11 +329,14 @@ def apply_cli_match_input():
                 nums.append(part.zfill(3))
         if wd and nums:
             TARGET_WEEKDAY = wd
+            TARGET_NUM_DATE = m.group(1)
             MATCH_NUMBERS = nums
             print(f"  [输入] 编号日期 {m.group(1)} → {wd}, 场次 {MATCH_NUMBERS}")
-            return
-    print(f"  [输入] ⚠️ 无法解析 '{text}', 回退文件顶部配置 "
-          f"(支持: 260816=开盘日整批次 | 260728 001,002 | 260728001,260728002 | 260801周六001-003)")
+            return True
+    print(f"  [输入] ❌ 无法解析 '{text}', 已中止 (exit 1)")
+    print("  [输入] 支持: 260816=开盘日整批次 | 260728 001,002 | "
+          "260728001,260728002 | 260801周六001-003")
+    return False
 
 
 def inject_memory_context():
@@ -3078,50 +3097,9 @@ def _get_adv_db():
         return None
 
 
-def _query_one(sql, params=None):
-    """单行查询快捷函数 (Ultra 10.0)
-    
-    返回单行 dict 或 None。
-    """
-    conn = _get_adv_db()
-    if not conn:
-        return None
-    try:
-        c = conn.cursor()
-        if params:
-            c.execute(sql, params)
-        else:
-            c.execute(sql)
-        row = c.fetchone()
-        if row:
-            return dict(row)
-        return None
-    except Exception:
-        return None
-
-
-def _query_all(sql, params=None):
-    """多行查询快捷函数 (Ultra 10.0)
-    
-    返回 list[dict]。
-    """
-    conn = _get_adv_db()
-    if not conn:
-        return []
-    try:
-        c = conn.cursor()
-        if params:
-            c.execute(sql, params)
-        else:
-            c.execute(sql)
-        return [dict(row) for row in c.fetchall()]
-    except Exception:
-        return []
-
-
 # ============================================================
-# Ultra 8.0: xG/xGA 数据集成 — 从 Understat 获取预期进球数据
-# 替代实际进球, 降低运气噪声; 双源交叉验证作为特征质量指标
+# xG/xGA 特征集成 — 当前生产为 proxy 占位符, 不是真实 Understat xG
+# team_xg 使用射门回归代理; 无记录时回退实际进球占位
 # ============================================================
 
 # 中文→英文球队名映射 (五大联赛)
@@ -3177,7 +3155,7 @@ try:
 except Exception:
     _XG_TEAM_MAP = _XG_TEAM_MAP_LOCAL
 
-# 支持xG数据的联赛集合 (含大五联赛 + 数据库中有xG数据的联赛)
+# 支持xG代理特征的联赛集合 (含大五联赛 + 数据库中有代理特征的联赛)
 _BIG5_LEAGUES = {"英超", "西甲", "德甲", "意甲", "法甲"}
 # Ultra 12.5: 扩展xG联赛覆盖 — 从team_xg实际数据反向推导
 # 原则: 有数据就查询, 不预判。仅排除明显无xG的联赛(杯赛/国家队等)
@@ -3189,11 +3167,6 @@ _XG_SUPPORTED_LEAGUES = _BIG5_LEAGUES | {
     "世界杯", "俱世界杯", "英足总杯", "英联赛杯", "意大利杯", "德国杯",
     "西国王杯", "法国杯", "荷兰杯", "韩国杯", "日联赛杯", "日天皇杯",
 }
-
-# Ultra 9.2: 非五大联赛xG数据在 understat_proxy 表(含3315场真实xG)
-# 因此 _XG_REAL_LEAGUES 只保留五大联赛(understat_matches表)
-# 非五大联赛自动路由到 understat_proxy
-_XG_REAL_LEAGUES = _BIG5_LEAGUES.copy()
 
 # P3 射门代理xG (team_xg.source='fd_shot') 的下游口径见 _build_result:
 # 射门代理xG 与实际进球天然接近, cv_quality 虚高(实测中位0.84), 会误触"质量≥0.45加星"
@@ -3294,7 +3267,10 @@ def resolve_hist_team_name(name, league='', conn=None):
 
 
 def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
-    """从 Understat 数据库获取球队滚动 xG/xGA/PPDA 统计
+    """获取球队滚动 xG 特征；当前生产为 proxy 占位符，非真实 Understat。
+
+    team_xg 中 fd_shot/ns_shot 为射门回归代理；无球队记录时用实际进球占位。
+    代理统一标记 has_xg=False、is_proxy=True，并将 cv_quality 封顶 0.30。
 
     window=40 (2026-11-17 标定): 原 10 场等权。scripts/backtest_xg.py 在 25/26
     样本外 4,371 场上对比 —— 窗口 10→20→30→40 的胜平负 NLL 单调下降
@@ -3303,9 +3279,9 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
     既拿满窗口收益又避免跨赛季均值钝化。同口径下指数时间衰减全部劣于等权
     (半衰期 3/5/7/10 → NLL 1.0449/1.0401/1.0385/1.0375), 故保持等权。
 
-    优化1: 用 xG/xGA 替代实际进球, 降低运气噪声
-    优化2: 计算 xG vs 实际进球的交叉验证差异作为特征质量指标
-    优化3: 提取PPDA压迫强度特征 (防守压迫指标)
+    特征1: 用 proxy 占位的 xG/xGA 特征补充实际进球, 不冒充真实 Understat
+    特征2: 计算代理特征 vs 实际进球的交叉验证差异作为质量指标
+    特征3: 提取PPDA压迫强度特征 (防守压迫指标)
 
     PPDA (Passes Per Defensive Action) 说明:
         - 衡量球队无球时的压迫强度, 值越低越激进
@@ -3320,8 +3296,8 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
 
     Returns:
         dict with:
-            avg_xg_for:        场均预期进球
-            avg_xg_against:    场均预期失球
+            avg_xg_for:        场均代理预期进球 (非真实Understat)
+            avg_xg_against:    场均代理预期失球 (非真实Understat)
             avg_ppda:          场均PPDA (自身压迫强度, 越低越激进)
             avg_opp_ppda:      对手场均PPDA (对方压迫强度, 越低越被压制)
             pressure_index:    压迫强度指数 0-1 (1=最激进, 基于PPDA归一化)
@@ -3330,7 +3306,9 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
             overperformance:   xG超额 (实际-xG, 正=运气好)
             cv_quality:        交叉验证质量 0-1 (xG与实际进球一致性)
             n_games:           样本量
-            has_xg:            是否有xG数据
+            has_xg:            是否有真实xG (proxy占位符为False)
+            is_proxy:          是否为proxy占位符 (非真实Understat)
+            xg_kind:           real / shots_proxy / proxy
         或 None (无数据)
     """
     if league_cn and league_cn not in _XG_SUPPORTED_LEAGUES:
@@ -3432,16 +3410,18 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
         # 与 markets 的总进球模型权重加成(f_model 0.70→0.80), 这两条连锁反馈未经标定,
         # 本次不放开: cv_quality 与 is_proxy 均按"代理"口径处理(封顶0.30 + ☆封顶4★),
         # 保证星级分布与总进球/市场配比与接入前逐场一致。λ 仍照常使用该 xG (P3 混合值)。
+        _source_unknown = any(
+            len(r) <= 9 or not is_known_xg_source(r[9]) for r in rows)
         shot_share = 0.0
-        if not is_proxy and rows:
+        if not (is_proxy or _source_unknown) and rows:
             # 列序: home_team, away_team, home_xg, away_xg, home_goals, away_goals,
             #       home_ppda, away_ppda, match_date, source
             # ns_shot 与 fd_shot 同属射门代理(nowscore 技术统计换算), 下游口径一致
             _shot_rows = sum(1 for r in rows
-                             if len(r) > 9 and r[9] in ('fd_shot', 'ns_shot'))
+                             if len(r) > 9 and r[9] in SHOT_PROXY_SOURCES)
             shot_share = _shot_rows / len(rows)
         _shots_proxy = shot_share > 0
-        if _shots_proxy:
+        if _shots_proxy or _source_unknown:
             cv_quality = min(cv_quality, 0.30)
 
         if avg_ppda is not None:
@@ -3458,8 +3438,8 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
         return {
             'avg_xg_for': round(avg_xg_for, 2),
             'avg_xg_against': round(avg_xg_against, 2),
-            'avg_ppda': round(avg_ppda, 2) if avg_ppda else None,
-            'avg_opp_ppda': round(avg_opp_ppda, 2) if avg_opp_ppda else None,
+            'avg_ppda': round(avg_ppda, 2) if avg_ppda is not None else None,
+            'avg_opp_ppda': round(avg_opp_ppda, 2) if avg_opp_ppda is not None else None,
             'pressure_index': pressure_index,
             'ppda_diff_vs_opp': ppda_diff_vs_opp,
             'ppda_stability': round(ppda_stability, 3),
@@ -3470,10 +3450,11 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
             'n_games': n,
             'small_sample': small_sample,  # 优化①: n<3小样本标记, 供SWOT标注/展示层使用
             # xg_kind: real=真实xG / shots_proxy=team_xg 射门代理混合xG / proxy=进球代理
-            'xg_kind': ('proxy' if is_proxy else ('shots_proxy' if _shots_proxy else 'real')),
+            'xg_kind': ('proxy' if (is_proxy or _source_unknown)
+                        else ('shots_proxy' if _shots_proxy else 'real')),
             # shots_proxy 与 proxy 同权对待: 无真实xG, 下游按代理口径(封顶4★/cv≤0.30)
-            'has_xg': not (is_proxy or _shots_proxy),
-            'is_proxy': (is_proxy or _shots_proxy),
+            'has_xg': not (is_proxy or _shots_proxy or _source_unknown),
+            'is_proxy': (is_proxy or _shots_proxy or _source_unknown),
         }
 
     try:
@@ -3487,7 +3468,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
         except Exception:
             _isr_where = ''
 
-        # 优先: team_xg 表 (含真实xG数据)
+        # 优先读取 team_xg；当前 fd_shot/ns_shot 均为 proxy 占位符, 非真实 Understat。
         # Ultra 12.5.1: 表不存在(旧库/本地未构建)时跳过, 直接走实际进球代理,
         # 不再被 except 吞掉导致代理永不执行 (修复: xg_data 全 None)
         _has_team_xg = False
@@ -3501,7 +3482,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
                 c.execute('PRAGMA table_info(team_xg)')
                 _txg_cols = [r[1] for r in c.fetchall()]
                 _league_col = 'league' in _txg_cols
-                # P3: source 列用于区分真实xG与射门代理xG(fd_shot), 缺失时退回 NULL(不打折)
+                # source 缺失或未知时保守按 proxy，并封顶 cv_quality。
                 if 'source' in _txg_cols:
                     _src_sel = ', source'
                 if 'is_result' in _txg_cols:
@@ -3521,6 +3502,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
                 WHERE match_date < ? AND {_txg_isr_where}
                   (home_team IN ({placeholders}) OR away_team IN ({placeholders}))
                   AND home_xg IS NOT NULL AND away_xg IS NOT NULL
+                  AND home_xg >= 0 AND away_xg >= 0
                   AND home_goals IS NOT NULL AND away_goals IS NOT NULL
                 ORDER BY match_date DESC
                 LIMIT ?
@@ -3544,9 +3526,8 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
                 _res['league_filtered'] = False
                 return _res
 
-        # Ultra 12.5: team_xg无数据(或表不存在), 用historical_matches实际进球作xG代理
-        # 实际进球≈xG在大样本下一致, 关键差异仅在于运气噪声
-        # 代理模式: 不获取PPDA, cv_quality反映为中等
+        # team_xg无数据(或表不存在)时, 用historical_matches实际进球作proxy占位符。
+        # 实际进球不是真实Understat xG；代理模式不获取PPDA, cv_quality封顶0.30。
         # Ultra 12.5.1: historical_matches 列名是 home_score/away_score
         # (team_xg 表才是 home_goals/away_goals), 修复代理查询列名
         placeholders = ','.join(['?'] * len(team_names))
@@ -3816,25 +3797,26 @@ def compare_and_adjust_for_update(prev_results, new_results):
         # --- 调整置信度 ---
         # HAD 方向反转 → 封顶 ★★★
         if had_dir_reversed and new_had_dir:
-            cur_conf = new_had.get('conf', '')
+            cur_conf = new_had.get('conf')
             cur_stars = _star_score(cur_conf)
-            if cur_stars > 3:
+            if cur_stars is not None and cur_stars > 3:
                 new_had['conf'] = '★★★'
                 changes_for_key.append(f"HAD置信度降级: {cur_conf}→★★★ (方向反转)")
 
         # HHAD 方向反转 → 封顶 ★★★
         if hhad_dir_reversed and new_hhad_dir:
-            cur_conf = new_hhad.get('conf', '')
+            cur_conf = new_hhad.get('conf')
             cur_stars = _star_score(cur_conf)
-            if cur_stars > 3:
+            if cur_stars is not None and cur_stars > 3:
                 new_hhad['conf'] = '★★★'
                 changes_for_key.append(f"HHAD置信度降级: {cur_conf}→★★★ (方向反转)")
 
         # 方向一致 + 预测方向赔率显著变化 → 微调
         # 只看预测方向的赔率变化 (而非三个赔率之和)
         if had_odds_changed and not had_dir_reversed and new_had_dir:
-            cur_conf = new_had.get('conf', '')
+            cur_conf = new_had.get('conf')
             cur_stars = _star_score(cur_conf)
+            _cur_conf_text = format_stars(cur_stars) or '星级缺失'
             _dir_odds_key = {'胜': 'h', '平': 'd', '负': 'a'}.get(new_had_dir, '')
             if _dir_odds_key:
                 _po = prev_had.get(_dir_odds_key)
@@ -3842,13 +3824,14 @@ def compare_and_adjust_for_update(prev_results, new_results):
                 if _po is not None and _no is not None and _po > 0 and _no > 0:
                     _pred_pct = (_no - _po) / _po
                     # 预测方向赔率下降(概率上升) → 市场确认, 微升
-                    if _pred_pct < -0.05 and cur_stars < 5 and cur_stars > 0:
+                    if (_pred_pct < -0.05 and cur_stars is not None
+                            and cur_stars < 5):
                         new_stars = min(cur_stars + 0.5, 5)  # 修复: 文档说最多+0.5★, 原实现加1★
                         new_had['conf'] = format_stars(new_stars)
-                        changes_for_key.append(f"HAD置信度微升: {cur_conf}→{new_had['conf']} (市场确认, 赔率{_pred_pct*100:+.1f}%)")
+                        changes_for_key.append(f"HAD置信度微升: {_cur_conf_text}→{new_had['conf']} (市场确认, 赔率{_pred_pct*100:+.1f}%)")
                     # 预测方向赔率上升(概率下降) → 市场分歧, 维持但标注
                     elif _pred_pct > 0.05:
-                        changes_for_key.append(f"HAD赔率上升(市场分歧, {_pred_pct*100:+.1f}%), 维持{cur_conf}")
+                        changes_for_key.append(f"HAD赔率上升(市场分歧, {_pred_pct*100:+.1f}%), 维持{_cur_conf_text}")
 
         if changes_for_key:
             change_log.append(f"  {key}: " + " | ".join(changes_for_key))
@@ -3864,17 +3847,21 @@ def main():
     monitor = []  # [(phase, elapsed, data_size, detail)]
 
     # Ultra 8.1: 工作模式解析 (必须在 match_input 之前, 过滤 --mode 参数)
-    apply_cli_mode()
+    if not apply_cli_mode():
+        print('\n[失败] 命令行模式参数不合法, 已中止 (exit 1)')
+        return 1
     print(f"  [引擎] {ENGINE_VERSION} | Python {sys.version.split()[0]}")
     print(f"  [模式] {PRED_MODE}" + (" (全新预测, 不读缓存)" if PRED_MODE == 'predict' else " (更新预测, 比对上次)"))
 
     # Ultra 7.3: 命令行编号日期输入 (如 260728 001,002) 优先于顶部配置
-    apply_cli_match_input()
+    if not apply_cli_match_input():
+        print('\n[失败] 命令行比赛参数不合法, 已中止 (exit 1)')
+        return 1
 
     # 记忆系统 v2.0: 预测前自动召回铁律 + 相关记忆 + 编号验证
     if inject_memory_context() == 'ABORT':
-        print("\n[中止] 因历史纠错记录终止本次预测")
-        return
+        print("\n[中止] 因历史纠错记录终止本次预测 (exit 1)")
+        return 1
     
     # ===== Phase 1: Sporttery API (核心 — 体彩场次+赔率基准+固定奖金) =====
     t1 = time.time()
@@ -3884,7 +3871,10 @@ def main():
         'mode': PRED_MODE,
         'requested': list(MATCH_NUMBERS) if MATCH_NUMBERS else None,
         'fetched': len(matches),
+        'predicted': 0,
         'missing': [],
+        'prediction_failed': [],
+        'prediction_errors': {},
         'complete': True,
         'note': None,
     }
@@ -3893,9 +3883,9 @@ def main():
         print(f"\n[失败] {_msg}")
         if PRED_MODE == 'predict':
             print("  [失败] pred 模式禁止产出 0 场次批次文件, 已中止 (exit 1)")
-            raise SystemExit(1)
-        print("  [警告] update 模式继续: 本批未取到数据, 不覆盖既有预测文件")
-        return
+            return 1
+        print("  [失败] update 模式未取到数据, 不覆盖既有预测文件 (exit 1)")
+        return 1
     if MATCH_NUMBERS:
         _req = {str(n).zfill(3) for n in MATCH_NUMBERS}
         _got = {str(v.get('match_num') or '').zfill(3) for v in matches.values()}
@@ -4120,17 +4110,32 @@ def main():
         except Exception as e:
             print(f"  [football-data] 跳过: {e}")
 
+    prediction_errors = {}
     for key in all_data:
         try:
-            results[key] = predict_match(key, all_data[key])
+            result = predict_match(key, all_data[key])
+            if result is None:
+                prediction_errors[key] = '预测函数未返回结果'
+                print(f"  [错误] 预测场次 {key} 未返回结果")
+            else:
+                results[key] = result
         except Exception as e:
-            # 单场预测失败不中断整批, 记录后继续 (防止整批结果丢失)
+            # 单场预测失败不中断整批, 但必须进入批次状态并以非零码结束。
             import traceback as _tb
             print(f"  [错误] 预测场次 {key} 失败: {e}")
             print(f"          {_tb.format_exc().splitlines()[-2:]}")
-            results[key] = None
+            prediction_errors[key] = str(e)
     # 过滤预测失败场次
     results = {k: v for k, v in results.items() if v is not None and not k.startswith('_')}
+    batch_status['predicted'] = len(results)
+    batch_status['prediction_failed'] = sorted(prediction_errors)
+    batch_status['prediction_errors'] = prediction_errors
+    if prediction_errors:
+        batch_status['complete'] = False
+        detail = f"预测失败{len(prediction_errors)}场: {','.join(sorted(prediction_errors))}"
+        batch_status['note'] = '; '.join(
+            part for part in (batch_status.get('note'), detail) if part)
+        print(f"  [批次] {detail}")
     dt4 = time.time() - t4
     monitor.append(('Phase4-predict', dt4, 0, f"预测{len(results)}场"))
     
@@ -4173,19 +4178,19 @@ def main():
             hhad_info = r['HHAD']
             sc = r['score']
             gl_str = sc.get('market_gl_str')
-            high_dir = sc.get('high_dir', '')
             ds = m.get('data_source', '500.com')
             fr = m.get('fallback_reason', '')
             ds_display = f"{ds} ⚠️{fr}" if fr else ds
             summary_lines.append(f"  {key} {m['home']} vs {m['away']} [{ds_display}]")
             if had_info.get('had_open', True):
+                _had_conf_text = format_stars(stars_to_score(had_info.get('conf'))) or '星级缺失'
                 _hr = had_info.get('conf_hit_rate')
                 _hr_s = f" 校准命中≈{_hr:.0f}%" if _hr is not None else ""
                 _do_tag = " [平局覆盖]" if had_info.get('draw_override') else ""
                 # P1-4: odds=None/0 → 显示"以盘口为准", 不再出现"胜@0"
                 _od = had_info.get('odds')
                 _od_s = f"@{_od}" if _od else "(赔率以盘口为准)"
-                summary_lines.append(f"    HAD:  {had_info['dir']}{_od_s} {had_info['conf']}{_hr_s}{_do_tag} P={had_info['p']}")
+                summary_lines.append(f"    HAD:  {had_info['dir']}{_od_s} {_had_conf_text}{_hr_s}{_do_tag} P={had_info['p']}")
             else:
                 summary_lines.append(f"    HAD:  未开盘 (仅参考HHAD)")
             _hhr = hhad_info.get('conf_hit_rate')
@@ -4197,7 +4202,8 @@ def main():
                 # 记录层: HHAD 赔率缺失(None)时显示"以盘口为准", 避免 @None
                 _hho = hhad_info.get('odds')
                 _hho_s = f"@{_hho}" if _hho else "(赔率以盘口为准)"
-                summary_lines.append(f"    HHAD: {hhad_info['dir']}{_hho_s} {hhad_info['conf']}{_hhr_s} P={hhad_info['p']}")
+                _hhad_conf_text = format_stars(stars_to_score(hhad_info.get('conf'))) or '星级缺失'
+                summary_lines.append(f"    HHAD: {hhad_info['dir']}{_hho_s} {_hhad_conf_text}{_hhr_s} P={hhad_info['p']}")
             if gl_str:
                 summary_lines.append(f"    盘口({r.get('market_gl_source','')}): {gl_str} (市场盘口)")
             else:
@@ -4236,17 +4242,17 @@ def main():
                 mode_label = {'prob': '命中率优先', 'ev': 'EV优先', 'hybrid': '混合'}.get(cm.get('primary_mode',''), '')
                 pb = cm.get('primary_bet', {})
                 if pb:
-                    summary_lines.append(f"    主推[{mode_label}]: {pb.get('option','')}@{pb.get('odds','')} P={pb.get('prob','')}% EV={pb.get('ev_pct','')}%")
+                    summary_lines.append(f"    主推[{mode_label}]: {pb.get('option','')}{format_odds_display(pb.get('odds'))} P={pb.get('prob','')}% EV={pb.get('ev_pct','')}%")
                 hpb = cm.get('hhad_primary_bet', {})
                 if hpb:
-                    summary_lines.append(f"    HHAD主推: {hpb.get('option','')}@{hpb.get('odds','')} P={hpb.get('prob','')}% EV={hpb.get('ev_pct','')}%")
+                    summary_lines.append(f"    HHAD主推: {hpb.get('option','')}{format_odds_display(hpb.get('odds'))} P={hpb.get('prob','')}% EV={hpb.get('ev_pct','')}%")
                 pdb = cm.get('pure_direction_bet', {})
                 if pdb and pdb.get('option','') != (pb.get('option','') if pb else ''):
-                    summary_lines.append(f"    纯方向: {pdb.get('option','')}@{pdb.get('odds','')} P={pdb.get('prob','')}%")
+                    summary_lines.append(f"    纯方向: {pdb.get('option','')}{format_odds_display(pdb.get('odds'))} P={pdb.get('prob','')}%")
                 dr = cm.get('double_recommend', {})
                 if dr:
                     _dr_label = '双选并列主推' if (dr.get('parallel') or cm.get('double_parallel_output')) else '双选保险'
-                    summary_lines.append(f"    {_dr_label}: {dr.get('option','')}@{dr.get('odds','')} P={dr.get('prob','')}%")
+                    summary_lines.append(f"    {_dr_label}: {dr.get('option','')}{format_odds_display(dr.get('odds'))} P={dr.get('prob','')}%")
                 pr = cm.get('pass_risk', {})
                 if pr.get('level', '低') in ('高', '中'):
                     summary_lines.append(f"    穿盘风险: {pr.get('level','')} | {pr.get('desc','')}")
@@ -4403,9 +4409,7 @@ def main():
     # P1-2: 0 场次批次保护 — 任何模式都不产出空批次文件
     if not results:
         print("  [失败] 本批预测结果为 0 场, 不生成批次文件 (既有文件保持不变)")
-        if PRED_MODE == 'predict':
-            raise SystemExit(1)
-        return
+        return 1
 
     # Ultra 11.20: 版本全量归档 — 覆盖前把当前文件完整快照归档, 防止历史版本丢失
     try:
@@ -4424,8 +4428,7 @@ def main():
         except Exception:
             pass
 
-    with open(pred_file, 'w', encoding='utf-8') as f:
-        json.dump(pred_data, f, ensure_ascii=False, indent=1)
+    atomic_write_json(pred_file, pred_data, ensure_ascii=False, indent=1)
     # B 方案: HHAD 多源概率持久化 (数据层失败不影响预测保存)
     try:
         from data.hhad_log import log_pred_snapshots
@@ -4457,10 +4460,12 @@ def main():
     # P3: 星级/票单结构快照归档 (只新增归档表, 失败不影响预测)
     # 口径: 仍在 Phase 5 SWOT 融合前 → 归档星级标 pre_swot
     try:
-        from data.snapshot_archive import archive_pred_data
+        from data.snapshot_archive import archive_pred_data, TICKET_CALIBER_PRE_SWOT
         from data.pred_log import STARS_CALIBER_PRE_SWOT
-        _ar = archive_pred_data(pred_data, source_path=pred_file,
-                                stars_caliber=STARS_CALIBER_PRE_SWOT)
+        # 内存阶段不绑定文件路径, 以便 Phase 5 后的 post_swot 文件归档保留为独立运行
+        _ar = archive_pred_data(pred_data,
+                                stars_caliber=STARS_CALIBER_PRE_SWOT,
+                                ticket_caliber=TICKET_CALIBER_PRE_SWOT)
         if _ar.get('reused'):
             print(f"  [星级归档] 已存在 {_ar['run_id']}")
         else:
@@ -4495,6 +4500,9 @@ def main():
                 fuse_swot_into_predictions(pred_file)
         except Exception as ex:
             print(f"  [SWOT] 自动获取/融合失败 (不影响预测结果): {ex}")
+
+    with open(pred_file, 'r', encoding='utf-8') as _pred_handle:
+        pred_data = json.load(_pred_handle)
 
     # ===== Phase 6: 自动生成PDF报告 (Ultra 11.2 — 保证PDF与预测场次一致) =====
     # PDF 统一输出到 outputs/pred_pdf/ (生成物不入库, 见 .gitignore)
@@ -4548,6 +4556,10 @@ def main():
               + (f" {failed_500}" if failed_500 else ''))
     print(f"  产物: {' | '.join(_arts)}")
     print("=" * 60)
+    if batch_status['complete']:
+        return 0
+    print(f"  [失败] 批次未完整完成: {batch_status.get('note') or '存在失败场次'} (exit 1)")
+    return 1
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

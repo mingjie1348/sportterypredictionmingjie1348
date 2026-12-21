@@ -17,6 +17,11 @@ MIN_CALIB_BUCKET_N = 30
 MIN_CALIB_BIAS_PP = 2.0
 _CALIB_CI_Z = 1.96
 
+CONF_BINS = [(0.0, 0.25, '0-25%'), (0.25, 0.35, '25-35%'),
+             (0.35, 0.45, '35-45%'), (0.45, 0.55, '45-55%'),
+             (0.55, 0.65, '55-65%'), (0.65, 0.75, '65-75%'),
+             (0.75, 0.85, '75-85%'), (0.85, 1.01, '85-100%')]
+
 
 def wilson_ci(k, n, z=_CALIB_CI_Z):
     """二项比例 Wilson 95% 置信区间; n<=0 返回 (None, None)。"""
@@ -69,6 +74,55 @@ def calib_gate(entry, total_samples):
     return True, None
 
 
+def apply_model_calibration(probs, selected_idx, model_calib):
+    """按实际主推方向的概率分桶应用残差校准, 返回 (概率, 诊断)。"""
+    if not model_calib:
+        return list(probs), ['校准跳过[模型校准]: 无模型标定参数']
+    mc = model_calib.get('probability_correction', {})
+    if not mc:
+        return list(probs), ['校准跳过[模型校准]: 缺 probability_correction']
+    if selected_idx not in (0, 1, 2):
+        selected_idx = max(range(3), key=lambda i: probs[i])
+    conf = probs[selected_idx]
+    bin_label = next((lbl for lo, hi, lbl in CONF_BINS if lo <= conf < hi), None)
+    if not bin_label or bin_label not in mc:
+        return list(probs), [f'校准跳过[模型校准]: 无{bin_label or "匹配"}置信度区间标定桶']
+
+    entry = mc[bin_label]
+    bias_pp = entry.get('bias_pp')
+    apply_ok, gate_reason = calib_gate(entry, calib_total_samples(model_calib))
+    if not apply_ok:
+        state = '停用' if entry.get('applied') is True else '未应用'
+        return list(probs), [f'模型校准{state}({bin_label}): {gate_reason}']
+
+    correction = bias_pp / 100.0 * 0.5
+    pw, pd, pl = probs
+    if selected_idx == 0:
+        pw += correction
+        pl -= correction * 0.6
+        pd -= correction * 0.4
+    elif selected_idx == 1:
+        pd += correction
+        pw -= correction * 0.5
+        pl -= correction * 0.5
+    else:
+        pl += correction
+        pw -= correction * 0.6
+        pd -= correction * 0.4
+    notes = [f'模型校准: {bin_label}偏差{bias_pp:+.1f}pp→{correction*100:+.1f}pp修正']
+
+    total = pw + pd + pl
+    if total > 0:
+        pw, pd, pl = pw / total, pd / total, pl / total
+    pw = max(0.05, min(0.90, pw))
+    pd = max(0.05, min(0.60, pd))
+    pl = max(0.05, min(0.90, pl))
+    total = pw + pd + pl
+    if total > 0:
+        pw, pd, pl = pw / total, pd / total, pl / total
+    return [pw, pd, pl], notes
+
+
 def apply_advanced_calibration(probs, sp, had, hhad,
                                adv_calib=None,
                                rest_days_fn=None,
@@ -76,7 +130,8 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                                form_score_fn=None,
                                h2h_fn=None,
                                model_calib=None,
-                               odds_bin_fn=None):
+                               odds_bin_fn=None,
+                               selected_idx=None):
     """应用6大高级标定 (在ensemble fusion之后调用)
 
     对融合概率做有界修正, 每个子模块独立修正, 总修正量有界。
@@ -90,6 +145,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
         h2h_fn: (home, away) -> dict|None, None 时跳过
         model_calib: 模型校准偏差 dict, None 时跳过
         odds_bin_fn: 赔率分箱函数, 默认 engine.odds.odds_bin
+        selected_idx: 主推方向索引; 未提供时保持旧行为, 修正最高概率项
     """
     if not adv_calib:
         return probs, ['校准跳过: 无高级标定参数(adv_calib)']
@@ -99,7 +155,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     league = sp.get('league', '')
     home_team = sp.get('home', '')
     away_team = sp.get('away', '')
-    match_date = sp.get('date', '') or sp.get('matchDate', '')
+    match_date = sp.get('match_date', '') or sp.get('date', '') or sp.get('matchDate', '')
 
     pw, pd, pl = probs
     notes = []
@@ -237,7 +293,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     # --- 6. H2H历史交锋 ---
     h2h = None
     if h2h_fn is not None:
-        h2h = h2h_fn(home_team, away_team)
+        h2h = h2h_fn(home_team, away_team, match_date)
         if h2h and h2h.get('total', 0) >= 2:
             total = h2h['total']
             h_rate = h2h['home_wins'] / total
@@ -286,54 +342,11 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                 )
 
     # --- 7. 模型校准偏差修正 (应用门槛见 calib_gate) ---
-    # 门槛: 总样本<1000 → 全部停用; 单桶需 n≥30 且偏差 95%CI 不跨 0 且 |bias|>2pp。
-    # 任一条件不满足则因子视为 1.0, 只保留诊断信息, 不改概率。
     if model_calib:
-        mc = model_calib.get('probability_correction', {})
-        if mc:
-            conf = max(pw, pd, pl)
-            # 确定置信度区间
-            bins = [(0.0, 0.25, '0-25%'), (0.25, 0.35, '25-35%'), (0.35, 0.45, '35-45%'),
-                    (0.45, 0.55, '45-55%'), (0.55, 0.65, '55-65%'), (0.65, 0.75, '65-75%'),
-                    (0.75, 0.85, '75-85%'), (0.85, 1.0, '85-100%')]
-            bin_label = None
-            for lo, hi, lbl in bins:
-                if lo <= conf < hi:
-                    bin_label = lbl
-                    break
-            if bin_label and bin_label in mc:
-                entry = mc[bin_label]
-                bias_pp = entry.get('bias_pp')
-                apply_ok, gate_reason = calib_gate(
-                    entry, calib_total_samples(model_calib))
-                if apply_ok:
-                    correction = bias_pp / 100.0 * 0.5
-                    # 将最高概率向实际校准方向调整
-                    if conf == pw:
-                        pw += correction
-                        pl -= correction * 0.6
-                        pd -= correction * 0.4
-                    elif conf == pd:
-                        pd += correction
-                        pw -= correction * 0.5
-                        pl -= correction * 0.5
-                    else:
-                        pl += correction
-                        pw -= correction * 0.6
-                        pd -= correction * 0.4
-                    notes.append(f'模型校准: {bin_label}偏差{bias_pp:+.1f}pp→{correction*100:+.1f}pp修正')
-                elif entry.get('applied') is True:
-                    # 生成端标记可用、应用端被拦: 留痕便于定位口径不一致
-                    notes.append(f'模型校准停用({bin_label}): {gate_reason}')
-                else:
-                    # 未应用的桶同样留痕, 避免"静默未校准"
-                    notes.append(f'模型校准未应用({bin_label}): {gate_reason}')
-            else:
-                notes.append(f'校准跳过[模型校准]: 无{bin_label or "匹配"}置信度区间标定桶')
-        else:
-            notes.append('校准跳过[模型校准]: 缺 probability_correction')
-    else:
-        notes.append('校准跳过[模型校准]: 无模型标定参数')
+        probs, model_notes = apply_model_calibration(
+            [pw, pd, pl], selected_idx, model_calib)
+        pw, pd, pl = probs
+        notes.extend(model_notes)
 
     # 归一化 + 边界保护
     s = pw + pd + pl

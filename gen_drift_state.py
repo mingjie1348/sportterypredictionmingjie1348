@@ -23,7 +23,9 @@ CUSUM 漂移响应生成器 (Ultra 13.5): 从 regression.db 动态计算, 不再
 import json
 import os
 import sys
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(WORKSPACE, 'predictions', 'regression.db')
@@ -31,6 +33,7 @@ DRIFT_STATE_FILE = os.path.join(WORKSPACE, 'predictions', 'drift_state.json')
 
 sys.path.insert(0, WORKSPACE)
 from v215_verify import cusum_drift_detection   # noqa: E402  (口径与主验证一致)
+from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
 # 基准响应 (漂移 6pp 时的乘数), 按 CUSUM 建议: 降权Power/Elo, 偏向市场
 BASE_MULT = {'market': 1.12, 'power': 0.85, 'poisson': 1.00, 'elo': 0.70}
@@ -41,48 +44,50 @@ MULT_BOUND = (0.50, 1.30)  # 乘数安全边界
 
 def load_stats():
     import sqlite3
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute("""
-        SELECT verify_date, has_pred, had_hits, had_rate
-        FROM verify_stats
-        WHERE had_rate IS NOT NULL AND has_pred > 0
-        ORDER BY verify_date""").fetchall()
-    conn.close()
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""
+            SELECT verify_date, has_pred, had_hits, had_rate
+            FROM verify_stats
+            WHERE had_rate IS NOT NULL AND has_pred > 0
+            ORDER BY verify_date""").fetchall()
     return [dict(r) for r in rows]
 
 
 def match_rates(point):
     """按漂移点切分 verify_history, 返回 (前[n,h,rate], 后[n,h,rate]), 仅计有预测场次"""
     import sqlite3
-    conn = sqlite3.connect(DB)
-    c = conn.cursor()
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    latest_history = latest_verified_history_filter()
     out = []
-    for op in ('<', '>='):
-        n, h = c.execute(f"""
-            SELECT COUNT(*), COALESCE(SUM(had_hit), 0)
-            FROM verify_history
-            WHERE verify_date {op} ? AND had_hit IS NOT NULL""", (point,)).fetchone()
-        out.append((n, h, h / n if n else 0))
-    conn.close()
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        c = conn.cursor()
+        for op in ('<', '>='):
+            n, h = c.execute(f"""
+                SELECT COUNT(*), COALESCE(SUM(had_hit), 0)
+                FROM verify_history
+                WHERE verify_date {op} ? AND had_hit IS NOT NULL AND """
+                + latest_history, (point,)).fetchone()
+            out.append((n, h, h / n if n else None))
     return out[0], out[1]
 
 
 def direction_weakness(point):
     """漂移后各预测方向命中率"""
     import sqlite3
-    conn = sqlite3.connect(DB)
-    c = conn.cursor()
-    c.execute("""
-        SELECT pred_had_dir, COUNT(*), SUM(had_hit)
-        FROM verify_history
-        WHERE verify_date >= ? AND had_hit IS NOT NULL AND pred_had_dir IN ('胜','平','负')
-        GROUP BY pred_had_dir""", (point,))
-    dw = {}
-    for d, n, h in c.fetchall():
-        dw[d] = round(h / n, 2) if n else 0.0
-    conn.close()
-    return dw
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    latest_history = latest_verified_history_filter()
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        c = conn.cursor()
+        c.execute("""
+            SELECT pred_had_dir, COUNT(*), SUM(had_hit)
+            FROM verify_history
+            WHERE verify_date >= ? AND had_hit IS NOT NULL
+              AND pred_had_dir IN ('胜','平','负') AND """ + latest_history + """
+            GROUP BY pred_had_dir""", (point,))
+        rows = c.fetchall()
+    return {d: round(h / n, 2) for d, n, h in rows if n}
 
 
 def scaled_multipliers(drift_pp):
@@ -124,6 +129,18 @@ def main():
 
     # ===== 2. 漂移前后命中率 (清洁数据) =====
     (pre_n, pre_h, pre_r), (post_n, post_h, post_r) = match_rates(point)
+    if pre_r is None or post_r is None:
+        state = {
+            'drift_detected': False,
+            'weight_multipliers': {k: 1.0 for k in BASE_MULT},
+            'activated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'source': 'v215_verify.py CUSUM (Ultra 8.0)',
+            'note': f'CUSUM检出{point}, 但漂移前后至少一侧无有效判定样本, 响应解除',
+        }
+        with open(DRIFT_STATE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+        print('[漂移响应] 漂移前后样本不足 → 已写入全1.0乘数 (响应解除)')
+        return
     drift_pp = (pre_r - post_r) * 100
     print(f'  漂移前(<{point}): {pre_h}/{pre_n} = {pre_r*100:.1f}%')
     print(f'  漂移后(≥{point}): {post_h}/{post_n} = {post_r*100:.1f}%')

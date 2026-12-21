@@ -375,9 +375,16 @@ def _float_or_none(value):
         return None
 
 
+def _match_date_or_none(value):
+    text = str(value or '').strip()
+    return text if re.fullmatch(r'\d{4}-\d{2}-\d{2}', text) else None
+
+
 def parse_result(match_data):
     """解析单场比赛结果(支持sporttery API和500.com两种数据源)"""
     source = match_data.get('source', 'sporttery')
+    match_date = _match_date_or_none(
+        match_data.get('matchDate') or match_data.get('match_date'))
 
     if source == '500.com' and 'home_score' in match_data:
         home_score = match_data.get('home_score')
@@ -406,6 +413,7 @@ def parse_result(match_data):
             'hhad_available': match_data.get('goal_line') is not None,
             'data_available': _finished and home_score is not None and away_score is not None,
             'source': '500.com',
+            'match_date': match_date,
         }
 
     full_score = match_data.get('sectionsNo999')
@@ -468,6 +476,7 @@ def parse_result(match_data):
             'half_available': half_home is not None and half_away is not None,
             'hhad_available': goal_line is not None,
             'source': 'sporttery',
+            'match_date': match_date,
             'data_available': False,
         }
 
@@ -520,6 +529,7 @@ def parse_result(match_data):
         'half_available': half_home is not None and half_away is not None,
         'hhad_available': goal_line is not None,
         'source': 'sporttery',
+        'match_date': match_date,
         'data_available': True,
     }
 

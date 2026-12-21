@@ -4,8 +4,9 @@
 
 用法: python simulate.py <pred_xxx.json 或 周几>
 """
+import os
 import runpy
-import sys
 
 if __name__ == '__main__':
-    runpy.run_path('v215_simulate.py', run_name='__main__')
+    _script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v215_simulate.py')
+    runpy.run_path(_script, run_name='__main__')

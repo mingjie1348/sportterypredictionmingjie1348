@@ -26,7 +26,12 @@ import math
 import os
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
+from pathlib import Path
+
+from storage.json_store import atomic_write_json
+from verification.db_utils import latest_verified_history_filter
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 HISTORY_DB = os.path.join(_WORKSPACE, 'predictions', 'sporttery_history.db')
@@ -52,11 +57,7 @@ def _load_params():
 
 
 def _save_params(params):
-    os.makedirs(os.path.dirname(PARAMS_PATH), exist_ok=True)
-    tmp = PARAMS_PATH + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(params, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, PARAMS_PATH)
+    atomic_write_json(PARAMS_PATH, params, ensure_ascii=False, indent=1)
 
 
 # ======================================================================
@@ -626,37 +627,46 @@ class DrawWindowModel:
         return 1 / (1 + math.exp(-max(-30, min(30, z))))
 
 
+def _verified_probabilities(value):
+    try:
+        parts = [float(x.strip().replace('%', '')) / 100 for x in str(value).split('/')]
+    except (TypeError, ValueError):
+        return None
+    if (len(parts) != 3 or any(not math.isfinite(p) or not 0 <= p <= 1 for p in parts)
+            or abs(sum(parts) - 1.0) > 0.020000000001):
+        return None
+    total = sum(parts)
+    return [part / total for part in parts]
+
+
 def build_draw_window_samples(db_path=REGRESSION_DB):
     """从回归库构造样本: 特征 + 标签(该场HHAD命中而HAD未命中=1)。
     需要 verify_history 含 pred 概率与双玩法命中标记。"""
     if not os.path.exists(db_path):
         return None
     try:
-        conn = sqlite3.connect(db_path)
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
-        need = {'pred_had_probs', 'had_hit', 'hhad_hit'}
-        if not need.issubset(set(cols)):
-            conn.close()
-            return None
-        rows = conn.execute(
-            "SELECT pred_had_probs, had_hit, hhad_hit FROM verify_history "
-            "WHERE had_hit IS NOT NULL AND hhad_hit IS NOT NULL").fetchall()
-        conn.close()
+        uri = Path(db_path).resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
+            need = {'pred_had_probs', 'had_hit', 'hhad_hit'}
+            if not need.issubset(set(cols)):
+                return None
+            rows = conn.execute(
+                "SELECT pred_had_probs, had_hit, hhad_hit FROM verify_history "
+                "WHERE had_hit IS NOT NULL AND hhad_hit IS NOT NULL AND "
+                + latest_verified_history_filter()).fetchall()
     except Exception:
         return None
     X, Y = [], []
     for p_str, had_hit, hhad_hit in rows:
-        try:
-            parts = [float(x.replace('%', '')) / 100 for x in str(p_str).split('/')]
-            if len(parts) != 3:
-                continue
-            sp = sorted(parts, reverse=True)
-            # 修复 train/serve 错位: 训练样本无让球/联赛率字段, 原实现用常量占位,
-            # 导致推理时 abs(handicap) 注入从未学习的偏移。改为只用可训练的两维特征。
-            X.append([parts[1], sp[0] - sp[1]])
-            Y.append(1.0 if (hhad_hit and not had_hit) else 0.0)
-        except Exception:
+        parts = _verified_probabilities(p_str)
+        if parts is None:
             continue
+        sp = sorted(parts, reverse=True)
+        # 修复 train/serve 错位: 训练样本无让球/联赛率字段, 原实现用常量占位,
+        # 导致推理时 abs(handicap) 注入从未学习的偏移。改为只用可训练的两维特征。
+        X.append([parts[1], sp[0] - sp[1]])
+        Y.append(1.0 if (hhad_hit and not had_hit) else 0.0)
     return (X, Y) if len(X) >= MIN_SAMPLES['draw_window'] else None
 
 
@@ -664,32 +674,30 @@ def build_draw_window_samples(db_path=REGRESSION_DB):
 # 升级10: 置信度 ECE 校准 (Δ→实际命中率 isotonic)
 # ======================================================================
 def fit_confidence_calibrator(db_path=REGRESSION_DB):
-    """从 verify_history 学习 Δ(概率差) → 命中率 的 isotonic 映射。
-    需要列 pred_had_p (如 '35%/30%/35%') 与 had_hit。不足样本返回 None。"""
+    """从 verify_history 学习主推方向边际 → 命中率的 isotonic 映射。
+    需要列 pred_had_probs、pred_had_dir 与 had_hit。不足样本返回 None。"""
     if not os.path.exists(db_path):
         return None
     try:
-        conn = sqlite3.connect(db_path)
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
-        if not {'pred_had_probs', 'had_hit'}.issubset(set(cols)):
-            conn.close()
-            return None
-        rows = conn.execute(
-            "SELECT pred_had_probs, had_hit FROM verify_history WHERE had_hit IS NOT NULL").fetchall()
-        conn.close()
+        uri = Path(db_path).resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
+            if not {'pred_had_probs', 'pred_had_dir', 'had_hit'}.issubset(set(cols)):
+                return None
+            rows = conn.execute(
+                "SELECT pred_had_probs, pred_had_dir, had_hit FROM verify_history "
+                "WHERE had_hit IS NOT NULL AND " + latest_verified_history_filter()).fetchall()
     except Exception:
         return None
     xs, ys = [], []
-    for p_str, hit in rows:
-        try:
-            parts = [float(x.replace('%', '')) / 100 for x in str(p_str).split('/')]
-            if len(parts) != 3:
-                continue
-            sp = sorted(parts, reverse=True)
-            xs.append(sp[0] - sp[1])
-            ys.append(1.0 if hit else 0.0)
-        except Exception:
+    for p_str, pred_dir, hit in rows:
+        parts = _verified_probabilities(p_str)
+        if parts is None:
             continue
+        idx = ('胜', '平', '负').index(pred_dir) if pred_dir in ('胜', '平', '负') else parts.index(max(parts))
+        margin = parts[idx] - max(p for i, p in enumerate(parts) if i != idx)
+        xs.append(margin)
+        ys.append(1.0 if hit else 0.0)
     if len(xs) < MIN_SAMPLES['conf_ece']:
         return None
     iso = Isotonic().fit(xs, ys)

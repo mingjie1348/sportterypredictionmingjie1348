@@ -27,7 +27,9 @@ import math
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 WS = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(WS, 'predictions', 'regression.db')
@@ -35,6 +37,7 @@ DRIFT_STATE = os.path.join(WS, 'predictions', 'drift_state.json')
 
 sys.path.insert(0, WS)
 from v215_verify import cusum_drift_detection   # noqa: E402  (口径与主验证一致)
+from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
 DRIFT_POINT = '2026-08-10'        # 兜底值; 实际从 drift_state.json 读取 (gen_drift_state 写入)
 try:
@@ -52,15 +55,15 @@ RELEASE_RATE = 42.0               # 最近3批滚动命中率门槛 (基线42.9%
 
 
 def load_stats():
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute("""
-        SELECT verify_date, total, has_pred, had_hits, had_rate, hhad_hits,
-               guide_bets, guide_hits, primary_bets, primary_hits
-        FROM verify_stats
-        WHERE had_rate IS NOT NULL AND has_pred > 0
-        ORDER BY verify_date""").fetchall()
-    conn.close()
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("""
+            SELECT verify_date, total, has_pred, had_hits, had_rate, hhad_hits,
+                   guide_bets, guide_hits, primary_bets, primary_hits
+            FROM verify_stats
+            WHERE had_rate IS NOT NULL AND has_pred > 0
+            ORDER BY verify_date""").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -84,16 +87,18 @@ def running_cusum_table(stats):
 def window_split(point):
     """逐场口径 (与 gen_drift_state.match_rates 一致): 覆盖全部有预测场次,
     比 verify_stats 批次口径更完整 (批次表可能缺行/滞后)"""
-    conn = sqlite3.connect(DB)
-    c = conn.cursor()
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    latest_history = latest_verified_history_filter()
     out = []
-    for op in ('<', '>='):
-        n, h = c.execute(f"""
-            SELECT COUNT(*), COALESCE(SUM(had_hit), 0)
-            FROM verify_history
-            WHERE verify_date {op} ? AND had_hit IS NOT NULL""", (point,)).fetchone()
-        out.append((n, h, h / n * 100 if n else 0))
-    conn.close()
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        c = conn.cursor()
+        for op in ('<', '>='):
+            n, h = c.execute(f"""
+                SELECT COUNT(*), COALESCE(SUM(had_hit), 0)
+                FROM verify_history
+                WHERE verify_date {op} ? AND had_hit IS NOT NULL AND """
+                + latest_history, (point,)).fetchone()
+            out.append((n, h, h / n * 100 if n else None))
     return out[0], out[1]
 
 
@@ -125,9 +130,12 @@ def main():
     # ===== 2. 漂移前后对比 (清洁数据, 逐场口径) =====
     (pre_n, pre_h, pre_r), (post_n, post_h, post_r) = window_split(DRIFT_POINT)
     print(f'\n===== 2. 漂移前后对比 (跨周污染修复后, 逐场口径) =====')
-    print(f'漂移前 (<{DRIFT_POINT}): {pre_h}/{pre_n} = {pre_r:.1f}%')
-    print(f'漂移后 (≥{DRIFT_POINT}): {post_h}/{post_n} = {post_r:.1f}%')
-    print(f'漂移幅度: {pre_r - post_r:+.1f}pp')
+    pre_text = f'{pre_r:.1f}%' if pre_r is not None else 'N/A'
+    post_text = f'{post_r:.1f}%' if post_r is not None else 'N/A'
+    drift_text = f'{pre_r - post_r:+.1f}pp' if pre_r is not None and post_r is not None else 'N/A'
+    print(f'漂移前 (<{DRIFT_POINT}): {pre_h}/{pre_n} = {pre_text}')
+    print(f'漂移后 (≥{DRIFT_POINT}): {post_h}/{post_n} = {post_text}')
+    print(f'漂移幅度: {drift_text}')
 
     # ===== 3. 重标定后监测与解除判定 =====
     post_recal = [s for s in stats if s['verify_date'] > RECAL_DATE]
@@ -160,6 +168,9 @@ def main():
 
     # ===== 4. 写回 drift_state.json =====
     if apply:
+        if pre_r is None or post_r is None:
+            print('\n[跳过写回] 漂移前后至少一侧无有效判定样本')
+            return
         with open(DRIFT_STATE, encoding='utf-8') as f:
             state = json.load(f)
         state['baseline_hit_rate'] = round(pre_r / 100, 3)

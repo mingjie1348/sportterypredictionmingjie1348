@@ -19,7 +19,7 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
       market_probs:  市场概率 [w,d,l] (用于方向一致性判断)
       power_probs:   Power方法概率
       hist_elo:      是否有历史Elo (完整时间序列, 高精度)
-      xg_proxy:      xG是否为占位符proxy (非五大联赛真实Understat数据)
+      xg_proxy:      xG是否为proxy占位符 (非真实Understat)
       xg_missing:    xG是否完全缺失 (既无real也无proxy, 真实性最低)
       ppda_stab:     PPDA稳定性因子 0-1
       drift_mult:    CUSUM漂移乘数 dict {'market','power','poisson','elo'} 或 None

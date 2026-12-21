@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import re
 
 
 def detect_form_slump(form_str, n_recent=3):
@@ -32,7 +31,6 @@ def detect_defensive_away(away_form, away_stats):
         return False, 1.0
     recent = away_form[-4:] if len(away_form) >= 4 else away_form
     w_count = recent.count('W')
-    d_count = recent.count('D')
     avg_ga = away_stats.get('avg_ga', 99) if isinstance(away_stats, dict) else 99
 
     if w_count >= 3 and avg_ga < 1.0:

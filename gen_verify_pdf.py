@@ -114,6 +114,8 @@ def get_styles(cjk_font='CJK'):
                                   textColor=ACCENT_GREEN, alignment=TA_CENTER, wordWrap='CJK'),
         'td_miss': ParagraphStyle('TdMiss', fontName=bold_font, fontSize=12, leading=16,
                                    textColor=ACCENT_RED, alignment=TA_CENTER, wordWrap='CJK'),
+        'td_na': ParagraphStyle('TdNa', fontName=bold_font, fontSize=12, leading=16,
+                                 textColor=INK_MUTED, alignment=TA_CENTER, wordWrap='CJK'),
         'td_score': ParagraphStyle('TdScore', fontName=bold_font, fontSize=12, leading=16,
                                     textColor=ACCENT_AMBER, alignment=TA_CENTER, wordWrap='CJK'),
         'stat_value': ParagraphStyle('StatVal', fontName=bold_font, fontSize=24, leading=30,
@@ -133,6 +135,21 @@ def normalize_text(text):
     for old, new in replacements.items():
         text = text.replace(old, new)
     return str(text).strip()
+
+
+def _result_state(text):
+    normalized = normalize_text(text).replace(' ', '')
+    if any(token in normalized for token in ('不可判定', '不参与', '无预测', '未开盘', '数据未获取')):
+        return 'na'
+    if '未命中' in normalized:
+        return 'miss'
+    if '命中' in normalized:
+        return 'hit'
+    return 'na'
+
+
+def _result_style(state, styles):
+    return styles[{'hit': 'td_hit', 'miss': 'td_miss', 'na': 'td_na'}[state]]
 
 
 # ============================================================
@@ -412,11 +429,11 @@ def build_summary_table(matches, styles):
     data = [header]
 
     for m in matches:
-        had_hit = '命中' in m.get('had_verify', '')
-        hhad_hit = '命中' in m.get('hhad_verify', '')
+        had_state = _result_state(m.get('had_verify', ''))
+        hhad_state = _result_state(m.get('hhad_verify', ''))
 
         main_rec_text = m.get('main_rec', '')
-        main_hit = '命中' in main_rec_text
+        main_state = _result_state(main_rec_text)
 
         row = [
             Paragraph(m['key'], styles['td']),
@@ -424,11 +441,11 @@ def build_summary_table(matches, styles):
             Paragraph(m['score'], ParagraphStyle('sc', parent=styles['td'], textColor=ACCENT_AMBER, fontName='CJK-Bold')),
             Paragraph(m.get('actual_had', ''), styles['td']),
             Paragraph(m.get('pred_had', ''), styles['td']),
-            Paragraph(m.get('had_verify', ''), styles['td_hit'] if had_hit else styles['td_miss']),
+            Paragraph(m.get('had_verify', ''), _result_style(had_state, styles)),
             Paragraph(m.get('actual_hhad', ''), styles['td']),
             Paragraph(m.get('pred_hhad', ''), styles['td']),
-            Paragraph(m.get('hhad_verify', ''), styles['td_hit'] if hhad_hit else styles['td_miss']),
-            Paragraph(normalize_text(main_rec_text), styles['td_hit'] if main_hit else styles['td_miss']),
+            Paragraph(m.get('hhad_verify', ''), _result_style(hhad_state, styles)),
+            Paragraph(normalize_text(main_rec_text), _result_style(main_state, styles)),
         ]
         data.append(row)
 
@@ -438,11 +455,11 @@ def build_summary_table(matches, styles):
     # 构建行背景色列表
     row_bg = [BG_HEADER]  # 表头
     for m in matches:
-        had_hit = '命中' in m.get('had_verify', '')
-        hhad_hit = '命中' in m.get('hhad_verify', '')
-        if had_hit and hhad_hit:
+        had_state = _result_state(m.get('had_verify', ''))
+        hhad_state = _result_state(m.get('hhad_verify', ''))
+        if had_state == hhad_state == 'hit':
             row_bg.append(BG_HIT)
-        elif not had_hit and not hhad_hit:
+        elif had_state == hhad_state == 'miss':
             row_bg.append(BG_MISS)
         else:
             row_bg.append(HexColor('#ffffff'))
@@ -459,9 +476,10 @@ def build_summary_table(matches, styles):
         ('LEFTPADDING', (0, 0), (-1, -1), 4),
         ('RIGHTPADDING', (0, 0), (-1, -1), 4),
     ]
-    # 交替行背景
-    for i in range(1, len(data)):
-        if row_bg[i] == HexColor('#ffffff') and i % 2 == 0:
+    # 命中/未中行着色; 含不可判定的混合行保持中性。
+    for i, color in enumerate(row_bg[1:], 1):
+        style_cmds.append(('BACKGROUND', (0, i), (-1, i), color))
+        if color == HexColor('#ffffff') and i % 2 == 0:
             style_cmds.append(('BACKGROUND', (0, i), (-1, i), BG_CARD_ALT))
 
     table.setStyle(style_cmds)
@@ -521,8 +539,7 @@ def build_match_card(m, styles):
     ]]
 
     for r in detail.get('rows', []):
-        is_hit = '命中' in r.get('result', '')
-        result_style = styles['td_hit'] if is_hit else styles['td_miss']
+        result_style = _result_style(_result_state(r.get('result', '')), styles)
         rows_data.append([
             Paragraph(r['item'], styles['td']),
             Paragraph(r['pred'], styles['td']),

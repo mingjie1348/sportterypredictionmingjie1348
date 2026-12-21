@@ -130,3 +130,6 @@ sporttery_ultra_6.5_*/
 
 # --- WAF 挑战运行产物 (每次抓取重新生成; 求解器 solve_waf_jsdom_v2.js 已入库) ---
 waf_script_*.js
+
+# WorkBuddy 本地应用记录
+*.genie

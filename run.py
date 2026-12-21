@@ -12,7 +12,8 @@
   python run.py guide [pred.json]              # 同步 + 生成投注指南
   python run.py drift / recalibrate / cusum    # 同步 + 漂移/重标定/复检
   python run.py teamnames add <标准名> <别名> <来源>  # 同步 + 维护队名库
-  python run.py doctor                         # 环境自检 (依赖/数据/参数/网络, 不同步 git)
+  python run.py doctor [--json] [--offline]  # 环境自检 (JSON/离线, 不同步 git)
+  python run.py web [--port 8765] [--open]     # 启动 Web 控制台 (不同步 git)
   python run.py -- <任意脚本> <参数...>         # 同步 + 任意命令
   python run.py <任意命令> --no-sync            # 跳过 git 同步
 
@@ -27,6 +28,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 # Windows 控制台 GBK 编码兼容: 输出含 emoji, 强制 UTF-8 (失败则忽略)
 for _stream in (sys.stdout, sys.stderr):
@@ -38,6 +40,7 @@ for _stream in (sys.stdout, sys.stderr):
 import sync as _sync
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or SCRIPT_DIR
 
 # 命令 → 脚本映射 (Phase 4: 去版本号入口, 委托 v215_*.py)
 COMMANDS = {
@@ -66,25 +69,32 @@ def _find_node():
     return None
 
 
-def doctor():
+def doctor(*, json_output=False, offline=False):
     """环境自检: 依赖/数据文件/数据库完整性/模型参数/环境变量/网络连通
 
     返回 0=无致命问题 (可含警告), 1=存在 FAIL (环境不可用)
-    不触发 git 同步, 不修改任何文件 (仅一次只读数据库检查与临时写权限探测)。
+    json_output 时 stdout 仅包含一份 JSON; offline 时跳过外部网络请求。
+    不触发 git 同步, 不修改业务文件 (仅一次只读数据库检查与临时写权限探测)。
     """
     results = []
 
     def rec(level, name, detail=''):
         results.append((level, name, detail))
-        icon = {'OK': '✅', 'WARN': '⚠️', 'FAIL': '❌'}.get(level, '•')
-        print(f"  {icon} [{level}] {name}" + (f": {detail}" if detail else ''))
+        if not json_output:
+            icon = {'OK': '✅', 'WARN': '⚠️', 'FAIL': '❌'}.get(level, '•')
+            print(f"  {icon} [{level}] {name}" + (f": {detail}" if detail else ''))
 
-    print("=" * 66)
-    print("竞彩预测环境自检 (doctor)")
-    print("=" * 66)
+    def section(title):
+        if not json_output:
+            print(f'\n{title}')
+
+    if not json_output:
+        print("=" * 66)
+        print("竞彩预测环境自检 (doctor)")
+        print("=" * 66)
 
     # ---- 1. Python 与依赖 ----
-    print("\n[1/6] 运行时与依赖")
+    section('[1/6] 运行时与依赖')
     if sys.version_info >= (3, 9):
         rec('OK', f"Python {sys.version.split()[0]}")
     else:
@@ -108,27 +118,32 @@ def doctor():
         rec('WARN', 'Node.js', '未找到, SWOT 高级抓取会降级 (可安装 Node + npm i jsdom)')
 
     # ---- 2. 关键文件 ----
-    print("\n[2/6] 关键数据文件")
-    for rel, label in (
-        (os.path.join('predictions', 'model_upgrades_params.json'), '重训参数'),
-        (os.path.join('predictions', 'advanced_calibration.json'), '高级标定'),
-        (os.path.join('predictions', 'memory_store.json'), '记忆库'),
-        ('swot_fast_v3.py', 'SWOT 抓取'),
-        ('gen_bet_guide_html.py', '投注指南生成'),
-        ('gen_pred_pdf.py', '预测 PDF 生成'),
-        ('gen_verify_pdf.py', '验证 PDF 生成'),
+    section('[2/6] 关键文件')
+    for base, items in (
+        (SCRIPT_DIR, (
+            ('swot_fast_v3.py', 'SWOT 抓取'),
+            ('gen_bet_guide_html.py', '投注指南生成'),
+            ('gen_pred_pdf.py', '预测 PDF 生成'),
+            ('gen_verify_pdf.py', '验证 PDF 生成'),
+        )),
+        (WORKSPACE, (
+            (os.path.join('predictions', 'model_upgrades_params.json'), '重训参数'),
+            (os.path.join('predictions', 'advanced_calibration.json'), '高级标定'),
+            (os.path.join('predictions', 'memory_store.json'), '记忆库'),
+        )),
     ):
-        path = os.path.join(SCRIPT_DIR, rel)
-        if os.path.isfile(path):
-            rec('OK', label, rel)
-        else:
-            rec('WARN', label, f'缺失: {rel}')
+        for rel, label in items:
+            path = os.path.join(base, rel)
+            if os.path.isfile(path):
+                rec('OK', label, rel)
+            else:
+                rec('WARN', label, f'缺失: {rel}')
 
     # ---- 3. 数据库 ----
-    print("\n[3/6] 数据库完整性")
+    section('[3/6] 数据库完整性')
 
     def check_db(rel, label, required):
-        path = os.path.join(SCRIPT_DIR, rel)
+        path = os.path.join(WORKSPACE, rel)
         if not os.path.isfile(path):
             rec('FAIL' if required else 'WARN', label, f'数据库不存在: {rel}')
             return
@@ -157,8 +172,8 @@ def doctor():
     check_db(os.path.join('predictions', 'sporttery_history.db'), '历史赛果库 sporttery_history.db', True)
 
     # ---- 4. 模型参数 ----
-    print("\n[4/6] 重训参数")
-    params_path = os.path.join(SCRIPT_DIR, 'predictions', 'model_upgrades_params.json')
+    section('[4/6] 重训参数')
+    params_path = os.path.join(WORKSPACE, 'predictions', 'model_upgrades_params.json')
     if os.path.isfile(params_path):
         try:
             with open(params_path, 'r', encoding='utf-8') as f:
@@ -176,9 +191,9 @@ def doctor():
             rec('FAIL', '重训参数解析', str(e)[:80])
 
     # ---- 5. 环境变量 ----
-    print("\n[5/6] 环境变量")
+    section('[5/6] 环境变量')
     ws = os.environ.get('SPORTTERY_WORKSPACE')
-    rec('OK', 'SPORTTERY_WORKSPACE', ws if ws else f'未设置, 使用脚本目录 {SCRIPT_DIR}')
+    rec('OK', 'SPORTTERY_WORKSPACE', ws if ws else f'未设置, 使用脚本目录 {WORKSPACE}')
     if os.environ.get('SKIP_NOWSCORE'):
         rec('WARN', 'SKIP_NOWSCORE', '已启用 — 主力辅助源 nowscore 将被跳过, 全部降级 500.com')
     else:
@@ -192,50 +207,72 @@ def doctor():
 
     # 写权限 (只探测 predictions 目录, 立即删除临时文件)
     try:
-        probe = os.path.join(SCRIPT_DIR, 'predictions', '.doctor_write_probe')
+        data_dir = os.path.join(WORKSPACE, 'predictions')
+        probe = os.path.join(data_dir, '.doctor_write_probe')
         os.makedirs(os.path.dirname(probe), exist_ok=True)
         with open(probe, 'w', encoding='utf-8') as f:
             f.write('ok')
         os.remove(probe)
-        rec('OK', '数据目录可写', os.path.join(SCRIPT_DIR, 'predictions'))
+        rec('OK', '数据目录可写', data_dir)
     except Exception as e:
         rec('FAIL', '数据目录可写', str(e)[:80])
 
     # ---- 6. 网络连通 ----
-    print("\n[6/6] 数据源连通 (超时6s)")
-    try:
-        import requests
-    except ImportError:
-        rec('FAIL', '网络自检', 'requests 未安装, 跳过连通检查')
+    section('[6/6] 数据源连通 (超时8s)')
+    if offline:
+        rec('SKIP', '数据源连通', '--offline: 未发起外部网络请求')
     else:
-        headers = {'User-Agent': 'Mozilla/5.0'}
-        for url, label, level_on_fail in (
-            ('https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had&channel=c',
-             'sporttery 体彩(核心)', 'FAIL'),
-            ('https://live.nowscore.com/schedule.aspx?f=sc1', 'nowscore(主力辅助)', 'WARN'),
-            ('https://odds.500.com/', '500.com(降级备用)', 'WARN'),
-        ):
-            try:
-                r = requests.get(url, headers=headers, timeout=8)
-                if r.status_code == 200 and 'sporttery' in url:
-                    try:
-                        ok_api = isinstance(r.json().get('value'), dict)
-                    except Exception:
-                        ok_api = False
-                    rec('OK' if ok_api else 'WARN', label,
-                        'HTTP 200, API 结构正常' if ok_api else 'HTTP 200 但响应结构异常')
-                elif r.status_code in (403, 567):
-                    rec('WARN', label, f'HTTP {r.status_code} (WAF 拦截, 引擎会自动退避重试)')
-                elif r.status_code < 500:
-                    rec('OK', label, f'HTTP {r.status_code}')
-                else:
-                    rec(level_on_fail, label, f'HTTP {r.status_code}')
-            except Exception as e:
-                rec(level_on_fail, label, f'不可达: {str(e)[:60]}')
+        try:
+            import requests
+        except ImportError:
+            rec('FAIL', '网络自检', 'requests 未安装, 跳过连通检查')
+        else:
+            headers = {'User-Agent': 'Mozilla/5.0'}
+            for url, label, level_on_fail in (
+                ('https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had&channel=c',
+                 'sporttery 体彩(核心)', 'FAIL'),
+                ('https://live.nowscore.com/schedule.aspx?f=sc1', 'nowscore(主力辅助)', 'WARN'),
+                ('https://odds.500.com/', '500.com(降级备用)', 'WARN'),
+            ):
+                try:
+                    r = requests.get(url, headers=headers, timeout=8)
+                    if r.status_code == 200 and 'sporttery' in url:
+                        try:
+                            ok_api = isinstance(r.json().get('value'), dict)
+                        except Exception:
+                            ok_api = False
+                        rec('OK' if ok_api else 'WARN', label,
+                            'HTTP 200, API 结构正常' if ok_api else 'HTTP 200 但响应结构异常')
+                    elif r.status_code in (403, 567):
+                        rec('WARN', label, f'HTTP {r.status_code} (WAF 拦截, 引擎会自动退避重试)')
+                    elif r.status_code < 500:
+                        rec('OK', label, f'HTTP {r.status_code}')
+                    else:
+                        rec(level_on_fail, label, f'HTTP {r.status_code}')
+                except Exception as e:
+                    rec(level_on_fail, label, f'不可达: {str(e)[:60]}')
 
     # ---- 汇总 ----
     n_fail = sum(1 for lv, _, _ in results if lv == 'FAIL')
     n_warn = sum(1 for lv, _, _ in results if lv == 'WARN')
+    n_skip = sum(1 for lv, _, _ in results if lv == 'SKIP')
+    exit_code = 1 if n_fail else 0
+    if json_output:
+        report = {
+            'schema': 'environment.doctor.v1',
+            'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            'workspace': WORKSPACE,
+            'offline': bool(offline),
+            'status': 'fail' if n_fail else ('warn' if n_warn else 'ok'),
+            'exit_code': exit_code,
+            'summary': {'ok': len(results) - n_fail - n_warn - n_skip,
+                        'warn': n_warn, 'fail': n_fail, 'skipped': n_skip},
+            'checks': [{'level': level, 'name': name, 'detail': detail}
+                       for level, name, detail in results],
+        }
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return exit_code
+
     print("\n" + "=" * 66)
     if n_fail:
         print(f"自检结果: ❌ {n_fail} 项致命问题, ⚠️ {n_warn} 项警告 — 请先修复 FAIL 项")
@@ -244,7 +281,7 @@ def doctor():
     else:
         print("自检结果: ✅ 全部通过")
     print("=" * 66)
-    return 1 if n_fail else 0
+    return exit_code
 
 
 def main():
@@ -264,7 +301,17 @@ def main():
 
     # 内建命令: doctor 环境自检 (不需要 git 同步)
     if first == 'doctor':
-        return doctor()
+        unknown = [arg for arg in args[1:] if arg not in ('--json', '--offline')]
+        if unknown:
+            print(f'[run] doctor 不支持参数: {" ".join(unknown)}')
+            return 2
+        return doctor(json_output='--json' in args, offline='--offline' in args)
+
+    # 内建命令: web 控制台 (常驻进程, 不需要 git 同步)
+    if first == 'web':
+        cmd = [sys.executable, os.path.join(SCRIPT_DIR, 'web.py')] + args[1:]
+        print(f'[run] $ {" ".join(cmd)}', flush=True)
+        return subprocess.call(cmd, cwd=SCRIPT_DIR)
 
     # 1) 先同步
     if no_sync:

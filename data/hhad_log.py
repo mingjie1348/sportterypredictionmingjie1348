@@ -9,8 +9,11 @@ predictions/hhad_backtest.db, 并支持用历史赔率回填 shin/power 概率,
 """
 import json
 import os
-import sqlite3
 import time
+
+from storage import sqlite as sqlite_store
+from storage.migrations import Migration, migrate
+from storage.sqlite import transaction
 
 
 _SCHEMA = """
@@ -30,6 +33,15 @@ CREATE TABLE IF NOT EXISTS hhad_snapshots(
 )
 """
 
+_SCHEMA_MIGRATIONS = (
+    Migration(1, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_hhad_date_teams '
+        'ON hhad_snapshots(match_date, home, away)',
+        'CREATE INDEX IF NOT EXISTS idx_hhad_origin_date '
+        'ON hhad_snapshots(origin, match_date DESC)',
+    )),
+)
+
 _COLS = ('origin, match_date, match_key, league, home, away, handicap, '
          'odds_h, odds_d, odds_a, p_shin, p_power, p_poisson, p_post_draw, '
          'p_final, engine_version, created_at')
@@ -45,13 +57,17 @@ def db_path():
 
 
 def connect(path=None):
-    """打开快照库 (不存在则创建), 并保证表结构存在"""
+    """打开快照库 (不存在则创建), 并原子应用版本化迁移"""
     p = path or db_path()
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    conn = sqlite3.connect(p)
-    conn.execute(_SCHEMA)
-    conn.commit()
-    return conn
+    conn = sqlite_store.connect(p)
+    try:
+        with transaction(conn, immediate=True):
+            conn.execute(_SCHEMA)
+            migrate(conn, _SCHEMA_MIGRATIONS, domain='hhad_backtest')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _pjson(vec):
@@ -119,10 +135,10 @@ def log_pred_snapshots(pred_data):
             return 0
         conn = connect()
         try:
-            conn.executemany(
-                f"INSERT OR REPLACE INTO hhad_snapshots({_COLS}) "
-                f"VALUES({_PLACEHOLDERS})", rows)
-            conn.commit()
+            with transaction(conn, immediate=True):
+                conn.executemany(
+                    f"INSERT OR REPLACE INTO hhad_snapshots({_COLS}) "
+                    f"VALUES({_PLACEHOLDERS})", rows)
             n = len(rows)
         finally:
             conn.close()

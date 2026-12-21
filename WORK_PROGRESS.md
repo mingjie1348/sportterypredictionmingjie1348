@@ -1,12 +1,20 @@
 # 足球预测系统 v215 — 工作进度文档
 
-> 更新时间: 2026-07-27 12:00
-> 系统版本: Ultra 6.10 (历史标定 + 双向让平校准)
+> 更新时间: 2026-11-21
+> 系统版本: Ultra 13.16+opt (引擎常量 `v215_e2e.ENGINE_VERSION`)
 > 工作目录: `C:\Users\CCJ\OneDrive\Desktop\sporttery`
+>
+> **2026-11 工程化进展** (行为不变):
+> - 核心算法已分层至 `engine/` (`predict`/`fusion_pipeline`/`lambda_pipeline`/`hhad_pipeline`/`result_builder`/`history_features` 等), `engine` 不再反向依赖 `data/`、`presentation/`；
+> - `v215_verify.py` 由 7282 行拆至约 2400 行：统计/校准 → `verification/stats.py`，单场验证 → `verification/core.py`，结算 → `verification/settlement.py`，报告 → `verification/report.py`；CLI 与输出不变；
+> - 新增 `tests/` pytest 回归网（正常/缺盘口/缺xG/HHAD覆盖/λ冲突/golden snapshot + 分层守卫）；
+> - `predict.py`/`verify.py`/`update.py`/`simulate.py` wrapper 改为按 `__file__` 定位目标脚本，任意工作目录可运行；
+> - 新增本地 Web 控制台 (`web.py` + `webapp/`)：总览 / 任务中心 / 产物 / 数据管理；动作白名单复用现有 CLI，后台任务带实时日志与停止，文件访问限定白名单目录，纯标准库无新增依赖；Windows 双击 `启动Web.bat` 或 `启动.bat` 菜单第 8 项启动。
+
 
 ---
 
-## 一、当前系统架构 (Ultra 6.10)
+## 一、当前系统架构 (Ultra 13.16+opt)
 
 > **核心原则: 所有预测围绕体彩(Sporttery)展开**
 > - Sporttery 是唯一预测目标: 体彩场次决定预测范围, 体彩赔率是预测基准
@@ -213,8 +221,11 @@ python v215_verify.py "2026-07-26 201,202,203,204"
 
 | 文件 | 说明 |
 |------|------|
-| `v215_e2e.py` | 核心预测引擎 (Ultra 7.1) |
-| `v215_verify.py` | 赛果验证+回归分析 |
+| `v215_e2e.py` | 核心预测入口 (Ultra 13.16+opt, 编排 `engine.predict.predict_match`) |
+| `v215_verify.py` | 赛果验证 CLI + 入库/报告编排 (统计/结算/报告见 `verification/`) |
+| `verification/` | 验证拆分包: `stats`/`core`/`settlement`/`report`/`directions`/`paths`/`db_utils` |
+| `engine/` | 预测算法分层 (`predict`/`fusion_pipeline`/`lambda_pipeline`/`hhad_pipeline`/`result_builder` 等) |
+| `tests/` | pytest 回归网 (golden snapshot + 分层守卫) |
 | `v215_simulate.py` | M串N模拟 |
 | `v215_update.py` | 数据更新 |
 | `swot_fusion_v3.py` | SWOT融合 |

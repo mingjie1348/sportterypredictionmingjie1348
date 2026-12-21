@@ -5,7 +5,9 @@
 """
 
 import re
+from math import isfinite
 
+from .formatting import normalize_odds
 from .math import pool_margin, kelly_criterion
 from .matrix import compute_dc_matrix
 
@@ -22,6 +24,67 @@ def _triple_ok(d):
         return bool(d) and all(float(d.get(k)) > 0 for k in ('h', 'd', 'a'))
     except (TypeError, ValueError):
         return False
+
+
+def _prob_vec(probs):
+    """返回合法三向概率向量; 缺失/非法值返回 None, 不补 0。"""
+    if not isinstance(probs, (list, tuple)) or len(probs) != 3:
+        return None
+    try:
+        vals = [float(p) for p in probs]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if any(not isfinite(p) or p < 0 or p > 1 for p in vals) or sum(vals) <= 0:
+        return None
+    return vals
+
+
+def _odds_vec(d):
+    """按 h/d/a 顺序读取赔率; 缺失或非法字段保持 None。"""
+    d = d if isinstance(d, dict) else {}
+    return [normalize_odds(d.get(k)) for k in ('h', 'd', 'a')]
+
+
+def _pct_vec(raw):
+    """解析 '45%/30%/25%' 展示串; 失败返回 None。"""
+    if not isinstance(raw, str):
+        return None
+    vals = re.findall(r'([\d.]+)\s*%', raw)
+    return _prob_vec([float(v) / 100 for v in vals]) if len(vals) == 3 else None
+
+
+def _pct_to_prob(value):
+    """百分比快照转概率; 缺失/非法值返回 None。"""
+    try:
+        value = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value / 100 if isfinite(value) and value >= 0 else None
+
+
+def _canonical_hhad_option(option):
+    """把受让盘展示词还原为内部让球选项名。"""
+    if not isinstance(option, str):
+        return ''
+    for src, dst in (('受让胜', '让胜'), ('受让平', '让平'), ('受让负', '让负')):
+        option = option.replace(src, dst)
+    return option
+
+
+def _hhad_option_idx(option):
+    option = _canonical_hhad_option(option)
+    for idx, label in enumerate(('HHAD让胜', 'HHAD让平', 'HHAD让负')):
+        if option.startswith(label):
+            return idx
+    return None
+
+
+def _best_odds_option(options):
+    """赔率优先选项; 全缺赔率时退回概率优先, 不把 None 当 0。"""
+    with_odds = [o for o in options if o.get('odds') is not None]
+    pool = with_odds or options
+    return sorted(pool, key=lambda x: x['odds'] if x.get('odds') is not None else x['prob'],
+                  reverse=True)[0]
 
 
 def _hhad_display_label(option, handicap):
@@ -47,11 +110,48 @@ def _hhad_display_label(option, handicap):
     return option
 
 
-def _hhad_trap_note(option, handicap):
-    """HHAD 陷阱护栏 (回测 4412 场 2026-08)
+# 实测陷阱统计: 由 scripts/rolling_trap_stats.py --write 生成, 入口层加载后注入。
+# 引擎本身不读文件, 未注入时只给"样本待补"的定性提示, 不回退写死数字。
+_TRAP_STATS = None
 
-    数据: -1让胜/-2让胜/+1让负/+2让负/深盘 的历史 EV 深负(-17%~-44%),
-    即"需净胜2+球的一侧"和"深盘(让球>=2)"是庄家陷阱高发区。
+
+def configure_trap_stats(stats):
+    """注入实测陷阱统计 (dict 或 None)。不改任何概率, 只影响提示文案。"""
+    global _TRAP_STATS
+    _TRAP_STATS = stats if isinstance(stats, dict) else None
+
+
+def _trap_entry(key):
+    """返回达到 min_n 门槛的统计项, 否则 None。"""
+    st = (_TRAP_STATS or {}).get(key) or {}
+    try:
+        n = int(st.get('n') or 0)
+        min_n = int((_TRAP_STATS or {}).get('min_n') or 100)
+    except (TypeError, ValueError):
+        return None
+    return st if n >= min_n else None
+
+
+def _deep_core(h):
+    st = _trap_entry('deep')
+    if st and st.get('cover') is not None:
+        return (f"深盘(让{h:+.1f})历史穿盘率{float(st['cover']) * 100:.1f}%"
+                f"(n={int(st['n'])})")
+    return f"深盘(让{h:+.1f})历史样本待补"
+
+
+def _side_core(key):
+    st = _trap_entry(key)
+    if st and st.get('ev') is not None:
+        return f"历史该侧EV{float(st['ev']) * 100:+.1f}%(n={int(st['n'])})"
+    return '历史该侧EV待补测'
+
+
+def _hhad_trap_note(option, handicap):
+    """HHAD 陷阱护栏
+
+    判定沿用历史回测: "需净胜2+球的一侧"和"深盘(|让球|>=2)"是陷阱高发区。
+    数字来自 trap_stats.json 的滚动实测, 样本不足时只给定性提示。
     返回陷阱提示文字, 非陷阱返回 None。
     """
     if not option or handicap is None:
@@ -61,15 +161,21 @@ def _hhad_trap_note(option, handicap):
     except (TypeError, ValueError):
         return None
     if abs(h) >= 2:
-        return f"深盘(让{h:+.1f})历史穿盘率仅36%,让球侧陷阱风险高"
+        return _deep_core(h) + ",让球侧陷阱风险高"
     if '让胜' in option and h <= -1:
-        return f"让{h:+.1f}需净胜2+球,历史该侧EV-18%,陷阱风险"
+        return f"让{h:+.1f}需净胜2+球,{_side_core('let_win')},陷阱风险"
     if '让负' in option and h >= 1:
-        return f"受让{h:+.1f}需净负2+球,历史该侧EV-18%,陷阱风险"
+        return f"受让{h:+.1f}需净负2+球,{_side_core('let_lose')},陷阱风险"
     return None
 
 
-def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handicap, lam_h, lam_a, mode='prob', difficulty=None, mu=None, upgrades=None, upg_params=None, hhad_primary_idx=None):
+def compute_cross_market_value(
+        had_probs, had_dict, hhad_probs, hhad_dict, handicap, lam_h, lam_a,
+        mode='prob', difficulty=None, mu=None, upgrades=None, upg_params=None,
+        hhad_primary_idx=None, had_open=True, primary_market=None,
+        had_primary_idx=None, allow_partial_odds=False, market_margins=None,
+        risk_snapshot=None,
+):
     """跨玩法价值分析 — 命中率优先, EV仅作参考
 
     三模式推荐系统:
@@ -79,6 +185,14 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
 
     Ultra 11.11: 新增 difficulty 参数 — 用于让平/平局盲区补偿的"中等难度"触发判定
     (深度因子分析 LRN-20260809-002: 受让盘让平率36% vs 让球盘23%; 中等难度45-65让平率44%)
+    had_open=False (HAD 未开盘, had_probs 仅为缺省锚展示值): 平局关注/平局窗口/
+    HAD 平局双选一律不触发, 避免缺省锚驱动可见输出。
+
+    primary_market/had_primary_idx: 可选的既有主推锚。用于概率已更新但不得改变
+    原市场/方向策略的刷新场景; 不传时仍按单选概率排序。
+    allow_partial_odds: 刷新旧结果时允许只带部分赔率, 缺失赔率及派生 EV/Kelly 为 None。
+    market_margins: 可复用既有 {'HAD': margin, 'HHAD': margin}, 避免从缺失赔率反推水位。
+    risk_snapshot: 可复用既有 {'pass_risk': ..., 'margin_dist': ...}, 不重跑 λ/Skellam 模型。
 
     Returns:
         all_ranked: 全部选项按主模式排序
@@ -96,6 +210,15 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     all_options = []
     had_labels = ['HAD胜', 'HAD平', 'HAD负']
     hhad_labels = ['HHAD让胜', 'HHAD让平', 'HHAD让负']
+    had_probs = _prob_vec(had_probs)
+    hhad_probs = _prob_vec(hhad_probs) if hhad_probs else None
+    had_odds_list = _odds_vec(had_dict)
+    hhad_odds_list = _odds_vec(hhad_dict)
+    had_odds_ok = _triple_ok(had_dict)
+    hhad_odds_ok = _triple_ok(hhad_dict)
+    margins = market_margins if isinstance(market_margins, dict) else {}
+    had_margin = normalize_odds(margins.get('HAD')) or (pool_margin(had_odds_list) if had_odds_ok else None)
+    hhad_margin = normalize_odds(margins.get('HHAD')) or (pool_margin(hhad_odds_list) if hhad_odds_ok else None)
 
     # ===== 本质分析: 真单选 vs 伪单选 (Pro 3.9) =====
     # HHAD让球在整数盘口下, 某些方向实际覆盖两个结果(伪单选)
@@ -128,21 +251,22 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 体彩规则: 每注2元, 单选=1注=2元, 赔率含义=每元含本金回报
     # 单注中奖 = 2元 × 赔率, 净赚 = 2×赔率 - 2
     # ROI = P×赔率 - 1 (每元投入的期望收益率)
-    if _triple_ok(had_dict):
-        had_odds_list = [had_dict['h'], had_dict['d'], had_dict['a']]
-        had_margin = pool_margin(had_odds_list)
+    if had_probs and (had_odds_ok or allow_partial_odds):
         for i in range(3):
-            ev = had_probs[i] * had_odds_list[i] - 1
-            kelly = kelly_criterion(had_probs[i], had_odds_list[i], had_margin)
+            odds = had_odds_list[i]
+            ev = had_probs[i] * odds - 1 if odds is not None else None
+            kelly = (kelly_criterion(had_probs[i], odds, had_margin)
+                     if odds is not None and had_margin is not None
+                     else {'stake_pct': None, 'value': None})
             sel_type, coverage, _ = get_selection_type('HAD', i, handicap)
             all_options.append({
                 'market': 'HAD',
                 'option': had_labels[i],
                 'prob': round(had_probs[i] * 100, 1),
-                'odds': had_odds_list[i],
+                'odds': odds,
                 'bets': 1,
                 'cost': 2,
-                'ev_pct': round(ev * 100, 1),
+                'ev_pct': round(ev * 100, 1) if ev is not None else None,
                 'kelly_pct': kelly['stake_pct'],
                 'value': kelly['value'],
                 'selection_type': sel_type,
@@ -151,21 +275,22 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             })
 
     # HHAD选项EV
-    if hhad_probs and _triple_ok(hhad_dict):
-        hhad_odds_list = [hhad_dict['h'], hhad_dict['d'], hhad_dict['a']]
-        hhad_margin = pool_margin(hhad_odds_list)
+    if hhad_probs and (hhad_odds_ok or allow_partial_odds):
         for i in range(3):
-            ev = hhad_probs[i] * hhad_odds_list[i] - 1
-            kelly = kelly_criterion(hhad_probs[i], hhad_odds_list[i], hhad_margin)
+            odds = hhad_odds_list[i]
+            ev = hhad_probs[i] * odds - 1 if odds is not None else None
+            kelly = (kelly_criterion(hhad_probs[i], odds, hhad_margin)
+                     if odds is not None and hhad_margin is not None
+                     else {'stake_pct': None, 'value': None})
             sel_type, coverage, cost_adv = get_selection_type('HHAD', i, handicap)
             all_options.append({
                 'market': 'HHAD',
                 'option': hhad_labels[i],
                 'prob': round(hhad_probs[i] * 100, 1),
-                'odds': hhad_odds_list[i],
+                'odds': odds,
                 'bets': 1,
                 'cost': 2,
-                'ev_pct': round(ev * 100, 1),
+                'ev_pct': round(ev * 100, 1) if ev is not None else None,
                 'kelly_pct': kelly['stake_pct'],
                 'value': kelly['value'],
                 'selection_type': sel_type,
@@ -181,8 +306,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   EV金额 = P1×2×odds1 + P2×2×odds2 - 4 = 2×(P1×odds1 + P2×odds2 - 2)
     #   ROI% = EV金额/4×100 = (P1×odds1 + P2×odds2 - 2)/2 × 100
     #   与单选ROI%可直接比较 (均为每元投入的期望收益率)
-    if had_dict and _triple_ok(had_dict):
-        had_odds_list_dbl = [had_dict['h'], had_dict['d'], had_dict['a']]
+    if had_probs and (had_odds_ok or allow_partial_odds):
         had_double_configs = [
             ('HAD胜平双选', 0, 1, '主队不败'),
             ('HAD胜负双选', 0, 2, '分胜负'),
@@ -191,32 +315,33 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         for label, idx1, idx2, direction in had_double_configs:
             p1 = had_probs[idx1]
             p2 = had_probs[idx2]
-            odds1 = had_odds_list_dbl[idx1]
-            odds2 = had_odds_list_dbl[idx2]
+            odds1 = had_odds_list[idx1]
+            odds2 = had_odds_list[idx2]
             combined_prob = p1 + p2
-            # 加权平均赔率 (条件期望, 命中时的平均赔率)
-            if combined_prob > 0:
-                avg_odds = round((p1 * odds1 + p2 * odds2) / combined_prob, 2)
-            else:
-                avg_odds = 0
+            odds_available = odds1 is not None and odds2 is not None
+            # 加权平均赔率 (条件期望, 命中时的平均赔率); 缺任一赔率不可反推。
+            avg_odds = (round((p1 * odds1 + p2 * odds2) / combined_prob, 2)
+                        if odds_available and combined_prob > 0 else None)
             # 双选ROI% = (P1×odds1 + P2×odds2 - 2) / 2 × 100
-            roi = (p1 * odds1 + p2 * odds2 - 2) / 2
-            ev_pct = roi * 100
+            roi = (p1 * odds1 + p2 * odds2 - 2) / 2 if odds_available else None
+            ev_pct = roi * 100 if roi is not None else None
             # Kelly: 有效赔率 = avg_odds / 成本注数, 因为b=odds-1是每元净赔率
-            # 双选2注, 每元有效赔率 = avg_odds/2
-            effective_odds = avg_odds / 2 if avg_odds > 0 else 0
-            kelly = kelly_criterion(combined_prob, effective_odds, had_margin) if effective_odds > 1 else {'stake_pct': 0}
+            effective_odds = avg_odds / 2 if avg_odds is not None and avg_odds > 0 else None
+            kelly = (kelly_criterion(combined_prob, effective_odds, had_margin)
+                     if effective_odds is not None and effective_odds > 1 and had_margin is not None
+                     else {'stake_pct': None})
             # Bugfix: 双选value判定应与单选一致, 使用margin感知阈值
-            double_value = roi > 0 and (roi * 100) >= had_margin / 2
+            double_value = (roi > 0 and (roi * 100) >= had_margin / 2
+                            if roi is not None and had_margin is not None else None)
             all_options.append({
                 'market': 'HAD双选',
                 'option': label,
                 'prob': round(combined_prob * 100, 1),
                 'odds': avg_odds,
-                'odds_detail': f'{odds1}/{odds2}',
+                'odds_detail': f'{odds1}/{odds2}' if odds_available else '赔率缺失',
                 'bets': 2,
                 'cost': 4,
-                'ev_pct': round(ev_pct, 1),
+                'ev_pct': round(ev_pct, 1) if ev_pct is not None else None,
                 'kelly_pct': kelly['stake_pct'],
                 'value': double_value,
                 'direction': direction,
@@ -226,8 +351,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 体彩规则同HAD双选: 2注=4元, ROI% = (P1×odds1 + P2×odds2 - 2)/2 × 100
     # 让球三结果: 让胜/让平/让负 (受让+1时依次=主不败/恰输1/输2+; 让球-1时=赢2+/恰赢1/平+负)
     # 作用: 让HHAD双选与HAD双选同台竞争, 主推在让球盘有价值时(double_recommend选型)可选让球双选
-    if hhad_probs and _triple_ok(hhad_dict):
-        hhad_odds_list_dbl = [hhad_dict['h'], hhad_dict['d'], hhad_dict['a']]
+    if hhad_probs and (hhad_odds_ok or allow_partial_odds):
         hhad_double_configs = [
             ('HHAD让胜让平双选', 0, 1),
             ('HHAD让胜让负双选', 0, 2),
@@ -236,27 +360,29 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         for label, idx1, idx2 in hhad_double_configs:
             p1 = hhad_probs[idx1]
             p2 = hhad_probs[idx2]
-            odds1 = hhad_odds_list_dbl[idx1]
-            odds2 = hhad_odds_list_dbl[idx2]
+            odds1 = hhad_odds_list[idx1]
+            odds2 = hhad_odds_list[idx2]
             combined_prob = p1 + p2
-            if combined_prob > 0:
-                avg_odds = round((p1 * odds1 + p2 * odds2) / combined_prob, 2)
-            else:
-                avg_odds = 0
-            roi = (p1 * odds1 + p2 * odds2 - 2) / 2
-            ev_pct = roi * 100
-            effective_odds = avg_odds / 2 if avg_odds > 0 else 0
-            kelly = kelly_criterion(combined_prob, effective_odds, hhad_margin) if effective_odds > 1 else {'stake_pct': 0}
-            double_value = roi > 0 and (roi * 100) >= hhad_margin / 2
+            odds_available = odds1 is not None and odds2 is not None
+            avg_odds = (round((p1 * odds1 + p2 * odds2) / combined_prob, 2)
+                        if odds_available and combined_prob > 0 else None)
+            roi = (p1 * odds1 + p2 * odds2 - 2) / 2 if odds_available else None
+            ev_pct = roi * 100 if roi is not None else None
+            effective_odds = avg_odds / 2 if avg_odds is not None and avg_odds > 0 else None
+            kelly = (kelly_criterion(combined_prob, effective_odds, hhad_margin)
+                     if effective_odds is not None and effective_odds > 1 and hhad_margin is not None
+                     else {'stake_pct': None})
+            double_value = (roi > 0 and (roi * 100) >= hhad_margin / 2
+                            if roi is not None and hhad_margin is not None else None)
             all_options.append({
                 'market': 'HHAD双选',
                 'option': label,
                 'prob': round(combined_prob * 100, 1),
                 'odds': avg_odds,
-                'odds_detail': f'{odds1}/{odds2}',
+                'odds_detail': f'{odds1}/{odds2}' if odds_available else '赔率缺失',
                 'bets': 2,
                 'cost': 4,
-                'ev_pct': round(ev_pct, 1),
+                'ev_pct': round(ev_pct, 1) if ev_pct is not None else None,
                 'kelly_pct': kelly['stake_pct'],
                 'value': double_value,
             })
@@ -274,19 +400,31 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     all_ranked = sorted(all_options, key=lambda x: x['prob'], reverse=True)
     single_options = [o for o in all_options if o['market'] in ('HAD', 'HHAD')]
     single_ranked = sorted(single_options, key=lambda x: x['prob'], reverse=True)
-    primary_bet = single_ranked[0] if single_ranked else None
+    hhad_options = [o for o in single_options if o['market'] == 'HHAD']
+
+    def _option_at(options, idx):
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return dict(options[idx]) if 0 <= idx < len(options) else None
+
+    if primary_market == 'HAD':
+        primary_bet = _option_at([o for o in single_options if o['market'] == 'HAD'], had_primary_idx)
+    elif primary_market == 'HHAD':
+        primary_bet = _option_at(hhad_options, hhad_primary_idx)
+    if primary_bet is None:
+        primary_bet = single_ranked[0] if single_ranked else None
 
     # ===== HHAD独立主推 (Pro 3.5) =====
     # 问题: HAD双选概率天然高于HHAD单选, 概率优先模式下HHAD永远无法成为主推
     # 解决: 额外输出HHAD主推, 从3个HHAD单选按概率选最优
-    hhad_options = [o for o in all_options if o['market'] == 'HHAD']
     hhad_primary_bet = None
     if hhad_options:
         # 上游已定位 HHAD 主推 (含让平覆盖规则) 时直接采用, 不再按概率重排,
         # 避免"HHAD 行=让平、跨玩法 HHAD主推=让负"的自相矛盾。
-        if (hhad_primary_idx is not None and 0 <= int(hhad_primary_idx) < len(hhad_options)):
-            hhad_primary_bet = dict(hhad_options[int(hhad_primary_idx)])
-        else:
+        hhad_primary_bet = _option_at(hhad_options, hhad_primary_idx)
+        if hhad_primary_bet is None:
             hhad_ranked = sorted(hhad_options, key=lambda x: x['prob'], reverse=True)
             hhad_primary_bet = hhad_ranked[0]
         # D: HHAD 陷阱护栏 — 深盘/净胜2+球侧标记 trap_risk (回测: 该侧EV -17%~-44%)
@@ -374,7 +512,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             # 因子发现(83场): 预测胜/负但实际平局23%误判率, "平"方向F1=0.00
             # 原逻辑要求 top2差<容差(3pp) 才触发, 但平局漏判代价=0命中
             # 增强: 平局概率≥25%(普通)或 top2差<容差(势均) 即触发, 放宽覆盖平局的门槛
-            if aligned and len(had_probs) >= 3:
+            if had_open and aligned and len(had_probs) >= 3:
                 _draw_idx = 1  # HAD 平局索引
                 _sp0, _sp1, _sp2 = sorted(had_probs, reverse=True)
                 _top2_gap = _sp0 - _sp1
@@ -397,7 +535,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
                 # 例003: HAD胜平90%@2.26 vs 让胜让平76%@2.41 → 均达标, 选赔率更高的让胜让平
                 _qualified = [o for o in aligned if o['prob'] >= DOUBLE_QUALIFY_PROB]
                 if _qualified:
-                    double_recommend = sorted(_qualified, key=lambda x: x['odds'], reverse=True)[0]
+                    double_recommend = _best_odds_option(_qualified)
                 else:
                     double_recommend = sorted(aligned, key=lambda x: x['prob'], reverse=True)[0]
                 # Ultra 11.9: 并列输出时, 双选为主推方向的并列保险(主推胜→胜平, 主推负→平负)
@@ -408,7 +546,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             # 无主推 或 无法对齐时, 回退: 达标池内赔率最高, 否则命中率最高
             _qualified = [o for o in all_doubles if o['prob'] >= DOUBLE_QUALIFY_PROB]
             if _qualified:
-                double_recommend = sorted(_qualified, key=lambda x: x['odds'], reverse=True)[0]
+                double_recommend = _best_odds_option(_qualified)
             else:
                 double_recommend = sorted(all_doubles, key=lambda x: x['prob'], reverse=True)[0]
 
@@ -421,7 +559,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         if _dh >= 2:
             double_recommend = dict(double_recommend)
             double_recommend['trap_risk'] = True
-            double_recommend['trap_note'] = f"深盘(让{float(handicap):+.1f})历史穿盘率仅36%,双选陷阱风险高"
+            double_recommend['trap_note'] = _deep_core(float(handicap)) + ",双选陷阱风险高"
 
     # ===== 纯方向判断 (Pro 3.9) =====
     # 从真单选中选概率最高的, 排除伪单选(打包两结果的)
@@ -430,23 +568,25 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     pure_direction_bet = sorted(real_singles, key=lambda x: x['prob'], reverse=True)[0] if real_singles else None
 
     # ===== 净胜球概率分布 (穿盘风险分析) — Ultra 4.0: 使用共享函数 =====
-    # Ultra 4.0: 复用compute_dc_matrix, 避免重复计算(原~15行→1行)
-    dc_probs, margin_probs = compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, mu=mu, upgrades=upgrades)
-
-    # margin_probs 已由 compute_dc_matrix 通过 Skellam 分布计算
-
-    # 净胜球分布汇总
-    p_win_2plus = sum(v for k, v in margin_probs.items() if k >= 2)
-    p_win_1 = margin_probs.get(1, 0)
-    p_draw = margin_probs.get(0, 0)
-    p_lose = sum(v for k, v in margin_probs.items() if k < 0)
-
-    margin_dist = {
-        'win_2plus': round(p_win_2plus * 100, 1),
-        'win_1': round(p_win_1 * 100, 1),
-        'draw': round(p_draw * 100, 1),
-        'lose': round(p_lose * 100, 1),
-    }
+    if risk_snapshot is not None:
+        # SWOT 只改 HAD 概率, λ/Skellam 风险快照不属于其派生链; 原样保留, 不重跑模型。
+        margin_dist = dict(risk_snapshot.get('margin_dist') or {})
+        pass_risk = dict(risk_snapshot.get('pass_risk') or {})
+        p_win_1 = _pct_to_prob(margin_dist.get('win_1'))
+        p_win_2plus = _pct_to_prob(margin_dist.get('win_2plus'))
+    else:
+        # Ultra 4.0: 复用compute_dc_matrix, 避免重复计算(原~15行→1行)
+        dc_probs, margin_probs = compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, mu=mu, upgrades=upgrades)
+        p_win_2plus = sum(v for k, v in margin_probs.items() if k >= 2)
+        p_win_1 = margin_probs.get(1, 0)
+        p_draw = margin_probs.get(0, 0)
+        p_lose = sum(v for k, v in margin_probs.items() if k < 0)
+        margin_dist = {
+            'win_2plus': round(p_win_2plus * 100, 1),
+            'win_1': round(p_win_1 * 100, 1),
+            'draw': round(p_draw * 100, 1),
+            'lose': round(p_lose * 100, 1),
+        }
 
     # ===== Ultra 11.33: 胜平负双推荐 = 6单选概率Top2 (命中率第一优先) =====
     # 背景: 用户明确要求 "推荐只取6个选项中概率最高的两项" (胜平负列含had+hhad).
@@ -470,7 +610,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     if len(wdl_picks) < 2:
         for _o in (primary_bet, hhad_primary_bet):
             if _o and (_o.get('market'), _o.get('option')) not in {(p['market'], p['option']) for p in wdl_picks}:
-                wdl_picks.append({'market': _o.get('market'), 'option': _o.get('option'), 'prob': _o.get('prob', 0)})
+                wdl_picks.append({'market': _o.get('market'), 'option': _o.get('option'), 'prob': _o.get('prob')})
 
     # 穿盘风险: P(赢恰好|handicap|球) = 让平命中概率
     pass_risk_prob = 0.0
@@ -495,13 +635,16 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   把主信号区分度(+4.8)稀释到几乎归零(+0.5); 辅助收紧到恰1球≥0.26
     #   (补充场让平率30.2% +5.6pp, 与主信号同向, 不稀释)
     #   最终: 主信号未去margin HHAD让平P≥0.30 OR 辅助恰1球≥0.26
-    let_draw_hotspot = False
+    if risk_snapshot is None:
+        let_draw_hotspot = False
+    else:
+        let_draw_hotspot = bool(pass_risk.get('let_draw_hotspot'))
     _shou_rang = (handicap is not None and handicap > 0)  # 受让盘
     # Ultra 11.15: HHAD让平隐含概率 (1/让平赔率) — 大规模验证的最强让平信号
-    _hhad_draw_odds = hhad_dict.get('d') if hhad_dict else None
-    _hhad_draw_impl = (1.0 / _hhad_draw_odds) if _hhad_draw_odds and _hhad_draw_odds > 1.0 else 0.0
+    _hhad_draw_odds = normalize_odds(hhad_dict.get('d') if hhad_dict else None)
+    _hhad_draw_impl = (1.0 / _hhad_draw_odds) if _hhad_draw_odds is not None and _hhad_draw_odds > 1.0 else None
 
-    if handicap is not None and handicap < 0:  # 主队让球
+    if risk_snapshot is None and handicap is not None and handicap < 0:  # 主队让球
         abs_h = abs(int(handicap))
         pass_risk_prob = margin_probs.get(abs_h, 0)
         if pass_risk_prob >= 0.25:
@@ -514,9 +657,10 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             pass_risk_level = '低'
             pass_risk_desc = f'主队赢恰好{abs_h}球概率{pass_risk_prob*100:.0f}%，穿盘风险低'
         # Ultra 11.16: 让球盘触发 = HHAD让平P≥0.30(主信号) OR 恰1球≥0.26(收紧辅助)
-        if _hhad_draw_impl >= 0.30 or pass_risk_prob >= 0.26:
+        if ((_hhad_draw_impl is not None and _hhad_draw_impl >= 0.30)
+                or pass_risk_prob >= 0.26):
             let_draw_hotspot = True
-    elif handicap is not None and handicap > 0:  # 主队受让
+    elif risk_snapshot is None and handicap is not None and handicap > 0:  # 主队受让
         abs_h = abs(int(handicap))
         pass_risk_prob = margin_probs.get(-abs_h, 0)
         if pass_risk_prob >= 0.25:
@@ -529,28 +673,34 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             pass_risk_level = '低'
             pass_risk_desc = f'主队输恰好{abs_h}球概率{pass_risk_prob*100:.0f}%，穿盘风险低'
         # Ultra 11.16: 受让盘触发 = HHAD让平P≥0.30(主信号) OR 恰1球≥0.26(收紧辅助)
-        if _hhad_draw_impl >= 0.30 or pass_risk_prob >= 0.26:
+        if ((_hhad_draw_impl is not None and _hhad_draw_impl >= 0.30)
+                or pass_risk_prob >= 0.26):
             let_draw_hotspot = True
-    else:
+    elif risk_snapshot is None:
         pass_risk_desc = '无让球，无穿盘风险'
 
-    pass_risk = {
-        'prob': round(pass_risk_prob * 100, 1),
-        'level': pass_risk_level,
-        'desc': pass_risk_desc,
-        'let_draw_hotspot': let_draw_hotspot,  # Ultra 11.11: 让平高发窗口标记
-    }
-    # Ultra 11.11: 让平高发窗口 → 穿盘风险至少"中" (让平率高发=穿盘高发)
-    # 让平高发窗口让平率44%(中等难度)远高于让球盘23%, 是穿盘风险的强信号
-    if let_draw_hotspot and pass_risk_level == '低':
-        pass_risk['level'] = '中'
-        pass_risk['desc'] = (pass_risk_desc + ' | 让平高发窗口(受让/中难度), 注意让平覆盖').strip()
+    if risk_snapshot is None:
+        pass_risk = {
+            'prob': round(pass_risk_prob * 100, 1),
+            'level': pass_risk_level,
+            'desc': pass_risk_desc,
+            'let_draw_hotspot': let_draw_hotspot,  # Ultra 11.11: 让平高发窗口标记
+        }
+        # Ultra 11.11: 让平高发窗口 → 穿盘风险至少"中" (让平率高发=穿盘高发)
+        # 让平高发窗口让平率44%(中等难度)远高于让球盘23%, 是穿盘风险的强信号
+        if let_draw_hotspot and pass_risk_level == '低':
+            pass_risk['level'] = '中'
+            pass_risk['desc'] = (pass_risk_desc + ' | 让平高发窗口(受让/中难度), 注意让平覆盖').strip()
+    else:
+        pass_risk_level = pass_risk.get('level') if pass_risk.get('level') in ('低', '中', '高') else '低'
+        pass_risk_desc = pass_risk.get('desc') or '穿盘风险不可用'
 
     # ===== 风险评估 (命中率优先, EV仅作参考) =====
     if primary_bet:
         # Ultra 3.0: 按需计算EV最高选项 (EV不参与选推, 仅作对比提示)
-        ev_best = max(all_options, key=lambda x: x['ev_pct']) if all_options else None
-        if ev_best and ev_best != primary_bet:
+        ev_options = [o for o in all_options if o.get('ev_pct') is not None]
+        ev_best = max(ev_options, key=lambda x: x['ev_pct']) if ev_options else None
+        if ev_best and ev_best != primary_bet and primary_bet.get('ev_pct') is not None:
             ev_gap = ev_best['ev_pct'] - primary_bet['ev_pct']
             if ev_gap > 10:
                 risk_assessment += (
@@ -570,10 +720,14 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     insight_parts = []
     mode_label = '命中优先'
 
-    def fmt_bet(bet, prefix=''):
+    def fmt_bet(bet, prefix='', extra=''):
         if not bet:
             return ''
-        return f"{prefix}{bet['option']}@{bet['odds']}(P={bet['prob']}%,EV={bet['ev_pct']}%)"
+        odds_s = f"@{bet['odds']}" if bet.get('odds') is not None else '@—(赔率缺失)'
+        prob_s = f"{bet['prob']}%" if bet.get('prob') is not None else '—'
+        ev_s = f"{bet['ev_pct']}%" if bet.get('ev_pct') is not None else '—'
+        extra_s = f',{extra}' if extra else ''
+        return f"{prefix}{bet['option']}{odds_s}(P={prob_s},EV={ev_s}{extra_s})"
 
     if primary_bet:
         insight_parts.append(f"[{mode_label}]主推{fmt_bet(primary_bet)}")
@@ -583,9 +737,9 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         insight_parts.append(f"纯方向{fmt_bet(pure_direction_bet)}")
     if double_recommend:
         if double_recommend.get('parallel'):
-            insight_parts.append(f"双选并列主推{double_recommend['option']}@{double_recommend['odds']}(P={double_recommend['prob']}%,EV={double_recommend['ev_pct']}%,平局盲区覆盖)")
+            insight_parts.append(fmt_bet(double_recommend, '双选并列主推', '平局盲区覆盖'))
         else:
-            insight_parts.append(f"双选保险{double_recommend['option']}@{double_recommend['odds']}(P={double_recommend['prob']}%,EV={double_recommend['ev_pct']}%)")
+            insight_parts.append(fmt_bet(double_recommend, '双选保险'))
         if double_recommend.get('trap_risk'):
             insight_parts.append(f"⚠️ 让球陷阱: {double_recommend.get('trap_note', '深盘陷阱风险')}")
     if hhad_primary_bet and hhad_primary_bet.get('trap_risk'):
@@ -607,9 +761,12 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         if let_draw_opt['value']:
             insight_parts.append(f"让平正EV({let_draw_opt['ev_pct']}%)@{let_draw_opt['odds']},价值投注")
         elif pass_risk_level == '高':
-            insight_parts.append(f"让平EV={let_draw_opt['ev_pct']}%@{let_draw_opt['odds']},穿盘高风险")
+            _ld_ev_s = f"{let_draw_opt['ev_pct']}%" if let_draw_opt['ev_pct'] is not None else '—'
+            _ld_odds_s = f"@{let_draw_opt['odds']}" if let_draw_opt['odds'] is not None else '@—(赔率缺失)'
+            insight_parts.append(f"让平EV={_ld_ev_s}{_ld_odds_s},穿盘高风险")
         if let_draw_hotspot:
-            insight_parts.append(f"让平高发窗口(让平率高达44%,受让/中难度),建议覆盖让平@{let_draw_opt['odds']}")
+            _ld_odds_s = f"@{let_draw_opt['odds']}" if let_draw_opt['odds'] is not None else '@—(赔率缺失)'
+            insight_parts.append(f"让平高发窗口(让平率高达44%,受让/中难度),建议覆盖让平{_ld_odds_s}")
 
     # ===== Ultra 11.13: 让平覆盖双选 (LRN-20260809-004 深度因子/回归) =====
     # 背景: 用户被让平坑太多次, 要求"让平概率大时体现在胜平负(HAD)双选里, 不单推让平"
@@ -679,18 +836,19 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     #   若让平已是HHAD主推(hhad_primary_bet), 不重复输出(主推卡已展示)。
     let_draw_rec = None
     if let_draw_opt:
-        _ldr_prob = let_draw_opt.get('prob', 0)   # 已为百分比(如26.1)
-        _ldr_ev = let_draw_opt.get('ev_pct', 0)   # 已为百分比(如+9.6)
-        _ldr_odds = let_draw_opt.get('odds', 0)
+        _ldr_prob = let_draw_opt.get('prob')   # 已为百分比(如26.1)
+        _ldr_ev = let_draw_opt.get('ev_pct')   # 已为百分比(如+9.6)
+        _ldr_odds = normalize_odds(let_draw_opt.get('odds'))
         _ldr_already_primary = (hhad_primary_bet or {}).get('option') == 'HHAD让平'
-        _ldr_trigger = (_ldr_prob >= 28) or (_ldr_prob >= 25 and let_draw_hotspot)
+        _ldr_trigger = (_ldr_prob is not None and
+                        ((_ldr_prob >= 28) or (_ldr_prob >= 25 and let_draw_hotspot)))
         if _ldr_trigger and not _ldr_already_primary:
             let_draw_rec = {
                 'market': 'HHAD',
                 'option': 'HHAD让平',
                 'prob': round(_ldr_prob, 1),
                 'odds': _ldr_odds,
-                'odds_detail': str(_ldr_odds),
+                'odds_detail': str(_ldr_odds) if _ldr_odds is not None else '赔率缺失',
                 'ev_pct': _ldr_ev,
                 'let_draw_direct': True,
                 'direction': '让平',
@@ -701,8 +859,10 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
                 _ldr_reason.append(f"P={_ldr_prob:.0f}%≥28%强信号")
             if let_draw_hotspot:
                 _ldr_reason.append("让平高发窗口")
+            _ldr_odds_s = f'@{_ldr_odds}' if _ldr_odds is not None else '赔率缺失'
+            _ldr_ev_s = f'{_ldr_ev:+.0f}%' if _ldr_ev is not None else '—'
             insight_parts.append(
-                f"让平直推@{_ldr_odds}(P={_ldr_prob:.0f}%,EV={_ldr_ev:+.0f}%,"
+                f"让平直推{_ldr_odds_s}(P={_ldr_prob:.0f}%,EV={_ldr_ev_s},"
                 f"历史让平率≈25%{(';'+';'.join(_ldr_reason)) if _ldr_reason else ''})"
             )
 
@@ -714,8 +874,9 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 设计: 当融合后平局概率显著高于基准(≥30%)且平局不是整体主推时,
     #   输出平局关注标记, 与让平直推一样以醒目一行文字提示, 而非只藏双选。
     # 触发: 平局概率≥30% (历史实证: 平局隐含30-34%时实际平局率36.6%, +12pp显著)
+    # 未开盘 HAD: had_probs 只是缺省锚推出来的展示值, 不代表市场, 不驱动平局关注。
     draw_attention = None
-    if had_probs and len(had_probs) >= 3:
+    if had_open and had_probs and len(had_probs) >= 3:
         _dar_p = had_probs[1]  # HAD平局融合概率
         # 平赔缺失保留 None (不补 0), 缺失时展示 "—" 且 EV 不计算
         _dar_odds = had_dict.get('d') if had_dict else None
@@ -771,7 +932,7 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     # 模型用 [P平, top2差] 输出HHAD判别力优于HAD的概率,
     # 回归库样本充足时按概率触发(P≥0.6), 缺参时自动回退下方硬规则。
     _dw_model_p = None
-    if mu and (upgrades or {}).get('draw_window_model') and (upg_params or {}).get('draw_window'):
+    if had_open and mu and (upgrades or {}).get('draw_window_model') and (upg_params or {}).get('draw_window'):
         try:
             _dwm = mu.DrawWindowModel()
             _dwm.w = upg_params['draw_window']['w']
@@ -797,15 +958,15 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
             f"平局窗口HHAD优先: HAD平局P={_dar_p*100:.0f}%(差{_dar_gap*100:.0f}pp),让球盘判别力更稳"
             f",{_dw_ref}"
         )
-    elif _dw_model_p is not None and _dw_model_p >= 0.6:
+    elif had_open and _dw_model_p is not None and _dw_model_p >= 0.6:
         # 模型触发(硬规则未触发时): 平局概率未达30%但特征组合指向HHAD更稳
         draw_window_hhad_priority = True
         insight_parts.append(
             f"平局窗口HHAD优先(模型P={_dw_model_p:.0%}≥60%): 让球盘判别力更稳"
         )
 
-    # 净胜球分布提示
-    if p_win_1 > p_win_2plus:
+    # 净胜球分布提示 (刷新时若快照缺失则不猜概率)
+    if p_win_1 is not None and p_win_2plus is not None and p_win_1 > p_win_2plus:
         insight_parts.append(f"赢1球({p_win_1*100:.0f}%)>赢2+球({p_win_2plus*100:.0f}%),小胜概率大")
 
     # HHAD单选 vs HAD双选对比
@@ -864,6 +1025,14 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
     all_ranked_slim = [_hhad_out(slim_option(o)) for o in all_ranked[:3]]  # 仅top3
 
     return {
+        # 输入快照只用于后续概率刷新, 不参与展示排序; 避免旧 JSON 从 ev 文案反解赔率。
+        'market_inputs': {
+            'had_odds': had_odds_list,
+            'hhad_odds': hhad_odds_list,
+            'hhad_probs': hhad_probs,
+            'margins': {'HAD': had_margin, 'HHAD': hhad_margin},
+            'had_open': had_open,
+        },
         'top3': all_ranked_slim,  # Ultra 6.0: 精简为top3
         'primary_bet': _hhad_out(primary_bet),
         'hhad_primary_bet': _hhad_out(hhad_primary_bet),
@@ -879,4 +1048,191 @@ def compute_cross_market_value(had_probs, had_dict, hhad_probs, hhad_dict, handi
         'margin_dist': margin_dist,
         'insight': insight,
     }
+
+
+def _odds_vec_or_none(raw):
+    if not isinstance(raw, (list, tuple)) or len(raw) != 3:
+        return None
+    return [normalize_odds(v) for v in raw]
+
+
+def _collect_summary_odds(cross):
+    """从既有摘要回收已公开的单注赔率; 只用于缺少 market_inputs 的旧 JSON。"""
+    had_odds = [None, None, None]
+    hhad_odds = [None, None, None]
+
+    def put_single(option, market, odds):
+        odds = normalize_odds(odds)
+        if odds is None:
+            return
+        option = _canonical_hhad_option(option)
+        if '双选' in option:
+            return
+        if market == 'HAD' or option.startswith('HAD'):
+            for idx, label in enumerate(('HAD胜', 'HAD平', 'HAD负')):
+                if option.startswith(label):
+                    had_odds[idx] = odds
+        elif market == 'HHAD' or option.startswith('HHAD'):
+            idx = _hhad_option_idx(option)
+            if idx is not None:
+                hhad_odds[idx] = odds
+
+    def put_double_detail(option, detail):
+        if not isinstance(detail, str):
+            return
+        vals = re.findall(r'\d+(?:\.\d+)?', detail)
+        if len(vals) != 2:
+            return
+        odds = [normalize_odds(v) for v in vals]
+        option = _canonical_hhad_option(option)
+        if option.startswith('HAD'):
+            target = had_odds
+            labels = ('胜', '平', '负')
+        elif option.startswith('HHAD'):
+            target = hhad_odds
+            labels = ('让胜', '让平', '让负')
+        else:
+            return
+        selected = [idx for idx, label in enumerate(labels) if label in option]
+        if len(selected) == 2:
+            for pos, idx in enumerate(selected):
+                target[idx] = odds[pos]
+
+    for slim in cross.get('top3') or []:
+        if not isinstance(slim, dict):
+            continue
+        option = slim.get('opt') or slim.get('option') or ''
+        market = slim.get('mkt') or slim.get('market') or ''
+        put_single(option, market, slim.get('odds'))
+    for key in ('primary_bet', 'hhad_primary_bet', 'pure_direction_bet',
+                'double_recommend', 'let_draw_rec', 'draw_attention'):
+        item = cross.get(key)
+        if not isinstance(item, dict):
+            continue
+        option = item.get('option') or ''
+        put_single(option, item.get('market') or '', item.get('odds'))
+        put_double_detail(option, item.get('odds_detail'))
+    return had_odds, hhad_odds
+
+
+def _hhad_final_idx(hhad, cross):
+    """取让平覆盖后的实际方向; 仅在明确未覆盖时才允许使用 argmax。"""
+    direction = hhad.get('dir')
+    direction_map = {'让胜': 0, '受让胜': 0, '让平': 1, '受让平': 1, '让负': 2, '受让负': 2}
+    if direction in direction_map:
+        return direction_map[direction]
+    idx = _hhad_option_idx((cross.get('hhad_primary_bet') or {}).get('option'))
+    if idx is not None:
+        return idx
+    if hhad.get('draw_coverage') is True:
+        return 1
+    if hhad.get('draw_coverage') is False:
+        idx = _hhad_option_idx(hhad.get('argmax_dir'))
+        if idx is not None:
+            return idx
+        try:
+            idx = int(hhad.get('argmax_idx'))
+            return idx if 0 <= idx < 3 else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return None
+
+
+def refresh_cross_market_after_swot(result, had_probs, direction):
+    """用 SWOT 后的 HAD 概率刷新跨玩法派生摘要, 不读取 prob_state、不重跑模型。
+
+    返回 False 表示旧结果缺少必要的 HHAD 概率/λ 风险输入, 调用方仍可只同步 HAD 主推。
+    """
+    if not isinstance(result, dict) or not isinstance(result.get('cross_market'), dict):
+        return False
+    cross = result['cross_market']
+    had = result.get('HAD') if isinstance(result.get('HAD'), dict) else {}
+    hhad = result.get('HHAD') if isinstance(result.get('HHAD'), dict) else {}
+    had_probs = _prob_vec(had_probs)
+    had_idx = {'胜': 0, '平': 1, '负': 2}.get(direction)
+    if had_probs is None or had_idx is None:
+        return False
+
+    old_primary = cross.get('primary_bet') if isinstance(cross.get('primary_bet'), dict) else {}
+    primary_market = old_primary.get('market')
+    if primary_market not in ('HAD', 'HHAD'):
+        old_option = old_primary.get('option') or ''
+        primary_market = 'HHAD' if old_option.startswith('HHAD') else ('HAD' if old_option.startswith('HAD') else None)
+
+    inputs = cross.get('market_inputs') if isinstance(cross.get('market_inputs'), dict) else {}
+    hhad_probs = _prob_vec(inputs.get('hhad_probs')) or _pct_vec(hhad.get('p'))
+    hhad_idx = _hhad_final_idx(hhad, cross)
+    if hhad_probs is not None and hhad_idx is None:
+        return False
+    if primary_market == 'HHAD' and hhad_probs is None:
+        return False
+
+    had_odds = _odds_vec_or_none(inputs.get('had_odds'))
+    hhad_odds = _odds_vec_or_none(inputs.get('hhad_odds'))
+    summary_had, summary_hhad = _collect_summary_odds(cross)
+    if had_odds is None:
+        had_odds = summary_had
+    if hhad_odds is None:
+        hhad_odds = summary_hhad
+    for idx in range(3):
+        if had_odds[idx] is None:
+            had_odds[idx] = summary_had[idx]
+        if hhad_odds[idx] is None:
+            hhad_odds[idx] = summary_hhad[idx]
+    # 顶层结构化字段是当前选中方向的权威状态; 翻盘后未同步的 odds=None 不得被快照复活。
+    if 'odds' in had:
+        had_odds[had_idx] = normalize_odds(had.get('odds'))
+    if 'draw_odds' in had:
+        had_odds[1] = normalize_odds(had.get('draw_odds'))
+    if hhad_idx is not None and 'odds' in hhad:
+        hhad_odds[hhad_idx] = normalize_odds(hhad.get('odds'))
+    had_dict = dict(zip(('h', 'd', 'a'), had_odds))
+    hhad_dict = dict(zip(('h', 'd', 'a'), hhad_odds))
+
+    risk_snapshot = None
+    if isinstance(cross.get('pass_risk'), dict) or isinstance(cross.get('margin_dist'), dict):
+        risk_snapshot = {
+            'pass_risk': cross.get('pass_risk') if isinstance(cross.get('pass_risk'), dict) else {},
+            'margin_dist': cross.get('margin_dist') if isinstance(cross.get('margin_dist'), dict) else {},
+        }
+        lam_h = lam_a = None
+    else:
+        lam_parts = re.findall(r'\d+(?:\.\d+)?', str(result.get('lam') or ''))
+        if len(lam_parts) != 2:
+            return False
+        try:
+            lam_h, lam_a = (float(v) for v in lam_parts)
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if not all(isfinite(v) and v >= 0 for v in (lam_h, lam_a)):
+            return False
+
+    margins = dict(inputs.get('margins') or {})
+    kelly = result.get('kelly') if isinstance(result.get('kelly'), dict) else {}
+    for market in ('HAD', 'HHAD'):
+        if margins.get(market) is None and isinstance(kelly.get(market), dict):
+            margins[market] = kelly[market].get('pool_margin')
+
+    try:
+        handicap = float(hhad.get('handicap')) if hhad.get('handicap') is not None else None
+    except (TypeError, ValueError, OverflowError):
+        handicap = None
+    if handicap is not None and not isfinite(handicap):
+        handicap = None
+    had_open = had.get('had_open', inputs.get('had_open', True))
+    refreshed = compute_cross_market_value(
+        had_probs, had_dict, hhad_probs, hhad_dict, handicap, lam_h, lam_a,
+        mode=cross.get('primary_mode') or 'prob', hhad_primary_idx=hhad_idx,
+        had_open=bool(had_open), primary_market=primary_market, had_primary_idx=had_idx,
+        allow_partial_odds=True, market_margins=margins, risk_snapshot=risk_snapshot,
+    )
+    result['cross_market'] = refreshed
+    new_primary = refreshed.get('primary_bet')
+    if isinstance(new_primary, dict) and new_primary.get('market') == 'HAD':
+        if old_primary.get('market') == 'HAD' and old_primary.get('swot_pre'):
+            new_primary['swot_pre'] = old_primary['swot_pre']
+        new_primary['swot_synced'] = True
+        if new_primary.get('odds') is None:
+            new_primary['odds_note'] = '翻盘后该方向赔率未同步, EV/Kelly 不可用'
+    return True
 

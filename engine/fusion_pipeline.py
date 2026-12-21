@@ -12,12 +12,12 @@ from engine.stats import (elo_probabilities, elo_lambdas, ensemble_fuse,
 from engine.quality import assess_data_quality
 from engine.fusion import compute_fuse_weights
 from engine.calibration import calibrate_probabilities, post_fusion_draw_calibration
-from engine.advanced_calibration import apply_advanced_calibration
+from engine.advanced_calibration import apply_advanced_calibration, apply_model_calibration
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.markets import compute_scores
 from engine.thresholds import MARKET_ANCHOR_AGREE_PP, MARKET_ANCHOR_STRONG_PP
 from engine.bma_weights import dirichlet_ci_from_sources
-from data.history import compute_rest_days, compute_form_score, compute_h2h
+from engine.history_features import compute_rest_days, compute_form_score, compute_h2h
 
 
 def _pos(v):
@@ -31,6 +31,25 @@ def _pos(v):
 def _triple_ok(d):
     """h/d/a 三项均为有效赔率才参与行情源计算; 缺失保留 None, 不补 0"""
     return bool(d) and all(_pos(d.get(k)) for k in ('h', 'd', 'a'))
+
+
+def lambda_direction_conflict(lam_h, lam_a, p1_w, p1_l):
+    """λ 与融合概率的胜负方向是否冲突 (纯函数)"""
+    return (lam_h > lam_a) != (p1_w > p1_l)
+
+
+def reallocate_lambdas(lam_h, lam_a, p1_w, p1_d, p1_l):
+    """方向冲突时按融合概率重新分配总 λ (纯函数)。
+
+    返回 (lam_h_new, lam_a_new); 份额退化到不可分配时返回 None。
+    """
+    total_lam = lam_h + lam_a
+    home_share = p1_w + 0.5 * p1_d
+    away_share = p1_l + 0.5 * p1_d
+    if home_share <= 0.01 or away_share <= 0.01:
+        return None
+    return (max(0.3, min(total_lam * home_share, 4.0)),
+            max(0.3, min(total_lam * away_share, 4.0)))
 
 
 def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
@@ -139,7 +158,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         print(f"  [融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
     if _xg_missing:
         flags['xg_missing'] = True
-        print(f"  [融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.45 (P2真实性分级)")
+        print(f"  [融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.13 (P2真实性分级)")
 
     # E 方案 (b): 纯写入 — 四源概率快照 (从今天起每场开始积累逐源数据, 零行为变化)
     if state is not None:
@@ -184,8 +203,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         rest_days_fn=partial(compute_rest_days, conn_fn=get_adv_db_fn),
         league_param_fn=get_league_param_fn,
         form_score_fn=partial(compute_form_score, conn_fn=get_adv_db_fn),
-        h2h_fn=partial(compute_h2h, conn_fn=get_adv_db_fn),
-        model_calib=model_calib)
+        h2h_fn=partial(compute_h2h, conn_fn=get_adv_db_fn))
     p1_w, p1_d, p1_l = _adv_probs
 
     # Ultra 11.0: 赔率变动特征分析校准
@@ -346,15 +364,19 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 state.record_rule('had_draw_demoted_no_anchor', 1, _alt_i,
                                   f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
 
+    if model_calib:
+        fused_probs, model_notes = apply_model_calibration(
+            fused_probs, had_min_idx, model_calib)
+        p1_w, p1_d, p1_l = fused_probs
+        _adv_notes.extend(model_notes)
+
     # P1: 纯写入 — HAD 最终概率态与主推方向快照 (规则只改方向, 不改概率)
     if state is not None:
         state.set_had_probs('final', fused_probs)
         state.set_had_decided(had_min_idx, had_dirs)
 
     # Ultra 6.0: λ-赔率方向冲突校准
-    lam_dir_home_strong = lam_h > lam_a
-    fused_dir_home_strong = p1_w > p1_l
-    lam_conflict = lam_dir_home_strong != fused_dir_home_strong
+    lam_conflict = lambda_direction_conflict(lam_h, lam_a, p1_w, p1_l)
 
     lam_recalibrated = False
     lam_h_orig, lam_a_orig = round(lam_h, 2), round(lam_a, 2)
@@ -364,16 +386,11 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     shadow_lam_h = shadow_lam_a = None
 
     if lam_conflict:
-        total_lam = lam_h + lam_a
-        home_share = p1_w + 0.5 * p1_d
-        away_share = p1_l + 0.5 * p1_d
-        if home_share > 0.01 and away_share > 0.01:
+        _realloc = reallocate_lambdas(lam_h, lam_a, p1_w, p1_d, p1_l)
+        if _realloc is not None:
             shadow_scores = copy.deepcopy(scores)
             shadow_lam_h, shadow_lam_a = lam_h, lam_a
-            lam_h_new = total_lam * home_share
-            lam_a_new = total_lam * away_share
-            lam_h = max(0.3, min(lam_h_new, 4.0))
-            lam_a = max(0.3, min(lam_a_new, 4.0))
+            lam_h, lam_a = _realloc
             lam_recalibrated = True
             lam_calib_note = f"λ校准: {lam_h_orig}/{lam_a_orig}→{round(lam_h,2)}/{round(lam_a,2)}(方向冲突,按融合概率重分配)"
             scores = compute_scores(lam_h, lam_a, goal_line=handicap, market_goal_line=market_goal_line,

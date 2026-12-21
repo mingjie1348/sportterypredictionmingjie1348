@@ -27,10 +27,11 @@ shadow_grid_runs 说明: 同一批冲突的中间产物归档 —— 冲突前�
 HAFU 说明: 判定需要半场比分, 由 settle(..., half_home, half_away) 传入;
 半场比分缺失时 hit/actual 保持 NULL (不估算)。
 
-星级口径 (stars_caliber): stars 列与 star_inputs.had_conf_score 都是"写库时点"的
-星级。生产写库 (log_pred_snapshots) 位于 v215_e2e Phase 5 SWOT 融合之前, 因此
+星级口径 (stars_caliber): stars 列与 star_inputs 中的逐市场 conf_score 都记录
+"写库时点"的星级, 并分别用 had_stars_caliber / hhad_stars_caliber 标注。
+生产写库 (log_pred_snapshots) 位于 v215_e2e Phase 5 SWOT 融合之前, 因此
 落库星级是 SWOT 前口径 'pre_swot'; SWOT 融合只改预测文件里的 HAD.conf, 不改库。
-若归档的是已融合的预测文件, 星级可能为 'post_swot', 必须由调用方显式传入。
+若归档的是已融合的预测文件, HAD 为 'post_swot', HHAD 始终为 'pre_swot'。
 历史行: 由 log_pred_snapshots 写入 (所有版本均先于 Phase 5) → pre_swot;
 engine_version 含 BACKFILL 的行来源无法证明确切时点 → unknown。
 stars 为 NULL 的行不声明口径 (stars_caliber 保持 NULL), 避免"无星级"被误读。
@@ -50,9 +51,13 @@ stars 为 NULL 的行不声明口径 (stars_caliber 保持 NULL), 避免"无星�
 import hashlib
 import json
 import os
-import sqlite3
 import time
 from datetime import datetime
+
+from engine.formatting import stars_to_score
+from storage import sqlite as sqlite_store
+from storage.migrations import Migration, migrate
+from storage.sqlite import transaction
 
 
 # 星级口径词表 (与 data.snapshot_archive / 各消费方的 --caliber 保持一致)
@@ -224,31 +229,46 @@ def _rebuild_for_date_key(conn):
         return
     names = [row[1] for row in conn.execute('PRAGMA table_info(pred_snapshots)')]
     cols_sql = ', '.join(f'"{c}"' for c in names)
-    if not conn.in_transaction:
-        conn.execute('BEGIN')
-    try:
-        conn.execute(_CREATE_REBUILD)
-        conn.execute(f'INSERT INTO pred_snapshots_rebuild({cols_sql}) '
-                     f'SELECT {cols_sql} FROM pred_snapshots')
-        conn.execute('DROP TABLE pred_snapshots')
-        conn.execute('ALTER TABLE pred_snapshots_rebuild RENAME TO pred_snapshots')
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+    conn.execute(_CREATE_REBUILD)
+    conn.execute(f'INSERT INTO pred_snapshots_rebuild({cols_sql}) '
+                 f'SELECT {cols_sql} FROM pred_snapshots')
+    conn.execute('DROP TABLE pred_snapshots')
+    conn.execute('ALTER TABLE pred_snapshots_rebuild RENAME TO pred_snapshots')
+
+
+_SCHEMA_MIGRATIONS = (
+    Migration(1, 'legacy_columns_and_caliber', apply=_migrate,
+              fingerprint='pred_snapshots.legacy_columns.caliber_backfill.v1'),
+    Migration(2, 'date_scoped_unique_key', apply=_rebuild_for_date_key,
+              fingerprint='pred_snapshots.date_scoped_unique_key.v1'),
+    Migration(3, 'query_indexes', statements=(
+        'CREATE INDEX IF NOT EXISTS idx_pred_date_unsettled '
+        'ON pred_snapshots(match_date, home_score, settled_at, market)',
+        'CREATE INDEX IF NOT EXISTS idx_pred_market_hit_date '
+        'ON pred_snapshots(market, hit, match_date)',
+        'CREATE INDEX IF NOT EXISTS idx_pred_history_unlinked '
+        'ON pred_snapshots(match_date) WHERE history_match_id IS NULL',
+        'CREATE INDEX IF NOT EXISTS idx_pred_key_date_settled '
+        'ON pred_snapshots(match_key, match_date, settled_at)',
+        'CREATE INDEX IF NOT EXISTS idx_shadow_grid_match '
+        'ON shadow_grid_runs(match_date, match_key)',
+    )),
+)
 
 
 def connect(path=None):
-    """打开快照库 (不存在则创建), 并保证表结构存在"""
+    """打开快照库 (不存在则创建), 并原子应用版本化表结构迁移"""
     p = path or db_path()
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    conn = sqlite3.connect(p)
-    conn.execute(_SCHEMA)
-    conn.execute(_SHADOW_SCHEMA)
-    _migrate(conn)
-    _rebuild_for_date_key(conn)
-    conn.commit()
-    return conn
+    conn = sqlite_store.connect(p)
+    try:
+        with transaction(conn, immediate=True):
+            conn.execute(_SCHEMA)
+            conn.execute(_SHADOW_SCHEMA)
+            migrate(conn, _SCHEMA_MIGRATIONS, domain='pred_snapshots')
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _fnum(x):
@@ -290,13 +310,8 @@ def _jload(text):
 
 
 def _stars(conf):
-    """'★★★½' -> 3.5; 缺失/占位符返回 None"""
-    if not conf:
-        return None
-    s = str(conf)
-    if '★' not in s:
-        return None
-    return s.count('★') + (0.5 if '½' in s else 0.0)
+    """'★★★½' -> 3.5; 缺失、占位符或非法文本返回 None。"""
+    return stars_to_score(conf)
 
 
 def _pct_vec(text):
@@ -603,8 +618,8 @@ def record_shadow_grid(match_key, match_date, league, home, away, result,
         )
         conn = connect()
         try:
-            cur = conn.execute(_SHADOW_INSERT, row)
-            conn.commit()
+            with transaction(conn, immediate=True):
+                cur = conn.execute(_SHADOW_INSERT, row)
             return 1 if cur.rowcount > 0 else 0
         finally:
             conn.close()
@@ -623,7 +638,8 @@ def _dir_idx(dirs, d):
         return None
 
 
-def build_star_inputs(result, league=None, meta=None):
+def build_star_inputs(result, league=None, meta=None,
+                      stars_caliber=STARS_CALIBER_PRE_SWOT):
     """提取"复算星级与选场"所需的输入 (只读取, 不重算; 缺失一律 None)
 
     覆盖 compute_confidence 的全部调节项来源: 决策方向与概率→基础星级、
@@ -656,6 +672,8 @@ def build_star_inputs(result, league=None, meta=None):
     odds = _fnum(had.get('odds'))
     _pxy = [v for v in (xg_h.get('is_proxy'), xg_a.get('is_proxy')) if v is not None]
     _bs = (meta or {}).get('betting_single')
+    had_conf_score = _stars(had.get('conf'))
+    hhad_conf_score = _stars(hhad.get('conf'))
 
     return {
         'prob_state_version': ps.get('version'),
@@ -668,7 +686,8 @@ def build_star_inputs(result, league=None, meta=None):
         # 未开盘时展示 dir='未开盘', 但生产星级仍用内部决策方向 → 单独落盘
         'had_decided_dir': ph.get('decided_dir'),
         'had_odds': odds,
-        'had_conf_score': _stars(had.get('conf')),
+        'had_conf_score': had_conf_score,
+        'had_stars_caliber': stars_caliber if had_conf_score is not None else None,
         'had_hit_rate_pct': _fnum(had.get('conf_hit_rate')),
         'had_market_probs': ph.get('market_anchor'),
         'had_model_pre_anchor': ph.get('model_pre_anchor'),
@@ -688,7 +707,9 @@ def build_star_inputs(result, league=None, meta=None):
         'hhad_dir': hhad.get('dir'),
         'hhad_pick_idx': _dir_idx(_HHAD_DIRS, _hhad_key(hhad.get('dir'))),
         'hhad_odds': _fnum(hhad.get('odds')),
-        'hhad_conf_score': _stars(hhad.get('conf')),
+        'hhad_conf_score': hhad_conf_score,
+        'hhad_stars_caliber': (STARS_CALIBER_PRE_SWOT
+                               if hhad_conf_score is not None else None),
         'hhad_hit_rate_pct': _fnum(hhad.get('conf_hit_rate')),
         'hhad_handicap': _fnum(hhad.get('handicap')),
         # --- 匹配级调节项 ---
@@ -726,7 +747,7 @@ def resolve_history_match_id(match_date, match_key):
     if not os.path.exists(p):
         return None
     try:
-        conn = sqlite3.connect(f'file:{p.replace(chr(92), "/")}?mode=ro', uri=True)
+        conn = sqlite_store.connect(p, read_only=True)
         try:
             row = conn.execute(
                 "SELECT id FROM historical_matches "
@@ -748,19 +769,19 @@ def link_history():
     try:
         conn = connect()
         try:
-            rows = conn.execute(
-                "SELECT DISTINCT match_key, match_date FROM pred_snapshots "
-                "WHERE history_match_id IS NULL AND match_date IS NOT NULL").fetchall()
-            for mk, md in rows:
-                hid = resolve_history_match_id(md, mk)
-                if hid is None:
-                    continue
-                conn.execute(
-                    "UPDATE pred_snapshots SET history_match_id=? "
-                    "WHERE match_key=? AND match_date=? AND history_match_id IS NULL",
-                    (hid, mk, md))
-                n += 1
-            conn.commit()
+            with transaction(conn, immediate=True):
+                rows = conn.execute(
+                    "SELECT DISTINCT match_key, match_date FROM pred_snapshots "
+                    "WHERE history_match_id IS NULL AND match_date IS NOT NULL").fetchall()
+                for mk, md in rows:
+                    hid = resolve_history_match_id(md, mk)
+                    if hid is None:
+                        continue
+                    conn.execute(
+                        "UPDATE pred_snapshots SET history_match_id=? "
+                        "WHERE match_key=? AND match_date=? AND history_match_id IS NULL",
+                        (hid, mk, md))
+                    n += 1
         finally:
             conn.close()
     except Exception as e:
@@ -831,38 +852,6 @@ def _probs_caliber(source, display_caliber):
     return STARS_CALIBER_UNKNOWN
 
 
-def record_snapshots(match_key, match_date, league, home, away, markets,
-                     engine_version=None, history_match_id=None,
-                     star_inputs=None,
-                     stars_caliber=STARS_CALIBER_PRE_SWOT,
-                     probs_caliber=STARS_CALIBER_PRE_SWOT):
-    """写入一场比赛的多市场快照 (幂等), 返回写入行数
-
-    markets: {market: {'probs', 'pick', 'pick_p', 'pick_odds', 'stars', 'handicap'}}
-    history_match_id: historical_matches.id, 未关联为 None
-    star_inputs: build_star_inputs 的结果, 逐市场行冗余存储 (每行自洽可查)
-    stars_caliber: 星级口径 (pre_swot/post_swot/unknown), 调用方必须显式声明
-    probs_caliber: 展示字段回退时的概率口径; 模型/玩法/影子字段恒为 pre_swot
-    任何异常只打印一行警告, 绝不抛出。
-    """
-    rows = _build_rows(match_key, match_date, league, home, away, markets,
-                       engine_version, history_match_id, star_inputs, stars_caliber,
-                       probs_caliber)
-    if not rows:
-        return 0
-    try:
-        conn = connect()
-        try:
-            conn.executemany(_UPSERT, rows)
-            conn.commit()
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f"[快照] 写入失败(已忽略): {e}")
-        return 0
-    return len(rows)
-
-
 def log_pred_snapshots(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT,
                        probs_caliber=STARS_CALIBER_PRE_SWOT):
     """把一次预测产物中的五市场概率写入快照库 (整批一个事务)
@@ -925,29 +914,25 @@ def log_pred_snapshots(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT,
         return stats
 
     try:
-        for match_key, match_date, m, res, markets in tasks:
-            conn.execute('SAVEPOINT match_snap')
-            try:
-                rows = _build_rows(
-                    match_key, match_date, m.get('league'), m.get('home'), m.get('away'),
-                    markets, ver,
-                    history_match_id=resolve_history_match_id(match_date, match_key),
-                    star_inputs=build_star_inputs(res, m.get('league'), m),
-                    stars_caliber=stars_caliber,
-                    probs_caliber=probs_caliber)
-                if rows:
-                    conn.executemany(_UPSERT, rows)
-                conn.execute('RELEASE match_snap')
-                stats['written'] += len(rows)
-                stats['ok_matches'] += 1
-            except Exception as e:
-                conn.execute('ROLLBACK TO match_snap')
-                conn.execute('RELEASE match_snap')
-                stats['failed'].append({'match_key': match_key, 'error': str(e)})
-                print(f"[快照] {match_key} 写入失败(该场回滚, 其余继续): {e}")
-        conn.commit()
+        with transaction(conn, immediate=True):
+            for match_key, match_date, m, res, markets in tasks:
+                try:
+                    with transaction(conn):
+                        rows = _build_rows(
+                            match_key, match_date, m.get('league'), m.get('home'), m.get('away'),
+                            markets, ver,
+                            history_match_id=resolve_history_match_id(match_date, match_key),
+                            star_inputs=build_star_inputs(res, m.get('league'), m),
+                            stars_caliber=stars_caliber,
+                            probs_caliber=probs_caliber)
+                        if rows:
+                            conn.executemany(_UPSERT, rows)
+                    stats['written'] += len(rows)
+                    stats['ok_matches'] += 1
+                except Exception as e:
+                    stats['failed'].append({'match_key': match_key, 'error': str(e)})
+                    print(f"[快照] {match_key} 写入失败(该场回滚, 其余继续): {e}")
     except Exception as e:
-        conn.rollback()
         print(f"[快照] 整批提交失败(已回滚): {e}")
         stats['written'] = 0
         stats['ok_matches'] = 0
@@ -985,7 +970,7 @@ def unsettled(limit=None, include_today=False):
         params.append(int(limit))
     rows = []
     try:
-        conn = sqlite3.connect(f'file:{db_path()}?mode=ro', uri=True)
+        conn = sqlite_store.connect(db_path(), read_only=True)
         try:
             cur = conn.execute(sql, params)
             cols = [d[0] for d in cur.description]
@@ -1074,32 +1059,32 @@ def settle(match_key, home_score, away_score, half_home=None, half_away=None,
     try:
         conn = connect()
         try:
-            sql = ("SELECT market, probs, pick, match_date FROM pred_snapshots "
-                   "WHERE match_key=? AND settled_at IS NULL")
-            params = [str(match_key)]
-            if match_date:
-                sql += " AND match_date=?"
-                params.append(str(match_date))
-            pending = conn.execute(sql, params).fetchall()
-            if not pending:
-                return 0
-            updates = []
-            for market, probs_json, pick, mdate in pending:
-                actual, hit = _judge(market, _jload(probs_json), pick, hs, as_, hh, ha)
-                updates.append((hs, as_, now, hit, actual, str(match_key), market, mdate))
-            conn.executemany(
-                "UPDATE pred_snapshots SET home_score=?, away_score=?, settled_at=?, "
-                "hit=?, actual=? WHERE match_key=? AND market=? AND match_date IS ? "
-                "AND settled_at IS NULL",
-                updates)
-            for md in {row[7] for row in updates}:
-                hid = resolve_history_match_id(md, match_key)
-                if hid is not None:
-                    conn.execute(
-                        "UPDATE pred_snapshots SET history_match_id=? "
-                        "WHERE match_key=? AND match_date IS ? AND history_match_id IS NULL",
-                        (hid, str(match_key), md))
-            conn.commit()
+            with transaction(conn, immediate=True):
+                sql = ("SELECT market, probs, pick, match_date FROM pred_snapshots "
+                       "WHERE match_key=? AND settled_at IS NULL")
+                params = [str(match_key)]
+                if match_date:
+                    sql += " AND match_date=?"
+                    params.append(str(match_date))
+                pending = conn.execute(sql, params).fetchall()
+                if not pending:
+                    return 0
+                updates = []
+                for market, probs_json, pick, mdate in pending:
+                    actual, hit = _judge(market, _jload(probs_json), pick, hs, as_, hh, ha)
+                    updates.append((hs, as_, now, hit, actual, str(match_key), market, mdate))
+                conn.executemany(
+                    "UPDATE pred_snapshots SET home_score=?, away_score=?, settled_at=?, "
+                    "hit=?, actual=? WHERE match_key=? AND market=? AND match_date IS ? "
+                    "AND settled_at IS NULL",
+                    updates)
+                for md in {row[7] for row in updates}:
+                    hid = resolve_history_match_id(md, match_key)
+                    if hid is not None:
+                        conn.execute(
+                            "UPDATE pred_snapshots SET history_match_id=? "
+                            "WHERE match_key=? AND match_date IS ? AND history_match_id IS NULL",
+                            (hid, str(match_key), md))
             return len(updates)
         finally:
             conn.close()
@@ -1151,7 +1136,7 @@ def load_model_probs(start=None, end=None, markets=None, path=None):
            + ((' WHERE ' + ' AND '.join(where)) if where else '')
            + " ORDER BY match_date, match_key, market")
     try:
-        conn = sqlite3.connect(f'file:{p.replace(chr(92), "/")}?mode=ro', uri=True)
+        conn = sqlite_store.connect(p, read_only=True)
         try:
             cur = conn.execute(sql, params)
             cols = [d[0] for d in cur.description]

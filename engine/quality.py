@@ -26,7 +26,7 @@ def assess_data_quality(data):
     else:
         details.append('欧指✗')
     # shuju数据 (20分): 近况10分 + 球队统计10分
-    shuju = data.get('shuju', {})
+    shuju = data.get('shuju') or {}
     if shuju:
         has_form = bool(shuju.get('form_home'))
         has_stats = any(k.startswith('stats_') for k in shuju)
@@ -38,7 +38,7 @@ def assess_data_quality(data):
     else:
         details.append('近况✗')
     # daxiao数据 (10分)
-    if data.get('daxiao', {}).get('num_bookmakers', 0) > 0:
+    if (data.get('daxiao') or {}).get('num_bookmakers', 0) > 0:
         score += 10; details.append('大小✓')
     else:
         details.append('大小✗')

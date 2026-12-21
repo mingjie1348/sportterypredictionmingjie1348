@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Understat + FBref 数据采集器 — 为 v215_e2e.py 提供 xG/xGA/PPDA 数据
+Understat + FBref 实验数据采集器 — 独立于当前 proxy 占位生产链路
 
-定位: 本脚本是 v215 预测引擎的数据前置管线, 只负责采集与落库,
-      不做预测。预测统一由 v215_e2e.py 完成。
+定位: 本脚本只负责可选的实验数据采集与落库, 不做预测。
+      当前 v215_e2e.py 的生产 xG 是 team_xg 射门回归代理或实际进球 proxy 占位符,
+      不是真实 Understat；只有显式运行本脚本并写入真实来源后, 才可能改变该口径。
 
-数据流:
+可选实验数据流:
   Understat  → predictions/historical_odds.db [understat_matches 表]
   FBref      → predictions/historical_odds.db [team_xg 表]
                source_type:
                  'fbref_direct' — cloudscraper/curl_cffi 直连成功
                  'fbref_proxy'  — proxy 兜底 (联赛均值)
-  → v215_e2e.py fetch_xg_rolling_stats() 消费
+  → v215_e2e.py fetch_xg_rolling_stats() 按 source 保守分类后消费
 
 用法:
   python run_pipeline.py                     # 全量采集 (Understat + FBref auto)
@@ -27,7 +28,7 @@ import argparse
 import logging
 import sys
 
-from src.config import config, DB_PATH, FBREF_LEAGUE_MAP, LEAGUE_MAP
+from src.config import config, DB_PATH, FBREF_LEAGUE_MAP
 from src.data_collectors import UnderstatCollector, FBrefCollector
 
 logging.basicConfig(

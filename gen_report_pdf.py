@@ -23,6 +23,7 @@ from reportlab.platypus import (
 )
 
 # 复用 gen_report_v2 的排名逻辑与标题派生
+from engine.formatting import format_odds_display, format_stars, stars_to_score
 from gen_report_v2 import rank_match, REPORT_TITLE
 from pdf_fonts import register_cjk_font
 
@@ -165,13 +166,13 @@ def build_summary_table(matches, styles):
 
         if first:
             row.append(Paragraph(normalize_text(first['name']), styles['td_first']))
-            row.append(Paragraph(f'{first["odds"]}', styles['td_score']))
+            row.append(Paragraph(format_odds_display(first['odds']), styles['td_score']))
         else:
             row.extend([Paragraph('-', styles['td']), Paragraph('-', styles['td'])])
 
         if second:
             row.append(Paragraph(normalize_text(second['name']), styles['td_second']))
-            row.append(Paragraph(f'{second["odds"]}', styles['td_score']))
+            row.append(Paragraph(format_odds_display(second['odds']), styles['td_score']))
         else:
             row.extend([Paragraph('-', styles['td']), Paragraph('-', styles['td'])])
 
@@ -275,18 +276,19 @@ def build_match_card(m, styles):
 
         name = normalize_text(rec['name'])
         odds = rec['odds']
-        conf = normalize_text(rec['conf'])
+        conf = format_stars(stars_to_score(rec.get('conf'))) or '星级缺失'
         # 星级口径: rec 来自预测文件 —— HAD=post_swot, HHAD=pre_swot (见 README 口径说明)
         prob = rec.get('prob', 0)
         market = normalize_text(rec.get('market', ''))
         cov = normalize_text(rec.get('coverage_type', ''))
-        ev = rec.get('ev_pct', 0)
+        ev = rec.get('ev_pct')
+        ev_txt = f'{ev:.1f}%' if ev is not None else '—'
         score = rec.get('score', 0)
 
         inner = [
             [Paragraph(label, label_style)],
-            [Paragraph(f'{name} @{odds} {conf}', styles['rec_main'])],
-            [Paragraph(f'概率: {prob:.1f}% | 市场: {market} | {cov} | EV: {ev:.1f}%', styles['body'])],
+            [Paragraph(f'{name} {format_odds_display(odds)} {conf}', styles['rec_main'])],
+            [Paragraph(f'概率: {prob:.1f}% | 市场: {market} | {cov} | EV: {ev_txt}', styles['body'])],
             [Paragraph(f'综合评分: {score}', styles['small'])],
         ]
         inner_table = Table(inner, colWidths=[CW * 0.48])
@@ -365,7 +367,7 @@ def build_match_card(m, styles):
                 o = hafu_odds.get(name)
                 if o:
                     flag = '[值]' if o['ev_pct'] > 0 else ''
-                    parts.append(f"{name} {pct}%(@{o['odds']} EV{o['ev_pct']:+.0f}%){flag}")
+                    parts.append(f"{name} {pct}%({format_odds_display(o['odds'])} EV{o['ev_pct']:+.0f}%){flag}")
                 else:
                     parts.append(f"{name} {pct}%")
         if parts:
@@ -374,7 +376,7 @@ def build_match_card(m, styles):
         parts = []
         for p in sp_pools['ttg'][:3]:
             flag = '[值]' if p['ev_pct'] > 0 else ''
-            parts.append(f"{p['option']} {p['prob']}%(@{p['odds']} EV{p['ev_pct']:+.0f}%){flag}")
+            parts.append(f"{p['option']} {p['prob']}%({format_odds_display(p['odds'])} EV{p['ev_pct']:+.0f}%){flag}")
         pool_lines.append('总进球: ' + ' | '.join(parts))
     elif total_goals.get('top3'):
         pool_lines.append('总进球(模型): ' + normalize_text(total_goals['top3']))
@@ -382,7 +384,7 @@ def build_match_card(m, styles):
         parts = []
         for p in sp_pools['crs'][:3]:
             flag = '[值]' if p['ev_pct'] > 0 else ''
-            parts.append(f"{p['option']} {p['prob']}%(@{p['odds']} EV{p['ev_pct']:+.0f}%){flag}")
+            parts.append(f"{p['option']} {p['prob']}%({format_odds_display(p['odds'])} EV{p['ev_pct']:+.0f}%){flag}")
         pool_lines.append('比分: ' + ' | '.join(parts))
     elif score_info.get('top3'):
         pool_lines.append('比分(模型): ' + normalize_text(score_info['top3']))
@@ -401,7 +403,9 @@ def build_match_card(m, styles):
 
     # 所有选项评分
     if m.get('all_options'):
-        all_opts = ' | '.join(f'{normalize_text(o["name"])}@{o["odds"]}({o["score"]})' for o in m['all_options'])
+        all_opts = ' | '.join(
+            f'{normalize_text(o["name"])}{format_odds_display(o["odds"])}({o["score"]})'
+            for o in m['all_options'])
         opts_data = [[Paragraph(f'全部选项: {all_opts}', styles['small'])]]
         opts_table = Table(opts_data, colWidths=[CW])
         opts_table.setStyle([
@@ -437,8 +441,10 @@ def main():
     print("预测报告 PDF (手机阅读优化版) - 第一/第二推荐")
     print("=" * 60)
     for m in matches:
-        f_str = f'{m["first"]["name"]}@{m["first"]["odds"]}({m["first"]["score"]})' if m['first'] else 'N/A'
-        s_str = f'{m["second"]["name"]}@{m["second"]["odds"]}({m["second"]["score"]})' if m['second'] else 'N/A'
+        f_str = (f'{m["first"]["name"]}{format_odds_display(m["first"]["odds"])}'
+                 f'({m["first"]["score"]})') if m['first'] else 'N/A'
+        s_str = (f'{m["second"]["name"]}{format_odds_display(m["second"]["odds"])}'
+                 f'({m["second"]["score"]})') if m['second'] else 'N/A'
         print(f'{m["key"]} {m["home"]}vs{m["away"]} | 1:{f_str} | 2:{s_str}')
 
     # 生成PDF
@@ -528,7 +534,8 @@ def build_msn_section(pred_file, styles):
         for b in bets:
             mkt = b.get('market', 'HAD')
             hc = f"让{b['handicap']}" if 'handicap' in b else ''
-            leg_parts.append(f"{b['key']}[{mkt}]{hc} {b['dir']}@{b['odds']}(P{b['prob']:.0%})")
+            leg_parts.append(
+                f"{b['key']}[{mkt}]{hc} {b['dir']}{format_odds_display(b['odds'])}(P{b['prob']:.0%})")
         legs = ' | '.join(leg_parts)
         els.append(Paragraph(normalize_text(f'串关场次({M}场HAD/HHAD最优): {legs}'), styles['small']))
         dist_str = ' '.join(f"{x}场:{dist[x]:.0%}" for x in range(1, M + 1) if dist[x] >= 0.01)

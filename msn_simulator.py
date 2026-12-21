@@ -24,10 +24,11 @@ import re
 import sys
 from itertools import combinations
 
+from engine.formatting import format_stars, stars_to_score
+
 # ===== 竞彩官方 32 种 M串N 组合表 (JINGCAI_RULES.md) =====
 # {M: {名称: [子注关数k列表]}}
 def _build_combo_table():
-    table = {}
     fixed = {
         3: {'3串3': [2, 2, 2], '3串4': [2, 2, 2, 3]},
         4: {'4串4': [3, 3, 3, 3], '4串5': [3, 3, 3, 3, 4], '4串6': [2] * 6,
@@ -206,7 +207,7 @@ def _extract_market_bet(r, key, meta, market):
     if idx is None:
         return None
     # Ultra 9.0: 提取EV(期望值)用于市场选择
-    ev = r.get('kelly', {}).get(market, {}).get('ev', 0) or 0
+    ev = r.get('kelly', {}).get(market, {}).get('ev')
     bet = {
         'key': key,
         'home': meta.get('home', ''),
@@ -215,9 +216,9 @@ def _extract_market_bet(r, key, meta, market):
         'dir': raw_dir,
         'prob': float(m[idx]) / 100.0,
         'odds': float(md['odds']),
-        'conf': md.get('conf', ''),
+        'conf': md.get('conf'),
         'market': market,
-        'ev_pct': float(ev),
+        'ev_pct': float(ev) if ev is not None else None,
     }
     if market == 'HHAD':
         bet['handicap'] = md.get('handicap', 0)
@@ -334,7 +335,8 @@ def main():
     for b in bets:
         mkt = b.get('market', 'HAD')
         hc = f" 让{b['handicap']}" if 'handicap' in b else ''
-        print(f"  {b['key']} {b['home']} vs {b['away']} | [{mkt}]{hc} {b['dir']}@{b['odds']} P={b['prob']:.0%} {b['conf']}")
+        conf = format_stars(stars_to_score(b.get('conf'))) or '星级缺失'
+        print(f"  {b['key']} {b['home']} vs {b['away']} | [{mkt}]{hc} {b['dir']}@{b['odds']} P={b['prob']:.0%} {conf}")
 
     if M < 3:
         print("场次不足3场, M串N至少需3场")

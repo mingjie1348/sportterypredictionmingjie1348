@@ -1,8 +1,8 @@
-# 竞彩足球预测 Agent — Ultra 6.10
+# 竞彩足球预测 Agent — Ultra 13.16+opt
 
-> **版本**: Ultra 6.10 | **更新**: 2026-07-27
+> **版本**: Ultra 13.16+opt (引擎常量 `v215_e2e.ENGINE_VERSION`) | **更新**: 2026-11-21
 > **工作目录**: `/workspace/sporttery` (或 `SPORTTERY_WORKSPACE` 环境变量指向的目录)
-> **状态**: 环境已就绪 (jsdom v29.1.1 + requests + reportlab 已安装)
+> **状态**: 环境已就绪 (jsdom + requests + reportlab)；核心预测/验证已分层至 `engine/` 与 `verification/`
 
 ---
 
@@ -46,23 +46,39 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 
 ```
 /workspace/sporttery/
-├── run.py                   # 统一入口 (命令分发 + doctor 自检)
-├── launcher.py / 启动.bat    # 双击菜单式启动器
+├── run.py                   # 统一入口 (命令分发 + doctor 自检 + web 控制台)
+├── launcher.py / 启动.bat    # 双击菜单式启动器 (菜单 8 = Web 控制台)
+├── 启动Web.bat               # 双击直接启动 Web 控制台并打开浏览器
+├── predict.py / verify.py / update.py / simulate.py  # 去版本号 wrapper (按 __file__ 定位目标脚本)
 ├── requirements.txt         # Python 依赖清单
-├── v215_e2e.py              # 核心预测引擎 (端到端取数+七步预测)
-├── v215_update.py            # 增量更新模块 (趋势+警报+缓存)
-├── v215_verify.py            # 赛果验证 (Brier/RPS/ECE+SQLite)
-├── v215_simulate.py          # 模拟投注 (选场+串关+结算)
+├── v215_e2e.py              # 核心预测入口 (取数 + 编排 engine.predict)
+├── v215_update.py           # 增量更新模块 (趋势+警报+缓存)
+├── v215_verify.py           # 赛果验证 CLI (取数/入库/报告编排)
+├── v215_simulate.py         # 模拟投注 (选场+串关+结算)
+├── engine/                  # 预测算法分层 (纯函数为主, 不反向依赖 data/presentation)
+│   ├── predict.py           #   predict_match 编排入口
+│   ├── fusion_pipeline.py / lambda_pipeline.py / hhad_pipeline.py
+│   ├── odds_pipeline.py / odds_change.py / calibration.py
+│   ├── result_builder.py    #   结果装配 (presentation/result_builder.py 仅为兼容壳)
+│   └── ...                  #   math/stats/markets/confidence/quality/history_features 等
+├── verification/            # 验证脚本拆分模块 (行为与 CLI 不变)
+│   ├── core.py              #   单场验证/ROI/置信度校准/RPS
+│   ├── stats.py             #   统计、校准、显著性、贝叶斯、技能分
+│   ├── settlement.py        #   模拟投注结算
+│   ├── report.py            #   HTML/SVG 报告与经验总结
+│   ├── directions.py / paths.py / db_utils.py
+├── data/                    # 数据源封装与反馈 (sporttery/nowscore/500/leisu/offline_replay...)
+├── presentation/            # 展示层 (PDF/HTML/formatters/result_builder 兼容壳)
+├── config/ domain/ calibrate/  # calibrate/bayesian.py = 纯标准库 GP 寻优
+├── prediction_v2/           # 市场锚定影子模型/时间外回测/贝叶斯调参
+├── tests/                   # 回归测试 (pytest, 含 golden snapshot 与分层守卫)
+├── web.py                   # Web 控制台入口 (标准库 http.server, 无新增依赖)
+├── webapp/                  # Web 控制台: actions/jobs/store/server/static
 ├── gen_bet_guide_html.py     # 投注指南 (星级口径注单, 金额未配置显示 —)
 ├── msn_simulator.py          # M串N复式投注模拟器 (32种组合)
 ├── nowscore_fetch.py         # nowscore数据源 (bf1.js+3in1Odds+analysisJs)
-├── swot_auto.py              # SWOT全自动获取 (leisu主+stats备用)
-├── swot_fast_v3.py           # SWOT批量获取 (WAF绕过+cookie复用)
-├── swot_fusion_v3.py         # SWOT融合 (概率迁移+置信度调整)
-├── leisu_session.py          # leisu会话管理 (WAF自动求解)
-├── solve_waf_jsdom_v2.js     # 阿里云WAF acw_sc__v2求解器 (jsdom)
-├── gen_report_pdf.py         # PDF报告生成 (reportlab)
-├── gen_report_v2.py          # 报告逻辑库 (rank_match, 不出HTML)
+├── swot_auto.py / swot_fast_v3.py / swot_fusion_v3.py
+├── gen_report_pdf.py / gen_report_v2.py
 ├── package.json              # Node依赖声明 (jsdom)
 ├── JINGCAI_RULES.md          # 竞彩官方规则知识库
 ├── AGENT.md                  # 本文件
@@ -72,6 +88,10 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 │   └── swot_data_refreshed.json
 └── nowscore_cache/           # nowscore磁盘缓存 (bf1.js等)
 ```
+
+> **分层约束**: `engine/` 不得 `import data.* / presentation.*`；验证统计规则迁入
+> `verification/` 后由 `v215_verify.py` 通过 `from verification.<mod> import *` 复用。
+> 新增测试用 `python -m pytest tests -q`。
 
 ### 环境变量
 
@@ -133,7 +153,7 @@ python run.py verify "2026-07-26 201,202,203,204"
 python run.py simulate              # 自动选最新预测
 python run.py simulate 周六          # 指定周几
 python run.py simulate 2026-07-26   # 指定日期
-# → 按置信度选场 → 串关决策(2串1~5串1) → 金额未配置时 stake 落 NULL → SQLite存储
+# → 按置信度选场 → 串关决策(2串1~5串1) → 默认每注100元(可用 --stake 自定义) → SQLite存储
 ```
 
 ### 3.5 M串N复式模拟
@@ -143,6 +163,40 @@ python run.py -- msn_simulator.py predictions/pred_YYYYMMDD_周X.json
 # → 32种官方容错过关组合 → 泊松二项分布DP
 # → 各组合中奖概率/期望盈亏/ROI
 ```
+
+### 3.6 Web 控制台 (本地使用与管理)
+
+```bash
+python run.py web --open           # 等价 python web.py --open
+python web.py --port 8765          # 默认 127.0.0.1:8765
+python web.py --host 0.0.0.0 --token <口令>   # 局域网访问必须设口令
+```
+
+Windows 双击 `启动Web.bat` 可直接启动（`启动.bat` 菜单第 8 项亦可）。
+
+- 页面: 总览 / 任务中心 / 产物 / 数据管理
+- 任务是固定动作白名单 (`webapp/actions.py`) + 正则校验参数, 以 argv 列表启动现有 CLI 脚本 (不经 shell)
+- 后台任务最多 3 个并发, 日志在 `outputs/web_jobs/<id>.log`, 可停止 (terminate → 5s 后 kill)
+- 文件访问仅允许 `outputs/`、`predictions/`、`baseline/`, 一律 resolve 后校验; PDF/HTML 可预览, JSON 可弹窗查看
+- 默认关闭局域网; 开启时用 `--token`/`SPORTTERY_WEB_TOKEN` 鉴权, 修改类请求要求 JSON + `X-Requested-With`
+- 服务重启时仍为 running 的任务改标记 `interrupted`, 不伪造完成态
+- 测试: `python -m pytest tests/test_webapp.py -q` (校验/穿越/任务生命周期/HTTP 冒烟)
+
+### 3.7 V2 贝叶斯超参数寻优 (离线影子)
+
+```bash
+python scripts/tune_v2_bayes.py --markets HAD --trials 24
+python scripts/tune_v2_bayes.py --markets HAD,HHAD --write --json
+```
+
+- 需要现有 V2 影子依赖 (`pip install -r requirements-v2.txt`); 寻优器本身纯标准库 (Matérn-5/2 + 期望改进);
+- 开发期 walk-forward 只用于选候选; 确认集做同链路 A/B, 通过后才评估一次独立最终测试;
+- 确认评估完全排除最终测试数据; 最终测试可使用确认集及更早历史训练, 并继承确认集 OOS 历史用于权重/温度;
+- 默认逐比赛日冻结 proxy xG 回归; 确认/最终测试按比赛日聚类 bootstrap, 并要求分折/分年方向一致;
+- 历史 closing odds 无可靠开球时间, `update_time` 仅是赔率更新时间; 预测 JSON/CSV 只能部分佐证, 不用于全量 pre-kickoff 验证; 报告固定 `pre_kickoff_status=unverifiable_full_history`, 最终测试仍属历史影子验证;
+- 只读历史库; `--write` 仅写 `outputs/v2/` 报告, 不写生产参数或模型工件;
+- 报告固定 `production_action=none_shadow_only`、`promotion_allowed=false`;
+- 测试: `python -m pytest tests/test_bayesian_optimizer.py tests/test_v2_dataset.py tests/test_v2_model.py tests/test_v2_tuning.py tests/test_tune_v2_bayes.py -q`。
 
 ---
 
@@ -414,6 +468,9 @@ Agent操作:
 | 6.6-6.8 | 历史数据采集(1452场) + 联赛标定参数 + 高级标定6模块 |
 | 6.9 | 融合后平局校准(HAD): 双信号(主赔+平赔)数据驱动修正 |
 | **6.10** | **让球盘口让平率标定(HHAD)**: -1/-2/+1/+2盘口双向校准 + 联赛名匹配 + 历史标定集成 |
+| 7.0-7.7 | 全量数据采集 + 数据源策略锁定 + 手机优化 PDF 铁律 + 验证统计体系 |
+| 8.0-13.16 | 市场优先四策 / 市场锚λ自适应 / xG-PPDA 真实性分级 / 杯赛首回合惩罚 / 0-0 校准隔离 / goalLine 反推收紧 |
+| **13.16+opt** | **工程化**: engine 分层补齐 (result_builder/history_features) + v215_verify 拆分为 verification 包 + pytest 回归网 + 入口 wrapper 路径自锚 |
 
 ---
 

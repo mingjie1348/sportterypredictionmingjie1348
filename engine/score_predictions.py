@@ -5,6 +5,7 @@
 (预期进球/近况/xG/关键洞察) 的装配。
 """
 from engine.markets import compute_half_full, compute_total_goals
+from engine.xg import classify_xg_source, xg_source_label
 
 
 def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
@@ -54,6 +55,10 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
                                       ttg_team=_ttg.get('team'))
 
     # ===== 进球预期分析 (goals字段) =====
+    _xg_source = classify_xg_source(
+        _xg_home, _xg_away, force_proxy=bool(ctx.get('_xg_is_proxy')))
+    _xg_home_label = xg_source_label(classify_xg_source(home=_xg_home))
+    _xg_away_label = xg_source_label(classify_xg_source(home=_xg_away))
     total_expected = round(lam_h + lam_a, 1)
     # 盘口未知时不做大小方向判断 (方向依赖市场盘口线, 禁止用 2.5 占位)
     over_under = None
@@ -62,7 +67,7 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
     _ou_note = f", 总{total_expected}球偏{over_under}" if over_under else f", 总{total_expected}球"
     if lam_h > lam_a * 1.3:
         if _xg_home:
-            attack = f"主队进攻占优(xG {_xg_home['avg_xg_for']:.1f})"
+            attack = f"主队进攻占优({_xg_home_label} {_xg_home['avg_xg_for']:.1f})"
         elif home_stats:
             attack = f"主队进攻占优(场均{home_stats.get('avg_gf',0):.1f}球)"
         else:
@@ -70,7 +75,7 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     elif lam_a > lam_h * 1.3:
         if _xg_away:
-            attack = f"客队进攻占优(xG {_xg_away['avg_xg_for']:.1f})"
+            attack = f"客队进攻占优({_xg_away_label} {_xg_away['avg_xg_for']:.1f})"
         elif away_stats:
             attack = f"客队进攻占优(场均{away_stats.get('avg_gf',0):.1f}球)"
         else:
@@ -78,19 +83,7 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         key_insight = f"{attack}, 预期主{round(lam_h,1)}:客{round(lam_a,1)}{_ou_note}"
     else:
         key_insight = f"双方预期进球接近(主{round(lam_h,1)}:客{round(lam_a,1)}){_ou_note}"
-    # xG 来源如实标注: 真实 xG 才允许 using_xg=True; proxy/shots_proxy/缺失一律 False
-    # proxy 判定优先取 ctx 标志, 缺失时回退到 xG 数据自身的 is_proxy (本函数调用方未传该标志)
-    _xg_has_data = bool(_xg_home or _xg_away)
-    _xg_is_proxy = bool(ctx.get('_xg_is_proxy')) or bool(
-        (_xg_home and _xg_home.get('is_proxy')) or (_xg_away and _xg_away.get('is_proxy')))
-    # xg_kind 诚实区分: shots_proxy = team_xg 射门代理混合xG (P3), 与真实xG/proxy 均不同
-    _xg_kind = (_xg_home or {}).get('xg_kind') or (_xg_away or {}).get('xg_kind')
-    if not _xg_has_data:
-        _xg_source = None
-    elif _xg_kind == 'shots_proxy':
-        _xg_source = 'shots_proxy'
-    else:
-        _xg_source = 'proxy' if _xg_is_proxy else 'real'
+    # 真实 xG 才允许 using_xg=True; proxy/shots_proxy/缺失一律 False。
     _using_xg = bool(_xg_home and _xg_away and _xg_source == 'real')
 
     goals = {

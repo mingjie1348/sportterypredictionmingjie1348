@@ -13,10 +13,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from domain.rules import (
-    DATA_SOURCE_PRIORITY,
-    MIN_SAMPLES,
-)
+from domain.rules import MIN_SAMPLES
 
 
 @dataclass(frozen=True)

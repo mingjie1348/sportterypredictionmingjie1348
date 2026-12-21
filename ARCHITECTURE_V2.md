@@ -1,7 +1,16 @@
 # 竞彩足球预测系统 — 架构重构设计
 
-> **版本**: Architecture 2.0 | **日期**: 2026-11-04
+> **版本**: Architecture 2.0 | **日期**: 2026-11-04 (进度更新 2026-11-21)
 > **目标**: 将 37 个顶层脚本 + 单体 442KB 引擎重构为分层、可测试、可演进的模块化系统，同时保持 `run.py` 命令与铁律不变。
+>
+> **当前进度**:
+> - ✅ `engine/` 已承接 `predict_match` 全链路，且不再反向依赖 `data/`、`presentation/`
+>   （`result_builder` → `engine/result_builder.py`，`history_features` → `engine/history_features.py`）；
+> - ✅ `v215_verify.py` 已拆出 `verification/`（core/stats/settlement/report/directions/paths/db_utils），
+>   CLI 与输出保持不变；
+> - ✅ 新增 `tests/` pytest 回归网（契约 + golden snapshot + 分层守卫）；
+> - ✅ 入口 wrapper 改为按 `__file__` 定位，任意工作目录可用；
+> - ⏳ 待办：`v215_e2e.py` 取数/报告部分继续下沉、存储层统一、ruff/CI 门禁。
 
 ---
 

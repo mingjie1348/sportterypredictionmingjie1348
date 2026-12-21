@@ -10,6 +10,11 @@ import os
 import re
 from datetime import datetime
 
+from engine.confidence import calibrate_hit_rate
+from engine.cross_market import refresh_cross_market_after_swot
+from engine.formatting import format_stars, stars_to_score
+from engine.math import kelly_criterion
+
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
 # (旧版硬编码 '/workspace/predictions' 为Linux路径, Windows上找不到文件)
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
@@ -350,17 +355,89 @@ def _wdl_dir(wdl):
 
 
 def _conf_to_score(conf_str):
-    """'★★★½' → 3.5"""
-    if not conf_str:
-        return None
-    return conf_str.count('★') + (0.5 if '½' in conf_str else 0)
+    """'★★★½' → 3.5; 非法或缺失返回 None。"""
+    return stars_to_score(conf_str)
 
 
 def _score_to_conf(score):
-    """3.5 → '★★★½'"""
-    score = max(0.5, min(5.0, round(score * 2) / 2))
-    full = int(score)
-    return '★' * full + ('½' if score > full else '')
+    """3.5 → '★★★½'。"""
+    return format_stars(score)
+
+
+def _sync_had_after_swot(result, probs, direction, refresh_cross_market=True):
+    had = result.get('HAD')
+    if not isinstance(had, dict):
+        return
+    indices = {'胜': 0, '平': 1, '负': 2}
+    idx = indices.get(direction)
+    if idx is None or len(probs) != 3:
+        return
+    argmax = max(range(3), key=lambda i: probs[i])
+    labels = ('胜', '平', '负')
+    had['conf_hit_rate'] = (round(calibrate_hit_rate(probs[idx]) * 100, 1)
+                            if had.get('had_open') else None)
+    had['prob_argmax_dir'] = labels[argmax] if had.get('had_open') else None
+    had['prob_argmax_prob'] = round(probs[argmax] * 100, 1) if had.get('had_open') else None
+    had['dir_matches_prob_argmax'] = (idx == argmax) if had.get('had_open') else None
+    if had.get('had_open') and idx != argmax:
+        policies = [str(x) for x in ((had.get('market_first') or {}).get('policies') or [])
+                    if x and not str(x).startswith('市场锚')]
+        had['dir_reason'] = '；'.join(policies + ['SWOT融合后主推仍与概率argmax不一致'])
+    else:
+        had['dir_reason'] = None
+
+    kelly = result.get('kelly')
+    had_kelly = None
+    if isinstance(kelly, dict) and 'HAD' in kelly:
+        previous = kelly.get('HAD') if isinstance(kelly.get('HAD'), dict) else {}
+        margin = previous.get('pool_margin')
+        odds = had.get('odds')
+        try:
+            valid_odds = odds is not None and float(odds) > 1.0
+        except (TypeError, ValueError):
+            valid_odds = False
+        if had.get('had_open') and valid_odds and margin is not None:
+            had_kelly = dict(
+                kelly_criterion(probs[idx], float(odds), float(margin)),
+                pool_margin=margin,
+            )
+        else:
+            had_kelly = {
+                'stake_pct': None, 'ev': None, 'value': None,
+                'pool_margin': margin,
+                'note': 'SWOT后缺少同步赔率或市场margin, 不沿用旧Kelly',
+            }
+        kelly['HAD'] = had_kelly
+
+    cross_market = result.get('cross_market')
+    primary = cross_market.get('primary_bet') if isinstance(cross_market, dict) else None
+    if isinstance(primary, dict) and primary.get('market') == 'HAD':
+        primary.setdefault('swot_pre', {
+            key: primary.get(key) for key in ('option', 'prob', 'odds', 'ev_pct')
+        })
+        primary['option'] = f'HAD{direction}'
+        primary['prob'] = round(probs[idx] * 100, 1)
+        primary['odds'] = had.get('odds')
+        primary['coverage'] = direction
+        primary['swot_synced'] = True
+        try:
+            valid_odds = primary['odds'] is not None and float(primary['odds']) > 1.0
+        except (TypeError, ValueError):
+            valid_odds = False
+        if had.get('had_open') and valid_odds:
+            primary['ev_pct'] = round((probs[idx] * float(primary['odds']) - 1.0) * 100, 1)
+            primary['kelly_pct'] = had_kelly.get('stake_pct') if had_kelly else None
+            primary['value'] = had_kelly.get('value') if had_kelly else None
+            primary.pop('odds_note', None)
+        else:
+            primary['ev_pct'] = None
+            primary['kelly_pct'] = None
+            primary['value'] = None
+            primary['odds_note'] = had.get('odds_note') or 'SWOT后赔率不可用, 不沿用旧赔率'
+
+    if refresh_cross_market:
+        # 仅在实际应用 SWOT 概率迁移的调用点开启; 无数据兜底同步不重排, 避免无谓漂移。
+        refresh_cross_market_after_swot(result, probs, direction)
 
 
 def fuse_swot_into_predictions(pred_file):
@@ -513,6 +590,7 @@ def fuse_swot_into_predictions(pred_file):
                                 sc_vals, home_score, away_score,
                                 allow_flip=_allow_flip, market_fav=_market_fav)
                             sc['wdl'] = f"{new_sc[0]*100:.1f}/{new_sc[1]*100:.1f}/{new_sc[2]*100:.1f}"
+                _sync_had_after_swot(result, new_wdl, new_dir)
         
         # 当前模型方向 (概率调整后)
         model_dir = had.get('dir', '')
@@ -559,7 +637,7 @@ def fuse_swot_into_predictions(pred_file):
             fusion_advice = '⚠️ SWOT与模型方向不一致, 置信度降低-0.5★'
         
         # Ultra 6.4: 置信度调整实际生效 (不再只是建议文案)
-        conf_score = _conf_to_score(had.get('conf', ''))
+        conf_score = _conf_to_score(had.get('conf'))
         if conf_score is not None and conf_adjust not in ('无调整',):
             delta_star = float(conf_adjust.replace('★', '').replace('+', '') or 0)
             new_conf_score = max(0.5, min(5.0, conf_score + delta_star))
@@ -571,10 +649,12 @@ def fuse_swot_into_predictions(pred_file):
         cup_penalty = result.get('cup_leg_penalty')
         if cup_penalty and cup_penalty.get('applied'):
             conf_cap = cup_penalty.get('conf_cap', 4.0)
-            post_conf_score = _conf_to_score(had.get('conf', ''))
+            post_conf_score = _conf_to_score(had.get('conf'))
             if post_conf_score is not None and post_conf_score > conf_cap:
+                if _conf_to_score(had.get('conf_old')) is None:
+                    had['conf_old'] = had.get('conf')
                 had['conf'] = _score_to_conf(conf_cap)
-                fusion_advice += f' [杯赛惩罚封顶★★★★]'
+                fusion_advice += f' [杯赛惩罚封顶{format_stars(conf_cap)}]'
         
         # 生成关键因素
         # 历史交锋 (原字段名 trend, 向后兼容: 优先读新字段 h2h, 再回退旧字段)
@@ -659,7 +739,13 @@ def fuse_swot_into_predictions(pred_file):
             'sample_warning': sample_warning,  # 优化②: 小样本警示(None=样本充足)
         }
         fused_count += 1
-    
+
+    for result in results.values():
+        had = result.get('HAD') or {}
+        probs = _parse_wdl_str(had.get('p', ''))
+        if probs and had.get('dir') in ('胜', '平', '负'):
+            _sync_had_after_swot(result, probs, had['dir'], refresh_cross_market=False)
+
     # 保存
     pred_data['results'] = results
     pred_data['swot_fused_at'] = now_str

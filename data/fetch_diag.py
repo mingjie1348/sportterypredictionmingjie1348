@@ -157,8 +157,3 @@ def summary():
     """进程内聚合 (source, reason) → 次数, 供运行摘要/调试打印"""
     with _LOCK:
         return {f'{s}:{r}': n for (s, r), n in sorted(_COUNTERS.items())}
-
-
-def reset_counters():
-    with _LOCK:
-        _COUNTERS.clear()

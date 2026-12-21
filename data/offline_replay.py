@@ -26,6 +26,7 @@ from data.pred_log import _pct_vec, _hhad_key, _stars
 from engine.bet_decision import build_all_bets, build_candidates
 from engine.confidence import compute_confidence
 from engine.cross_market import _hhad_display_label
+from engine.formatting import format_odds_display
 from engine.hhad_pipeline import apply_draw_coverage
 
 HHAD_DIRS = ('让胜', '让平', '让负')
@@ -282,25 +283,37 @@ def _slot(bet):
     return str(kind)
 
 
+def _odds_key(value):
+    return None if value is None else round(float(value), 4)
+
+
 def _diff_ticket(a, b):
     am = {(m.get('key'), m.get('market'), m.get('option')): m for m in a.get('matches') or []}
     bm = {(m.get('key'), m.get('market'), m.get('option')): m for m in b.get('matches') or []}
-    added = [f"{k} {mk}{op}@{bm[(k, mk, op)].get('odds')}"
+    added = [f"{k} {mk}{op}{format_odds_display(bm[(k, mk, op)].get('odds'))}"
              for (k, mk, op) in bm if (k, mk, op) not in am]
-    removed = [f"{k} {mk}{op}@{am[(k, mk, op)].get('odds')}"
+    removed = [f"{k} {mk}{op}{format_odds_display(am[(k, mk, op)].get('odds'))}"
                for (k, mk, op) in am if (k, mk, op) not in bm]
+    member_odds_changed = [
+        f"{k} {mk}{op}{format_odds_display(am[(k, mk, op)].get('odds'))}"
+        f"→{format_odds_display(bm[(k, mk, op)].get('odds'))}"
+        for (k, mk, op) in am if (k, mk, op) in bm
+        and _odds_key(am[(k, mk, op)].get('odds')) != _odds_key(bm[(k, mk, op)].get('odds'))
+    ]
     odds_a, odds_b = a.get('total_odds'), b.get('total_odds')
     return {
         'slot': _slot(b), 'status': 'changed',
         'added': added, 'removed': removed,
+        'member_odds_changed': member_odds_changed,
         'bet_type': (a.get('bet_type'), b.get('bet_type')),
         'n_bets': (a.get('n_bets'), b.get('n_bets')),
         'stake': (a.get('stake'), b.get('stake')),
         'total_odds': (odds_a, odds_b),
-        'changed': bool(added or removed or a.get('bet_type') != b.get('bet_type')
+        'changed': bool(added or removed or member_odds_changed
+                        or a.get('bet_type') != b.get('bet_type')
                         or a.get('n_bets') != b.get('n_bets')
                         or a.get('stake') != b.get('stake')
-                        or round(float(odds_a or 0), 4) != round(float(odds_b or 0), 4)),
+                        or _odds_key(odds_a) != _odds_key(odds_b)),
     }
 
 

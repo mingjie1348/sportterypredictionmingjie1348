@@ -23,7 +23,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import os
 import re
 import time
 from datetime import date, timedelta
@@ -32,7 +31,7 @@ from typing import Optional
 
 import requests
 
-from match_utils import MatchFingerprint, match_score, find_best_match, find_best_match_with_learning
+from match_utils import MatchFingerprint, find_best_match_with_learning
 
 logger = logging.getLogger("qiumiwu")
 
@@ -98,7 +97,6 @@ def _parse_schedule_html_v2(html: str, today: date) -> list[dict]:
         r'<span>(今天|明天|\d{2}-\d{2})\s+(\d{2}-\d{2})\s+星期[一二三四五六日]</span>\s*<span>\d+场</span>',
         html
     ):
-        label = m.group(1)
         month_day = m.group(2)
         month, day = month_day.split('-')
         match_date = date(today.year, int(month), int(day))
@@ -586,105 +584,6 @@ def fetch_match_preview(game_id: str) -> Optional[dict]:
                     "player": spans[0], "reason": spans[1],
                     "status": spans[2], "return_date": spans[3],
                 })
-
-    return result
-
-
-# ============================================================
-# C. 球队赛季数据 (35+ 指标)
-# ============================================================
-
-def fetch_team_stats(team_slug: str) -> Optional[dict]:
-    """获取球队赛季统计数据 (SSR)
-
-    返回: {metric_name: {"value": float, "rank": int}, ...}
-    指标包括: 进球, 失球, 净胜球, 角球, 场均进球, 场均失球, 场均角球,
-             射门, 射正, 助攻, 传球, 点球, 犯规, 红牌, 黄牌, 控球率,
-             解围, 抢断, 拦截, 有效阻挡, 越位, 被侵犯, 传球成功,
-             关键传球, 传中球, 长传, 任意球, 过人, 1对1拼抢, 快攻, 丢失球权
-    """
-    url = f"{BASE_URL}/team/{team_slug}/stat"
-    try:
-        r = SESSION.get(url, timeout=15)
-        if r.status_code != 200:
-            return None
-    except Exception:
-        return None
-
-    html = r.text
-    result = {}
-
-    # 解析指标: 格式 "5 进球" / "联赛第 1"
-    for m in re.finditer(
-        r'(\d+(?:\.\d+)?%?)\s+([^\s<]{2,8})\s*\n\s*\[?\s*联赛第\s*(\d+)',
-        html
-    ):
-        value = m.group(1)
-        metric = m.group(2)
-        rank = int(m.group(3))
-        # 解析数值
-        try:
-            if value.endswith('%'):
-                num_val = float(value[:-1]) / 100
-            else:
-                num_val = float(value)
-        except ValueError:
-            num_val = 0
-        result[metric] = {"value": num_val, "rank": rank}
-
-    return result
-
-
-# ============================================================
-# D. 联赛积分榜
-# ============================================================
-
-def fetch_standings(league_slug: str) -> Optional[dict]:
-    """获取联赛积分榜 (SSR)
-
-    返回: {
-      "total": [{team, rank, pts, played, w, d, l, gf, ga, gd, ...}, ...],
-      "home": [...],
-      "away": [...],
-    }
-    """
-    url = f"{BASE_URL}/league/{league_slug}/standings"
-    try:
-        r = SESSION.get(url, timeout=15)
-        if r.status_code != 200:
-            return None
-    except Exception:
-        return None
-
-    html = r.text
-    result = {"total": [], "home": [], "away": []}
-
-    # 解析积分榜 (总榜优先)
-    # 格式: 排名 球队名 场次 积分 胜/平/负 进球 失球 净胜 ...
-    table_start = 0
-    for tab in ["total", "home", "away"]:
-        if tab == "total":
-            section = html
-        elif tab == "home":
-            sec = html.find("主场", table_start)
-            section = html[sec:] if sec > 0 else ""
-        else:
-            sec = html.find("客场", table_start)
-            section = html[sec:] if sec > 0 else ""
-
-        rows = re.findall(
-            r'(\d+)\s*\n.*?([^\s<]{2,15}).*?\n\s*(\d+)\s+(\d+)\s+(\d+)/(\d+)/(\d+)\s+(\d+)\s+(\d+)\s+([+-]?\d+)',
-            section[:5000] if section else ""
-        )
-        for row in rows[:20]:
-            result[tab].append({
-                "rank": int(row[0]), "team": row[1],
-                "played": int(row[2]), "pts": int(row[3]),
-                "w": int(row[4]), "d": int(row[5]), "l": int(row[6]),
-                "gf": int(row[7]), "ga": int(row[8]), "gd": int(row[9]),
-            })
-        if rows:
-            table_start = section.find(rows[-1][1], section.find(rows[0][1])) + 100
 
     return result
 
@@ -1214,89 +1113,6 @@ def compute_injury_impact(injuries_home: list[dict],
     }
 
 
-def compute_ppg_strength(standings: dict, home_team: str,
-                         away_team: str) -> dict:
-    """改进5: 积分榜 PPG → 主客场实力分离
-
-    从积分榜数据中提取主队主场PPG和客队客场PPG,
-    计算相对于联赛平均的强度因子。
-
-    返回:
-      {
-        "home_home_ppg": float,      # 主队主场场均积分
-        "away_away_ppg": float,      # 客队客场场均积分
-        "league_avg_home_ppg": float, # 联赛平均主场PPG
-        "league_avg_away_ppg": float, # 联赛平均客场PPG
-        "home_strength": float,       # 主队主场强度 (>1强, <1弱)
-        "away_strength": float,       # 客队客场强度
-        "strength_ratio": float,      # 主/客强度比
-        "note": str,
-      }
-    """
-    default = {
-        "home_home_ppg": 1.5, "away_away_ppg": 1.2,
-        "league_avg_home_ppg": 1.6, "league_avg_away_ppg": 1.1,
-        "home_strength": 1.0, "away_strength": 1.0,
-        "strength_ratio": 1.0, "note": "",
-    }
-
-    if not standings:
-        return default
-
-    home_table = standings.get("home", [])
-    away_table = standings.get("away", [])
-    total_table = standings.get("total", [])
-
-    if not home_table or not away_table:
-        return default
-
-    # 计算联赛平均
-    def calc_avg_ppg(table):
-        if not table:
-            return 1.5
-        total_pts = sum(row.get("pts", 0) for row in table)
-        total_played = sum(row.get("played", 0) for row in table)
-        return total_pts / max(total_played, 1)
-
-    league_avg_home_ppg = calc_avg_ppg(home_table)
-    league_avg_away_ppg = calc_avg_ppg(away_table)
-
-    # 查找球队
-    def find_team_ppg(table, team_name):
-        for row in table:
-            if row.get("team", "") == team_name:
-                played = row.get("played", 0)
-                pts = row.get("pts", 0)
-                return pts / max(played, 1) if played > 0 else None
-        return None
-
-    home_home_ppg = find_team_ppg(home_table, home_team)
-    away_away_ppg = find_team_ppg(away_table, away_team)
-
-    if home_home_ppg is None or away_away_ppg is None:
-        return default
-
-    # 强度因子
-    home_strength = home_home_ppg / max(league_avg_home_ppg, 0.5)
-    away_strength = away_away_ppg / max(league_avg_away_ppg, 0.5)
-    strength_ratio = home_strength / max(away_strength, 0.3)
-
-    note = (f"PPG: 主主场{home_home_ppg:.1f}(联赛均{league_avg_home_ppg:.1f}) "
-            f"vs 客客场{away_away_ppg:.1f}(联赛均{league_avg_away_ppg:.1f}), "
-            f"强度比{strength_ratio:.2f}")
-
-    return {
-        "home_home_ppg": round(home_home_ppg, 2),
-        "away_away_ppg": round(away_away_ppg, 2),
-        "league_avg_home_ppg": round(league_avg_home_ppg, 2),
-        "league_avg_away_ppg": round(league_avg_away_ppg, 2),
-        "home_strength": round(home_strength, 3),
-        "away_strength": round(away_strength, 3),
-        "strength_ratio": round(strength_ratio, 3),
-        "note": note,
-    }
-
-
 def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
                                qiumiwu_preview: dict = None) -> dict:
     """一键应用所有 qiumiwu 增强到 λ 修正因子
@@ -1389,18 +1205,6 @@ def apply_qiumiwu_enhancements(qiumiwu_stats: dict,
         "combined_lam_factor": round(lam_factor, 4),
         "notes": notes,
     }
-
-
-# ============================================================
-# G. 便捷函数
-# ============================================================
-
-def get_schedule_html_via_webfetch() -> Optional[str]:
-    """获取赛程页 HTML (需在 WebFetch 环境中调用)
-
-    使用方式: 在能调用 WebFetch 的环境中, 获取后传入 match_and_fetch()
-    """
-    return None  # 由外部调用者传入
 
 
 def parse_preview_to_stats(preview: dict) -> dict:

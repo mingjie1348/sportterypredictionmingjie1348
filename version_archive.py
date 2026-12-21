@@ -21,8 +21,10 @@ version_archive.py — 预测版本全量归档模块 (Ultra 11.20)
     from version_archive import archive_before_save
     archive_before_save(pred_file, pred_data, expected_keys=None)
 """
-import os, json, glob, re, time
+import os, json, glob, re
 from datetime import datetime, timezone, timedelta
+
+from storage.json_store import atomic_write_json
 
 _BEIJING_TZ = timezone(timedelta(hours=8))
 def _bjnow():
@@ -48,11 +50,8 @@ def _load_manifest(predictions_dir):
     return {}
 
 def _save_manifest(predictions_dir, manifest):
-    p = _manifest_path(predictions_dir)
-    tmp = p + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, p)
+    atomic_write_json(_manifest_path(predictions_dir), manifest,
+                      ensure_ascii=False, indent=1)
 
 def archive_before_save(pred_file, pred_data, expected_keys=None):
     """在覆盖写出 pred_file 之前, 把当前文件内容归档为一个版本快照。
@@ -129,10 +128,7 @@ def archive_before_save(pred_file, pred_data, expected_keys=None):
 
     # 写版本快照文件
     vpath = os.path.join(_versions_dir(predictions_dir), f'{base}__v{seq}.json')
-    tmp = vpath + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(version, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, vpath)
+    atomic_write_json(vpath, version, ensure_ascii=False, indent=1)
 
     # 更新 manifest
     entry['latest_seq'] = seq
@@ -247,36 +243,6 @@ def record_archive_failure(pred_file, stage, error, expected_keys=None,
         return rec
     except Exception:
         return None
-
-
-def list_archive_failures(predictions_dir='predictions'):
-    """列出归档失败批次 (日常检查用), 按时间倒序。只读, 不抛出。
-
-    返回 [{time, pred_file, stage, error, expected_keys, match_keys}]
-    """
-    p = _failure_log_path(predictions_dir)
-    out = []
-    if not os.path.exists(p):
-        return out
-    try:
-        with open(p, 'r', encoding='utf-8') as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    continue
-    except Exception:
-        return out
-    out.sort(key=lambda r: r.get('time') or '', reverse=True)
-    return out
-
-
-def archive_failure_log_path(predictions_dir='predictions'):
-    """台账路径 (供提示信息/日常检查脚本引用)"""
-    return _failure_log_path(predictions_dir)
 
 
 if __name__ == '__main__':

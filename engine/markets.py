@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import math
 import re
 
 from .math import negbin_pmf, poisson, shin_method

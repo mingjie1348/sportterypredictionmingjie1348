@@ -24,8 +24,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from leisu_session import leisu_get, HEADERS as LEISU_HEADERS
 from match_utils import (
-    MatchFingerprint, match_score, find_best_match, find_best_match_with_learning,
-    team_match_bool, LEAGUE_ALIASES,
+    MatchFingerprint, match_score, find_best_match_with_learning,
 )
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
@@ -73,14 +72,6 @@ def discover_leisu_guides(session):
     if not cards:
         print("  [SWOT] ⚠️ leisu /guide 解析不到SWOT卡片(0张), 页面结构可能已变化, 请检查 https://www.leisu.com/guide")
     return list(cards.values())
-
-
-def _team_match(sp_name, leisu_name):
-    """sporttery队名 vs leisu队名 模糊匹配 (委托 match_utils.team_match_bool)
-
-    保留此函数以兼容旧调用路径, 实际逻辑已迁移到 match_utils。
-    """
-    return team_match_bool(sp_name, leisu_name)
 
 
 def match_guides_to_sporttery(guides, matches):

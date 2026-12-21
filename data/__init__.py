@@ -14,7 +14,6 @@ from .nowscore import NowscoreSource
 from .leisu import LeisuSource
 from .cache import DiskCache, RateLimiter, with_retry
 from .feedback import query_draw_bias, query_historical_feedback
-from .history import compute_rest_days, compute_form_score, compute_h2h
 
 __all__ = [
     "DataSource", "DataSourceOrchestrator",
@@ -23,5 +22,4 @@ __all__ = [
     "NowscoreSource", "LeisuSource",
     "DiskCache", "RateLimiter", "with_retry",
     "query_draw_bias", "query_historical_feedback",
-    "compute_rest_days", "compute_form_score", "compute_h2h",
 ]

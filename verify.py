@@ -4,8 +4,9 @@
 
 用法: python verify.py <批次编号或场次范围>
 """
+import os
 import runpy
-import sys
 
 if __name__ == '__main__':
-    runpy.run_path('v215_verify.py', run_name='__main__')
+    _script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v215_verify.py')
+    runpy.run_path(_script, run_name='__main__')

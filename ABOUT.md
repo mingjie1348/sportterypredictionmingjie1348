@@ -227,15 +227,16 @@ predict_match → 预测 → v215_verify.py → regression.db
 
 | 项目 | 规则 |
 |------|------|
-| 每注金额 | 资金未配置（stake / multiplier / potential_payout 为 NULL，展示 —） |
+| 每注金额 | 默认 100 元（50 倍/注）；可用 `--stake` 自定义，须为 2 元整数倍 |
+| 票面总额 | 每注金额 × 注数；例如 3串3 默认合计 300 元 |
 | 最低串关 | 2串1（至少选 2 场） |
 | 最高串关 | 5串1（依据置信度自动决定） |
 | 中奖条件 | M串1：全部 M 场猜对才中奖 |
-| 奖金计算 | 配置资金后按 2元 × 各场赔率连乘 × 倍数；当前未配置时不计算金额 |
+| 奖金计算 | 2元 × 命中组合赔率连乘 × 倍数；潜在奖金按所有命中组合求和 |
 
 **串关自动决策**：按选中场次最低星级决定最大串数（全部 ★★★★★ → 5串1；★★★★+ → 4串1；★★★+ → 3串1；其他 → 2串1）。
 
-验证赛果时自动结算：`settle_sim_bets()` 读取所有 `pending` 投注，比对方向与赛果；金额已配置时输出盈亏与 ROI，金额未配置时只记录命中、金额留空。
+验证赛果时自动结算：`settle_sim_bets()` 读取所有 `pending` 投注，比对方向与赛果；新注单按票面金额输出盈亏与 ROI，历史金额缺失注单只记录命中、金额留空。
 
 ---
 
@@ -266,7 +267,9 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 - **Python**：requests, reportlab, pypdf, pillow, sqlite3（清单见 `requirements.txt`；`lab/` 实验管线另需 pandas/numpy）
 - **Node.js**：jsdom@29（阿里云 WAF acw_sc__v2 求解，可选，缺失时 SWOT 自动降级）
 - **数据库**：SQLite
-- **数据源**：sporttery.cn, nowscore.com, 500.com, leisu.com, Understat
+- **生产数据源**：sporttery.cn, nowscore.com, 500.com, leisu.com
+- **生产 xG 口径**：`team_xg` 当前使用 `fd_shot/ns_shot` 射门回归代理，缺失时使用实际进球占位；统一视为 **proxy 占位符（非真实 Understat）**，`has_xg=False`、`is_proxy=True`。
+- **独立实验管线**：`lab/`、`run_pipeline.py`、`src/data_collectors.py` 保留 Understat/FBref 采集能力，不代表当前生产 xG 已使用真实 Understat 数据。
 
 ### 环境配置
 
@@ -325,6 +328,8 @@ Windows 可双击 `启动.bat` 进入菜单式启动器（等效 `python launche
 | 6.9 | 融合后平局校准（HAD 双信号） |
 | 6.10 | 让球盘口让平率标定（HHAD 双向校准） |
 | 7.0-7.7 | 全量数据采集 + 经验校准函数 + 数据源策略锁定 + 手机优化 PDF 铁律 |
+| 8.0-13.16 | 市场优先四策 + 市场锚λ自适应 + xG/PPDA 真实性分级 + 杯赛首回合惩罚 + goalLine 反推收紧 |
+| 13.16+opt | 工程化: engine 分层补齐 + verification 拆包 + pytest 回归网 + 入口路径自锚 |
 
 ---
 

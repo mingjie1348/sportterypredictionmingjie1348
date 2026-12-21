@@ -21,8 +21,9 @@ from engine.fusion_pipeline import run_fusion_pipeline
 from engine.score_predictions import build_score_predictions
 from engine.hhad_pipeline import run_hhad_pipeline
 from engine.confidence_calc import run_confidence_calc
-from presentation.result_builder import build_match_result
+from engine.result_builder import build_match_result
 from engine.prob_state import ProbState
+from engine.runtime_config import RuntimeConfig
 from engine.market_data import build_market_features
 from engine.markets import apply_crs_market
 
@@ -42,6 +43,7 @@ def predict_match(match_num, data, *, runtime):
                  _LEAGUE_PATTERNS_CALIB, RECOMMEND_MODE
     """
     sp = data
+    runtime = RuntimeConfig.ensure(runtime)
     # P1: 统一概率状态对象 — 全流程只写不读, 不参与任何数值计算
     state = ProbState(match_num)
     # 盘口数据提取 + 市场盘口推断 (engine.data_extract)
@@ -140,10 +142,8 @@ def predict_match(match_num, data, *, runtime):
         state=state)
     p1_w = _fp['p1_w']; p1_d = _fp['p1_d']; p1_l = _fp['p1_l']
     fused_probs = _fp['fused_probs']; had_dirs = _fp['had_dirs']; had_min_idx = _fp['had_min_idx']
-    market_probs = _fp['market_probs']; poisson_calibrated = _fp['poisson_calibrated']
-    power_probs = _fp['power_probs']; elo_probs = _fp['elo_probs']
     _elo_lam_h = _fp['_elo_lam_h']; _elo_lam_a = _fp['_elo_lam_a']
-    fuse_weights = _fp['fuse_weights']; model_agreement = _fp['model_agreement']
+    model_agreement = _fp['model_agreement']
     js_agreement = _fp['js_agreement']; dq = _fp['dq']; _xg_is_proxy = _fp['_xg_is_proxy']
     scores = _fp['scores']; lam_h = _fp['lam_h']; lam_a = _fp['lam_a']
     # CRS 专有: 竞彩比分盘只融合进 CRS 网格, 不回写 HAD/HHAD/TTG 的共享矩阵
@@ -200,7 +200,7 @@ def predict_match(match_num, data, *, runtime):
         odds_change_calib=runtime['_ODDS_CHANGE_ANALYSIS_CALIB'], state=state)
     had_open = _hhad['had_open']; had_probs = _hhad['had_probs']
     had_dir = _hhad['had_dir']; odds = _hhad['odds']
-    hhad_dirs = _hhad['hhad_dirs']; hhad_final_probs = _hhad['hhad_final_probs']
+    hhad_final_probs = _hhad['hhad_final_probs']
     hhad_final_idx = _hhad['hhad_final_idx']; hhad_dir = _hhad['hhad_dir']
     hhad_odds_val = _hhad['hhad_odds_val']; _oca_hhad_notes = _hhad['_oca_hhad_notes']
     # 让平覆盖 A/B: 旧纯 argmax 方向 (生产主推可能已被覆盖规则改写)
@@ -309,7 +309,7 @@ def predict_match(match_num, data, *, runtime):
                                   else bool(_prod_delta != _alt_delta)),
         }
 
-    # ===== 证据收集 + 分歧检测 + 最终dict装配 (presentation.result_builder) =====
+    # ===== 证据收集 + 分歧检测 + 最终dict装配 (engine.result_builder) =====
     _rb_ctx = {
         'match_num': match_num, 'sp': sp,
         'had': had, 'had_open': had_open, 'had_dir': had_dir, 'had_dirs': had_dirs,

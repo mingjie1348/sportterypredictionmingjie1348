@@ -12,6 +12,8 @@ import os
 import sys
 from datetime import datetime
 
+from engine.formatting import format_odds_display, format_stars, normalize_odds, stars_to_score
+
 # Ultra-Opt: 通用路径 — 优先命令行参数, 缺省 SPORTTERY_WORKSPACE/脚本目录
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 _PRED_DIR = os.path.join(_WORKSPACE, 'predictions')
@@ -38,16 +40,8 @@ REPORT_TITLE = _derive_title(PRED_FILE)
 
 
 def parse_conf_stars(conf_str):
-    """解析置信度星号 -> 数值 (0-5)"""
-    if not conf_str:
-        return 0
-    count = 0
-    for c in conf_str:
-        if c == '★':
-            count += 1
-        elif c == '½':
-            count += 0.5
-    return count
+    """严格解析标准半星文本; 缺失或非法输入返回 None。"""
+    return stars_to_score(conf_str)
 
 
 def parse_prob_from_p(p_str, direction):
@@ -71,7 +65,8 @@ def parse_prob_from_p(p_str, direction):
         return 0
 
 
-def score_option(name, market, direction, odds, conf_str, prob, swot_consistency, ev_pct, coverage_type='单选'):
+def score_option(name, market, direction, odds, conf_str, prob, swot_consistency, ev_pct,
+                 coverage_type='单选', confidence_points=0):
     """综合评分一个投注选项
     
     Ultra 11.33: 命中率(概率)为核心评分标准 (ERR-20260810-009)
@@ -83,13 +78,14 @@ def score_option(name, market, direction, odds, conf_str, prob, swot_consistency
     - 双选覆盖 +5
     """
     conf = parse_conf_stars(conf_str)
-    ev = ev_pct if ev_pct is not None else 0
+    odds = normalize_odds(odds)
+    ev = ev_pct
     
     # 概率核心分: 命中率第一优先, EV不参与评分
     prob_score = prob * 5.0
     
     # 置信度分
-    conf_score = conf * 5
+    conf_score = conf * 5 if conf is not None else None
     
     # SWOT一致性加成
     swot_bonus = 0
@@ -103,12 +99,13 @@ def score_option(name, market, direction, odds, conf_str, prob, swot_consistency
     # 覆盖加成
     coverage_bonus = 5 if '双选' in coverage_type else 0
     
-    total = prob_score + conf_score + swot_bonus + coverage_bonus
+    confidence_component = conf_score if conf_score is not None else confidence_points
+    total = prob_score + confidence_component + swot_bonus + coverage_bonus
     
     # 隐含概率 = 1/赔率 (庄家概率)
-    implied_prob = round(1 / odds * 100, 1) if (odds and odds > 0) else 0
-    # 模型优势 = 模型概率 - 庄家隐含概率
-    edge = round(prob - implied_prob, 1)
+    implied_prob = round(1 / odds * 100, 1) if odds is not None else None
+    # 模型优势 = 模型概率 - 庄家隐含概率; 赔率缺失时不可计算
+    edge = round(prob - implied_prob, 1) if implied_prob is not None else None
     
     return {
         'name': name,
@@ -117,15 +114,15 @@ def score_option(name, market, direction, odds, conf_str, prob, swot_consistency
         'odds': odds,
         'implied_prob': implied_prob,  # 新增: 赔率隐含概率
         'edge': edge,                 # 新增: 模型优势(正=模型更看好)
-        'conf': conf_str,
+        'conf': format_stars(conf),
         'conf_num': conf,
         'prob': prob,
         'swot_consistency': swot_consistency,
-        'ev_pct': round(ev, 1),
+        'ev_pct': round(ev, 1) if ev is not None else None,
         'coverage_type': coverage_type,
         'score': round(total, 1),
-        'ev_score': round(ev, 1),     # 保留字段, 仅作展示
-        'conf_score': round(conf_score, 1),
+        'ev_score': round(ev, 1) if ev is not None else None,
+        'conf_score': round(conf_score, 1) if conf_score is not None else None,
         'swot_bonus': swot_bonus,
         'coverage_bonus': coverage_bonus,
     }
@@ -163,15 +160,16 @@ def rank_match(key, meta, result):
     elif '-0.5★' in swot_adjust:
         swot_adjust_val = -0.5
     
-    def apply_swot_adj(conf_str, conf_old_present):
+    def apply_swot_adj(conf_str, conf_old_valid):
         """应用SWOT调整到置信度星号 (输出口径一律 post_swot)
         Ultra 6.4: 融合时已把调整写回conf(并存conf_old), 此处不得重复调整;
         仅旧版融合(仅建议文案未写回)的文件才在此处应用"""
-        if swot_adjust_val == 0 or conf_old_present:
+        if swot_adjust_val == 0 or conf_old_valid:
             return conf_str
         base = parse_conf_stars(conf_str)
-        adjusted = max(0, min(5, base + swot_adjust_val))
-        return '★' * int(adjusted) + ('½' if adjusted % 1 == 0.5 else '')
+        if base is None:
+            return None
+        return format_stars(max(0.5, min(5, base + swot_adjust_val)))
     
     options = []
     seen_keys = set()  # 去重用
@@ -179,13 +177,18 @@ def rank_match(key, meta, result):
     # 1. HAD纯方向 (含cross_market的pure_direction_bet, 合并去重)
     # Ultra 7.10: HAD未开盘时跳过HAD推荐
     had_dir = had.get('dir', '')
-    had_odds = had.get('odds', 0)
-    had_conf = had.get('conf', '')
+    had_odds = had.get('odds')
+    had_conf = had.get('conf')
     had_p = had.get('p', '')
     had_open = had.get('had_open', True)
     had_prob = parse_prob_from_p(had_p, had_dir) if had_open else 0
-    had_ev = result.get('kelly', {}).get('HAD', {}).get('ev', 0) if had_open else 0
-    had_conf_adj = apply_swot_adj(had_conf, 'conf_old' in had) if had_open else ''
+    had_ev = result.get('kelly', {}).get('HAD', {}).get('ev') if had_open else None
+    had_conf_old_score = parse_conf_stars(had.get('conf_old'))
+    had_conf_score = parse_conf_stars(had_conf)
+    had_conf_old_changed = (had_conf_old_score is not None
+                            and had_conf_score is not None
+                            and had_conf_old_score != had_conf_score)
+    had_conf_adj = apply_swot_adj(had_conf, had_conf_old_changed) if had_open else None
     
     # 检查pure_direction_bet是否和HAD方向相同
     pdb = cm.get('pure_direction_bet', {})
@@ -216,13 +219,14 @@ def rank_match(key, meta, result):
     
     # 2. HHAD让球方向
     hhad_dir = hhad.get('dir', '')
-    hhad_odds = hhad.get('odds', 0)
-    hhad_conf = hhad.get('conf', '')
+    hhad_odds = hhad.get('odds')
+    hhad_conf = hhad.get('conf')
     hhad_p = hhad.get('p', '')
     hhad_prob = parse_prob_from_p(hhad_p, hhad_dir)
-    hhad_ev = result.get('kelly', {}).get('HHAD', {}).get('ev', 0)
+    hhad_ev = result.get('kelly', {}).get('HHAD', {}).get('ev')
     hhad_handicap = hhad.get('handicap', 0)
-    hhad_conf_adj = apply_swot_adj(hhad_conf, 'conf_old' in hhad)
+    # HHAD 不参与 SWOT 融合, 始终保留 pre_swot 星级
+    hhad_conf_adj = hhad_conf
     
     hhad_key = f'HHAD_{hhad_dir}'
     if hhad_key not in seen_keys:
@@ -235,9 +239,9 @@ def rank_match(key, meta, result):
     # 3. 双选保险
     dr = cm.get('double_recommend') or {}
     dr_option = dr.get('option', '') if dr else ''
-    dr_odds = dr.get('odds', 0) if dr else 0
+    dr_odds = dr.get('odds') if dr else None
     dr_prob = dr.get('prob', 0) if dr else 0
-    dr_ev = dr.get('ev_pct', 0) if dr else 0
+    dr_ev = dr.get('ev_pct') if dr else None
     dr_dir = dr.get('direction', '') if dr else ''
     
     if dr_option:
@@ -247,17 +251,18 @@ def rank_match(key, meta, result):
             # 双选可能来自 HAD 或 HHAD: 按选项名区分市场标签, 否则 HHAD双选
             # 在 HHAD 市场被选中时永远无法成为第二推荐 (修复)
             _dr_market = '让球胜平负' if dr_option.startswith('HHAD') else 'HAD双选'
+            # 双选保留历史固定评分加分, 但不虚构展示星级。
             options.append(score_option(
                 dr_option, _dr_market, dr_dir, dr_odds,
-                '★★★', dr_prob, swot_consistency, dr_ev, '双选'
+                None, dr_prob, swot_consistency, dr_ev, '双选', confidence_points=15
             ))
     
     # 4. 纯方向投注 (仅当与HAD方向不同时才添加)
     # Ultra 7.10: HAD未开盘时, 若pure_direction_bet实际是HHAD则与HHAD去重
     if pdb_option and not pdb_is_same:
-        pdb_odds = pdb.get('odds', 0)
+        pdb_odds = pdb.get('odds')
         pdb_prob = pdb.get('prob', 0)
-        pdb_ev = pdb.get('ev_pct', 0)
+        pdb_ev = pdb.get('ev_pct')
         pdb_sel_type = pdb.get('selection_type', '')
         pdb_market = pdb.get('market', 'HAD')
         # 若pure_direction_bet是HHAD且方向与HHAD主推相同, 跳过(避免重复)
@@ -440,12 +445,12 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
         html += f'<td>{m["away"]}</td>'
         if first:
             html += f'<td><span class="dir-tag {dir_class}">{first["name"]}</span></td>'
-            html += f'<td style="color:#f39c12">{first["odds"]}</td>'
+            html += f'<td style="color:#f39c12">{format_odds_display(first["odds"])}</td>'
         else:
             html += '<td>-</td><td>-</td>'
         if second:
             html += f'<td><span class="dir-tag" style="background:#1a2a3a;color:#3498db">{second["name"]}</span></td>'
-            html += f'<td style="color:#f39c12">{second["odds"]}</td>'
+            html += f'<td style="color:#f39c12">{format_odds_display(second["odds"])}</td>'
         else:
             html += '<td>-</td><td>-</td>'
         html += f'<td><span class="swot-tag {swot_class}">{swot_text}</span></td>'
@@ -531,14 +536,14 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
 <div class="rec-label">🥇 第一推荐</div>
 <div class="rec-main">
 <span class="rec-direction">{first["name"]}</span>
-<span class="rec-odds">@{first["odds"]}</span>
-<span class="rec-conf">{first["conf"]}</span>
+<span class="rec-odds">{format_odds_display(first["odds"])}</span>
+<span class="rec-conf">{first["conf"] or '星级缺失'}</span>
 </div>
 <div class="rec-details">
 <span class="rec-detail-item"><span class="rec-detail-label">概率:</span><span class="rec-detail-value">{first["prob"]:.1f}%</span></span>
 <span class="rec-detail-item"><span class="rec-detail-label">市场:</span><span class="rec-detail-value">{first["market"]}</span></span>
 <span class="rec-detail-item"><span class="rec-detail-label">类型:</span><span class="rec-detail-value">{first["coverage_type"]}</span></span>
-<span class="rec-detail-item"><span class="rec-detail-label">EV:</span><span class="rec-detail-value">{first["ev_pct"]:.1f}%</span></span>
+<span class="rec-detail-item"><span class="rec-detail-label">EV:</span><span class="rec-detail-value">{f'{first["ev_pct"]:.1f}%' if first['ev_pct'] is not None else '—'}</span></span>
 </div>
 <div class="rec-score">评分 {first["score"]}</div>
 </div>
@@ -550,14 +555,14 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
 <div class="rec-label">🥈 第二推荐</div>
 <div class="rec-main">
 <span class="rec-direction">{second["name"]}</span>
-<span class="rec-odds">@{second["odds"]}</span>
-<span class="rec-conf">{second["conf"]}</span>
+<span class="rec-odds">{format_odds_display(second["odds"])}</span>
+<span class="rec-conf">{second["conf"] or '星级缺失'}</span>
 </div>
 <div class="rec-details">
 <span class="rec-detail-item"><span class="rec-detail-label">概率:</span><span class="rec-detail-value">{second["prob"]:.1f}%</span></span>
 <span class="rec-detail-item"><span class="rec-detail-label">市场:</span><span class="rec-detail-value">{second["market"]}</span></span>
 <span class="rec-detail-item"><span class="rec-detail-label">类型:</span><span class="rec-detail-value">{second["coverage_type"]}</span></span>
-<span class="rec-detail-item"><span class="rec-detail-label">EV:</span><span class="rec-detail-value">{second["ev_pct"]:.1f}%</span></span>
+<span class="rec-detail-item"><span class="rec-detail-label">EV:</span><span class="rec-detail-value">{f'{second["ev_pct"]:.1f}%' if second['ev_pct'] is not None else '—'}</span></span>
 </div>
 <div class="rec-score">评分 {second["score"]}</div>
 </div>
@@ -592,7 +597,7 @@ body {{ font-family: 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; backgrou
         html += '<div style="margin-top:12px;font-size:12px;color:#666;">\n'
         html += '所有选项评分: '
         for opt in m['all_options']:
-            html += f'{opt["name"]}@{opt["odds"]}({opt["score"]}) | '
+            html += f'{opt["name"]}{format_odds_display(opt["odds"])}({opt["score"]}) | '
         html += '</div>\n'
         
         html += '</div>\n'  # end match-body
@@ -624,11 +629,12 @@ def main():
         print(f"  SWOT: {m['swot_lean']} 调整:{m['swot_adjust']}")
         if m['first']:
             f = m['first']
-            print(f"  🥇 第一: {f['name']} @{f['odds']} {f['conf']} P={f['prob']:.1f}% 评分={f['score']}")
+            print(f"  🥇 第一: {f['name']} {format_odds_display(f['odds'])} {f['conf'] or '星级缺失'} P={f['prob']:.1f}% 评分={f['score']}")
         if m['second']:
             s = m['second']
-            print(f"  🥈 第二: {s['name']} @{s['odds']} {s['conf']} P={s['prob']:.1f}% 评分={s['score']}")
-        all_opts = ' | '.join('{}@{}({})'.format(o['name'], o['odds'], o['score']) for o in m['all_options'])
+            print(f"  🥈 第二: {s['name']} {format_odds_display(s['odds'])} {s['conf'] or '星级缺失'} P={s['prob']:.1f}% 评分={s['score']}")
+        all_opts = ' | '.join('{}{}({})'.format(
+            o['name'], format_odds_display(o['odds']), o['score']) for o in m['all_options'])
         print(f"  全部选项: {all_opts}")
     
     # Ultra 8.2: 不再生成HTML, 直接调用 gen_pred_pdf 生成手机优化PDF (详细卡片格式)
