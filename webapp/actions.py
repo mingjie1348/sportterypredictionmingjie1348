@@ -198,6 +198,17 @@ def _build_teamnames(params):
             f'队名维护 {alias} → {canon}')
 
 
+def _build_discover(_params):
+    return (_python('scripts/discover_batches.py'), '自动发现竞彩在售批次')
+
+
+def _build_publish(params):
+    cmd = _python('scripts/publish_site.py')
+    if _flag(params, 'dry_run'):
+        cmd.append('--dry-run')
+    return cmd, '发布数据产物并触发 Pages 部署'
+
+
 ACTIONS = {
     'predict': {
         'label': '预测', 'group': '核心流程', 'builder': _build_predict,
@@ -309,6 +320,18 @@ ACTIONS = {
             {'name': 'canon', 'label': '标准队名', 'type': 'text', 'required': True},
             {'name': 'alias', 'label': '别名', 'type': 'text', 'required': True},
             {'name': 'source', 'label': '来源', 'type': 'text', 'default': 'leisu'},
+        ],
+    },
+    'discover': {
+        'label': '发现批次', 'group': '数据', 'builder': _build_discover,
+        'desc': '调用体彩 API 发现当前在售批次, 标记尚未预测的批次',
+        'fields': [],
+    },
+    'publish': {
+        'label': '发布到 Pages', 'group': '产出', 'builder': _build_publish,
+        'desc': '提交数据产物并推送到 main, 触发 GitHub Pages 自动部署 (只提交白名单数据)',
+        'fields': [
+            {'name': 'dry_run', 'label': '仅检查不发布', 'type': 'checkbox'},
         ],
     },
 }

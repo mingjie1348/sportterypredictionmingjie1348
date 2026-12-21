@@ -31,6 +31,7 @@ if __package__ in (None, ''):
 
 from webapp import actions, store  # noqa: E402
 from webapp.jobs import JobError, JobLimitError, JobManager  # noqa: E402
+from webapp.scheduler import Scheduler, SchedulerError  # noqa: E402
 from storage.health import run_health  # noqa: E402
 
 MAX_BODY = 1_000_000
@@ -106,6 +107,8 @@ class App:
         self.allowed_hosts = frozenset(name.rstrip('.').lower() for name in names)
         self.allow_any_host = allow_any_host
         self.jobs = JobManager(self.root)
+        self.scheduler = Scheduler(self.root, self.jobs)
+        self.scheduler.start()
         self.version = store.engine_version()
         self._readiness_lock = threading.Lock()
         self._readiness_cache = None
@@ -131,9 +134,12 @@ class App:
 
     def shutdown(self):
         try:
-            self.jobs.stop_all()
+            self.scheduler.shutdown()
         finally:
-            self.jobs.close()
+            try:
+                self.jobs.stop_all()
+            finally:
+                self.jobs.close()
 
 
 def _handler_factory(app):
@@ -196,6 +202,8 @@ def _handler_factory(app):
                 '/api/health', '/api/readiness', '/api/overview', '/api/actions',
                 '/api/jobs', '/api/predictions', '/api/prediction', '/api/outputs',
                 '/api/db', '/api/datafiles', '/api/datafile', '/download', '/view',
+                '/api/scheduler', '/api/scheduler/config', '/api/scheduler/runs',
+                '/api/scheduler/run', '/api/scheduler/stop',
             }:
                 return path
             if path.startswith('/api/jobs/'):
@@ -388,6 +396,12 @@ def _handler_factory(app):
                     return self._json(store.db_overview())
                 if path == '/api/datafiles':
                     return self._json({'items': store.list_data_files()})
+                if path == '/api/scheduler':
+                    return self._json(app.scheduler.status())
+                if path == '/api/scheduler/config':
+                    return self._json(app.scheduler.get_config())
+                if path == '/api/scheduler/runs':
+                    return self._json({'runs': store.list_scheduler_runs()})
                 if path == '/api/datafile':
                     name = (query.get('name') or [''])[0]
                     if not name or '/' in name or '\\' in name or name.startswith('.'):
@@ -489,9 +503,21 @@ def _handler_factory(app):
                         return self._error(409, '备份未执行 (库不存在或备份已关闭)',
                                    'backup_unavailable')
                     return self._json({'backup': result})
+                if path == '/api/scheduler/config':
+                    payload = self._body()
+                    return self._json(app.scheduler.update_config(payload))
+                if path == '/api/scheduler/run':
+                    payload = self._body()
+                    return self._json(app.scheduler.run_now(
+                        task_id=payload.get('task_id'), stage=payload.get('stage'),
+                        dry_run=payload.get('dry_run')), status=201)
+                if path == '/api/scheduler/stop':
+                    return self._json(app.scheduler.stop())
                 return self._error(404, '未找到')
             except actions.ValidationError as exc:
                 self._error(400, str(exc))
+            except SchedulerError as exc:
+                self._error(409, str(exc))
             except JobLimitError as exc:
                 self._error(429, str(exc))
             except JobError as exc:

@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""自动发现竞彩当前在售批次 — 供全自动流水线使用。
+
+调用体彩官方 Calculator API (与 v215_e2e.py 同源, 不受 WAF 拦截), 解析出
+当前在售的所有销售批次 (按 matchNumDate = YYMMDD 编号日期分组), 并与已有的
+pred_*.json 比对, 输出尚未预测的批次清单。
+
+产出: predictions/discovered_batches.json
+  {
+    "generated_at": "...",
+    "api_ok": true,
+    "batches": [
+      {"num_date": "261121", "weekday": "周六", "n_matches": 18,
+       "match_keys": ["周六001", ...], "already_predicted": false,
+       "pred_file": null}
+    ],
+    "pending": ["261121", ...]   # 尚未预测的批次编号日期
+  }
+
+用法:
+    python scripts/discover_batches.py            # 写 discovered_batches.json
+    python scripts/discover_batches.py --stdout   # 仅打印 JSON, 不写文件
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PRED_DIR = ROOT / 'predictions'
+OUT_FILE = PRED_DIR / 'discovered_batches.json'
+
+API = ("https://webapi.sporttery.cn/gateway/uniform/football/"
+       "getMatchCalculatorV1.qry?poolCode=hhad,had&channel=c")
+HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                  '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Referer': 'https://www.sporttery.cn/jc/jsq/zqspf/',
+    'Accept': 'application/json',
+}
+PRED_FILE_RE = re.compile(r'^pred_(\d{6})_')
+
+
+def _fetch():
+    """请求 Calculator API, 返回 (data, error)。"""
+    try:
+        import requests
+    except ImportError:
+        return None, 'requests 未安装'
+    last_err = ''
+    for attempt in range(3):
+        try:
+            resp = requests.get(API, headers=HEADERS, timeout=15)
+            if resp.status_code == 200:
+                payload = resp.json()
+                value = payload.get('value')
+                if not isinstance(value, dict):
+                    return None, 'API 响应缺少 value 对象'
+                return value, None
+            last_err = f'HTTP {resp.status_code}'
+        except Exception as exc:  # noqa: BLE001 - 网络异常统一降级
+            last_err = str(exc)[:120]
+        if attempt < 2:
+            import time
+            time.sleep(2 * (attempt + 1))
+    return None, last_err or '未知错误'
+
+
+def _predicted_dates():
+    """扫描已有预测文件, 返回 {编号日期: 文件名}。"""
+    found = {}
+    for path in PRED_DIR.glob('pred_*.json'):
+        m = PRED_FILE_RE.match(path.name)
+        if m:
+            found[m.group(1)] = path.name
+    return found
+
+
+def discover():
+    """返回发现结果 dict。"""
+    value, error = _fetch()
+    result = {
+        'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'api_ok': error is None,
+        'error': error,
+        'batches': [],
+        'pending': [],
+    }
+    if error is not None:
+        return result
+
+    grouped = defaultdict(lambda: {'keys': [], 'weekdays': set()})
+    for group in value.get('matchInfoList') or []:
+        weekday = str(group.get('weekday', '') or '')
+        for sub in group.get('subMatchList') or []:
+            num_date = str(sub.get('matchNumDate', '') or '').strip()
+            match_num = str(sub.get('matchNum', '') or '').strip()[-3:]
+            if not re.fullmatch(r'\d{6}', num_date) or not match_num:
+                continue
+            key = f'{weekday}{match_num}'
+            bucket = grouped[num_date]
+            bucket['keys'].append(key)
+            if weekday:
+                bucket['weekdays'].add(weekday)
+
+    predicted = _predicted_dates()
+    for num_date in sorted(grouped, reverse=True):
+        bucket = grouped[num_date]
+        keys = sorted(set(bucket['keys']))
+        pred_file = predicted.get(num_date)
+        result['batches'].append({
+            'num_date': num_date,
+            'weekday': '/'.join(sorted(bucket['weekdays'])),
+            'n_matches': len(keys),
+            'match_keys': keys,
+            'already_predicted': pred_file is not None,
+            'pred_file': pred_file,
+        })
+        if pred_file is None:
+            result['pending'].append(num_date)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='自动发现竞彩在售批次')
+    parser.add_argument('--stdout', action='store_true', help='仅打印 JSON, 不写文件')
+    args = parser.parse_args(argv)
+
+    result = discover()
+    text = json.dumps(result, ensure_ascii=False, indent=2)
+    if not args.stdout:
+        OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        OUT_FILE.write_text(text, encoding='utf-8')
+    print(text)
+
+    if not result['api_ok']:
+        print(f'[discover] API 不可用: {result["error"]}', file=sys.stderr)
+        return 2
+    print(f'[discover] 批次 {len(result["batches"])} 个, 待预测 {len(result["pending"])} 个',
+          file=sys.stderr)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

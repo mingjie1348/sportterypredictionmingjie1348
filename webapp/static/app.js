@@ -15,6 +15,7 @@ const state = {
   selectedAction: null,
   busy: false,
   readinessLoading: false,
+  sched: null,
 };
 
 const KIND_LABEL = { pred_pdf: '预测 PDF', verify: '验证报告', bet_guide: '投注指南', v2: 'V2 影子报告' };
@@ -152,6 +153,7 @@ function showTab(name) {
     view.classList.toggle('active', view.id === `view-${name}`);
   });
   if (name === 'overview') loadOverview();
+  if (name === 'auto') loadScheduler();
   if (name === 'jobs') { loadActions().then(() => loadJobs()); }
   if (name === 'artifacts') loadArtifacts();
   if (name === 'data') loadData();
@@ -821,6 +823,183 @@ setInterval(async () => {
   if (!document.getElementById('view-overview').classList.contains('active')) return;
   await loadReadiness();
 }, 60000);
+
+/* ---------------- 自动化调度 ---------------- */
+
+function renderScheduler(st) {
+  state.sched = st;
+  const on = !!st.enabled;
+  const stateEl = $('sched-state');
+  stateEl.textContent = on ? '全自动已启用' : '全自动已关闭';
+  stateEl.className = 'big ' + (on ? 'on' : 'off');
+  const toggle = $('sched-toggle');
+  toggle.classList.toggle('on', on);
+  toggle.textContent = on ? '关闭全自动' : '启用全自动';
+
+  const running = !!st.running;
+  $('sched-sub').textContent = running
+    ? `流水线运行中: ${st.active_task || ''} (${st.active_run_id || ''})`
+    : (on ? '调度器运行中, 按计划自动执行' : '开启后将按计划自动执行预测与回测');
+
+  const last = st.last_run || {};
+  const nextBits = [];
+  for (const [tid, t] of Object.entries(st.next_run || {})) {
+    if (t) nextBits.push(`${tid}: ${t}`);
+  }
+  $('sched-next').textContent = nextBits.length ? '下次: ' + nextBits.join(' | ') : '暂无计划';
+
+  // 任务卡片
+  const box = $('sched-tasks');
+  clear(box);
+  const tasks = st.tasks || [];
+  if (!tasks.length) {
+    box.append(el('div', { class: 'empty' }, '暂无任务配置'));
+  }
+  for (const t of tasks) {
+    const isDaily = t.mode !== 'interval';
+    const timeInput = el('input', {
+      type: isDaily ? 'time' : 'number',
+      value: isDaily ? (t.time || '12:00') : String(t.interval_hours || 12),
+      min: isDaily ? null : '1', max: isDaily ? null : '168',
+      step: isDaily ? null : '1',
+      title: isDaily ? '每日执行时间' : '间隔小时数',
+      dataset: { field: isDaily ? 'time' : 'interval_hours', id: t.id },
+    });
+    const modeSel = el('select', {
+      title: '执行模式', dataset: { field: 'mode', id: t.id },
+      onchange: () => loadScheduler(), // 模式变更需重渲染输入类型
+    }, [
+      el('option', { value: 'daily', text: '每日', selected: isDaily }),
+      el('option', { value: 'interval', text: '间隔', selected: !isDaily }),
+    ]);
+    const enSel = el('select', {
+      title: '任务开关', dataset: { field: 'enabled', id: t.id },
+    }, [
+      el('option', { value: '1', text: '启用', selected: !!t.enabled }),
+      el('option', { value: '0', text: '停用', selected: !t.enabled }),
+    ]);
+    const runBtn = el('button', {
+      class: 'ghost-btn small', text: '立即运行',
+      onclick: async () => {
+        try {
+          const r = await api('/api/scheduler/run', {
+            method: 'POST', json: { task_id: t.id },
+          });
+          toast(`已启动 ${r.stage} (${r.run_id})`);
+          setTimeout(loadScheduler, 800);
+        } catch (e) { handleError(e); }
+      },
+    });
+    const card = el('div', { class: 'sched-task' }, [
+      el('div', {}, [
+        el('div', { class: 't-name' }, t.label || t.id),
+        el('div', { class: 't-meta' },
+          `阶段: ${t.stage} · ${t.dry_run ? '试运行(不推送)' : '自动发布到 Pages'}`),
+      ]),
+      el('div', {}, [el('div', { class: 't-meta' }, '执行模式'), modeSel]),
+      el('div', {}, [
+        el('div', { class: 't-meta' }, isDaily ? '每日时间' : '间隔(小时)'),
+        timeInput,
+      ]),
+      el('div', { class: 't-actions' }, [enSel, runBtn]),
+    ]);
+    box.append(card);
+  }
+
+  // 保存按钮 (收集变更)
+  box.append(el('div', { style: 'padding:2px 15px 14px' },
+    el('button', { class: 'primary-btn', text: '保存任务配置', onclick: saveSchedulerConfig })));
+
+  // 运行历史
+  renderSchedulerRuns();
+}
+
+async function loadScheduler() {
+  try {
+    const st = await api('/api/scheduler');
+    renderScheduler(st);
+  } catch (e) { handleError(e); }
+}
+
+async function saveSchedulerConfig() {
+  const tasks = [];
+  document.querySelectorAll('#sched-tasks [data-field]').forEach((node) => {
+    const { field, id } = node.dataset;
+    let task = tasks.find((t) => t.id === id);
+    if (!task) { task = { id }; tasks.push(task); }
+    let v = node.value;
+    if (field === 'enabled') v = v === '1';
+    else if (field === 'interval_hours') v = Number(v);
+    task[field] = v;
+  });
+  try {
+    await api('/api/scheduler/config', { method: 'POST', json: { tasks } });
+    toast('任务配置已保存');
+    await loadScheduler();
+  } catch (e) { handleError(e); }
+}
+
+async function renderSchedulerRuns() {
+  let runs = [];
+  try {
+    const data = await api('/api/scheduler/runs');
+    runs = data.runs || [];
+  } catch (e) { /* 表格留空 */ }
+  const table = $('sched-runs');
+  clear(table);
+  $('sched-runs-hint').textContent = `共 ${runs.length} 条`;
+  if (!runs.length) {
+    table.append(el('tr', {}, el('td', { colspan: '5', class: 'empty' }, '暂无运行记录')));
+    return;
+  }
+  table.append(el('tr', {}, [
+    el('th', { text: '运行ID' }), el('th', { text: '阶段' }),
+    el('th', { text: '状态' }), el('th', { text: '开始时间' }),
+    el('th', { text: '步骤' }),
+  ]));
+  for (const run of runs) {
+    const steps = (run.steps || []).map((s) =>
+      `${s.label}:${s.status === 'done' ? '✓' : '✗'}`).join(' ');
+    table.append(el('tr', {}, [
+      el('td', { class: 'mono', text: run.run_id || '—' }),
+      el('td', { text: run.stage || '—' }),
+      el('td', {}, el('span', {
+        class: 'run-badge run-' + (run.status || 'failed'),
+        text: run.status === 'done' ? '成功' : run.status === 'failed' ? '失败' : run.status,
+      })),
+      el('td', { text: run.started_at || '—' }),
+      el('td', { class: 'run-steps', text: steps || '—' }),
+    ]));
+  }
+}
+
+$('sched-toggle').addEventListener('click', async () => {
+  const on = !!(state.sched && state.sched.enabled);
+  try {
+    await api('/api/scheduler/config', { method: 'POST', json: { enabled: !on } });
+    toast(on ? '全自动已关闭' : '全自动已启用');
+    await loadScheduler();
+  } catch (e) { handleError(e); }
+});
+$('sched-run-new').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/scheduler/run', {
+      method: 'POST', json: { stage: 'forecast' },
+    });
+    toast(`已启动赛前预测 (${r.run_id})`);
+    setTimeout(loadScheduler, 800);
+  } catch (e) { handleError(e); }
+});
+$('sched-run-review').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/scheduler/run', {
+      method: 'POST', json: { stage: 'review' },
+    });
+    toast(`已启动赛后回测 (${r.run_id})`);
+    setTimeout(loadScheduler, 800);
+  } catch (e) { handleError(e); }
+});
+$('sched-refresh').addEventListener('click', loadScheduler);
 
 /* ---------------- 启动 ---------------- */
 loadOverview();

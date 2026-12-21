@@ -15,6 +15,7 @@ import html
 import json
 import re
 import shutil
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -138,6 +139,125 @@ def collect_predictions():
     return batches
 
 
+def collect_backtest():
+    """提取回测/验证结果: 验证统计趋势 + V2 影子回测 + 复查结论。
+
+    只读数据库与 JSON, 全部做类型转换与长度裁剪, 不把原始大字段带进页面。
+    """
+    result = {'verify': [], 'verify_summary': {}, 'v2': [], 'recheck': [],
+              'available': False}
+
+    # ---- 1. regression.db 的 verify_stats (按验证日聚合) ----
+    db_path = PRED_DIR / 'regression.db'
+    if db_path.is_file():
+        try:
+            conn = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
+            conn.row_factory = sqlite3.Row
+            try:
+                rows = conn.execute(
+                    'SELECT verify_date, total, has_pred, had_hits, had_rate, '
+                    'hhad_rate, avg_roi, avg_rps, guide_rate, primary_rate, '
+                    'brier_score, engine_version '
+                    'FROM verify_stats WHERE has_pred > 0 '
+                    'ORDER BY verify_date DESC LIMIT 40').fetchall()
+                for r in rows:
+                    result['verify'].append({
+                        'date': _text(r['verify_date'], 16),
+                        'total': int(r['total'] or 0),
+                        'has_pred': int(r['has_pred'] or 0),
+                        'had_rate': round(float(r['had_rate']), 1)
+                        if r['had_rate'] is not None else None,
+                        'hhad_rate': round(float(r['hhad_rate']), 1)
+                        if r['hhad_rate'] is not None else None,
+                        'roi': round(float(r['avg_roi']), 2)
+                        if r['avg_roi'] is not None else None,
+                        'rps': round(float(r['avg_rps']), 4)
+                        if r['avg_rps'] is not None else None,
+                        'guide_rate': round(float(r['guide_rate']), 1)
+                        if r['guide_rate'] is not None else None,
+                        'primary_rate': round(float(r['primary_rate']), 1)
+                        if r['primary_rate'] is not None else None,
+                        'brier': round(float(r['brier_score']), 4)
+                        if r['brier_score'] is not None else None,
+                    })
+                # 汇总 (加权命中率 = 命中数/场次; 用近 N 批的算术均值展示趋势)
+                valid = [v for v in result['verify'] if v['had_rate'] is not None]
+                rates = [v['had_rate'] for v in valid]
+                rois = [v['roi'] for v in result['verify'] if v['roi'] is not None]
+                result['verify_summary'] = {
+                    'batches': len(result['verify']),
+                    'matches': sum(v['has_pred'] for v in result['verify']),
+                    'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
+                    'best_rate': max(rates) if rates else None,
+                    'avg_roi': round(sum(rois) / len(rois), 2) if rois else None,
+                }
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            pass
+
+    # ---- 2. v2_backtest.json (市场基线 vs 影子模型) ----
+    v2_path = PRED_DIR / 'v2_backtest.json'
+    if v2_path.is_file():
+        try:
+            data = json.loads(v2_path.read_text(encoding='utf-8'))
+            for res in (data.get('results') or [])[:6]:
+                if not isinstance(res, dict):
+                    continue
+                scores = res.get('scores') or {}
+                score_map = {}
+                for name, payload in scores.items():
+                    if isinstance(payload, dict):
+                        score_map[name] = {
+                            'logloss': _num(payload.get('logloss')),
+                            'rps': _num(payload.get('rps')),
+                            'accuracy': _num(payload.get('accuracy')),
+                        }
+                result['v2'].append({
+                    'market': _text(res.get('market'), 8),
+                    'n': int(res.get('n') or 0),
+                    'verdict': _text(res.get('verdict'), 200),
+                    'gate_passed': bool(res.get('historical_gate_passed')),
+                    'scores': score_map,
+                })
+        except (OSError, ValueError):
+            pass
+
+    # ---- 3. recheck_report.json (复查四步) ----
+    rc_path = PRED_DIR / 'recheck_report.json'
+    if rc_path.is_file():
+        try:
+            data = json.loads(rc_path.read_text(encoding='utf-8'))
+            step_labels = {
+                'trap_stats': '陷阱实测', 'shadow_ab': '影子评估',
+                'selection': '选场口径', 'calibration': '概率校准',
+            }
+            for key, payload in (data.get('steps') or {}).items():
+                if not isinstance(payload, dict):
+                    continue
+                result['recheck'].append({
+                    'label': step_labels.get(key, key),
+                    'ok': bool(payload.get('ok')),
+                    'elapsed_s': _num(payload.get('elapsed_s')),
+                })
+            result['recheck_generated'] = _text(data.get('generated_at'), 24)
+        except (OSError, ValueError):
+            pass
+
+    result['available'] = bool(result['verify'] or result['v2'] or result['recheck'])
+    return result
+
+
+def _num(value):
+    """安全转 float (保留两位), 失败返回 None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return round(float(value), 4)
+    except (TypeError, ValueError):
+        return None
+
+
 def collect_reports(out_dir):
     """收集并复制报告, 返回报告索引。"""
     reports = []
@@ -241,6 +361,27 @@ tr:last-child td{border-bottom:none}
 .reports{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .report{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow);text-decoration:none;color:inherit;display:block;transition:transform .15s,border-color .15s}
 .report:hover{transform:translateY(-2px);border-color:var(--brand)}
+.bt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.bt-kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:15px 16px;box-shadow:var(--shadow)}
+.bt-kpi .v{font-size:24px;font-weight:800;color:var(--brand)}
+.bt-kpi .v.pos{color:var(--ok)}.bt-kpi .v.neg{color:#dc2626}
+.bt-kpi .k{font-size:12px;color:var(--sub);margin-top:3px}
+.bt-panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow);margin-bottom:16px;overflow-x:auto}
+.trend{display:flex;align-items:flex-end;gap:6px;height:150px;padding:8px 0 26px;position:relative;min-width:520px}
+.trend .bar{flex:1;min-width:14px;background:linear-gradient(180deg,var(--brand2),var(--brand));border-radius:5px 5px 0 0;position:relative;transition:opacity .15s;cursor:default}
+.trend .bar:hover{opacity:.75}
+.trend .bar span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--sub);white-space:nowrap}
+.trend .bar em{position:absolute;bottom:-22px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--sub);font-style:normal;white-space:nowrap}
+.trend .axis{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
+.bt-table{width:100%;min-width:560px}
+.v2-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.v2-card{border:1px solid var(--line);border-radius:10px;padding:14px}
+.v2-card h4{font-size:14px;margin-bottom:8px}
+.v2-row{display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px dashed var(--line)}
+.v2-row:last-child{border-bottom:none}
+.v2-row b{color:var(--ink)}
+.chip-ok{display:inline-block;font-size:10px;background:rgba(22,163,74,.12);color:var(--ok);border-radius:999px;padding:2px 8px;font-weight:700}
+.chip-no{display:inline-block;font-size:10px;background:rgba(217,119,6,.12);color:var(--warn);border-radius:999px;padding:2px 8px;font-weight:700}
 .report .r-t{font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .report .r-m{font-size:11.5px;color:var(--sub);margin-top:5px}
 .empty{text-align:center;color:var(--sub);padding:40px;font-size:14px}
@@ -290,6 +431,63 @@ footer{text-align:center;color:var(--sub);font-size:12px;padding:24px 0 40px;bor
         '<div class="r-m"><span class="pill">'+esc(r.category)+'</span> &nbsp;'+esc(r.mtime)+'</div></a>'
     }).join('')
   }
+  function num(v,d){return v==null?'-':Number(v).toFixed(d==null?1:d)}
+  function renderBacktest(bt){
+    var box=document.getElementById('backtest');
+    if(!bt||!bt.available){box.innerHTML='<div class="empty">暂无回测/验证数据</div>';return}
+    var vs=bt.verify_summary||{}, html='';
+    // KPI
+    html+='<div class="bt-grid">'+
+      '<div class="bt-kpi"><div class="v">'+num(vs.batches,0)+'</div><div class="k">验证批次</div></div>'+
+      '<div class="bt-kpi"><div class="v">'+num(vs.matches,0)+'</div><div class="k">验证场次</div></div>'+
+      '<div class="bt-kpi"><div class="v">'+num(vs.avg_rate)+'%</div><div class="k">平均胜平负命中率</div></div>'+
+      '<div class="bt-kpi"><div class="v '+(vs.avg_roi>=0?'pos':'neg')+'">'+num(vs.avg_roi,1)+'%</div><div class="k">平均 ROI</div></div>'+
+      '</div>';
+    // 命中率趋势柱状图 (近 20 批)
+    var trend=(bt.verify||[]).slice(0,20).reverse();
+    if(trend.length){
+      var max=Math.max.apply(null,trend.map(function(v){return v.had_rate||0}).concat([1]));
+      html+='<div class="bt-panel"><div class="r-t" style="margin-bottom:10px">胜平负命中率趋势 (近 '+trend.length+' 批)</div><div class="trend">'+
+        '<div class="axis" style="top:'+(150-150*0.6)+'px"></div>'+
+        trend.map(function(v){
+          var h=Math.max(3,Math.round((v.had_rate||0)/max*130));
+          return '<div class="bar" style="height:'+h+'px" title="'+esc(v.date)+': '+num(v.had_rate)+'%">'+
+            '<span>'+num(v.had_rate,0)+'</span><em>'+esc((v.date||'').slice(5))+'</em></div>'
+        }).join('')+'</div></div>';
+      // 明细表
+      html+='<div class="bt-panel"><div class="r-t" style="margin-bottom:10px">验证明细</div><table class="bt-table"><thead><tr>'+
+        '<th>验证日</th><th>场次</th><th>HAD命中</th><th>HHAD命中</th><th>ROI</th><th>RPS</th><th>主推命中</th></tr></thead><tbody>'+
+        (bt.verify||[]).slice(0,20).map(function(v){
+          return '<tr><td>'+esc(v.date)+'</td><td>'+v.has_pred+'</td><td>'+num(v.had_rate)+'%</td>'+
+            '<td>'+num(v.hhad_rate)+'%</td><td>'+num(v.roi,1)+'%</td><td>'+num(v.rps,3)+'</td>'+
+            '<td>'+num(v.primary_rate)+'%</td></tr>'
+        }).join('')+'</tbody></table></div>';
+    }
+    // V2 影子回测
+    if((bt.v2||[]).length){
+      html+='<div class="r-t" style="margin:22px 0 10px">V2 时间外回测 (市场基线 vs 影子模型)</div><div class="v2-grid">'+
+        bt.v2.map(function(v){
+          var sc=v.scores||{}, row=function(k,label){
+            var o=sc[k]; return o?'<div class="v2-row"><span>'+label+'</span><b>RPS '+num(o.rps,3)+' · LL '+num(o.logloss,3)+'</b></div>':''
+          };
+          return '<div class="v2-card"><h4>'+esc(v.market)+' <span class="'+(v.gate_passed?'chip-ok':'chip-no')+'">'+
+            (v.gate_passed?'门控通过':'维持基线')+'</span></h4>'+
+            '<div class="v2-row"><span>OOS 样本</span><b>'+fmtN(v.n)+'</b></div>'+
+            row('market','市场基线')+row('model','影子模型')+row('blend','融合模型')+
+            '<div style="font-size:11px;color:var(--sub);margin-top:8px">'+esc(v.verdict)+'</div></div>'
+        }).join('')+'</div>';
+    }
+    // 复查四步
+    if((bt.recheck||[]).length){
+      html+='<div class="bt-panel" style="margin-top:16px"><div class="r-t" style="margin-bottom:8px">定期复查'+
+        (bt.recheck_generated?' · '+esc(bt.recheck_generated):'')+'</div><div style="display:flex;gap:10px;flex-wrap:wrap">'+
+        bt.recheck.map(function(r){
+          return '<span class="'+(r.ok?'chip-ok':'chip-no')+'">'+esc(r.label)+'</span>'
+        }).join('')+'</div></div>';
+    }
+    box.innerHTML=html
+  }
+  function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function apply(){
     var q=(document.getElementById('q').value||'').trim().toLowerCase();
     var league=document.getElementById('league').value;
@@ -312,6 +510,7 @@ footer{text-align:center;color:var(--sub);font-size:12px;padding:24px 0 40px;bor
   document.getElementById('q').addEventListener('input',apply);
   sel.addEventListener('change',apply);
   renderReports(reports);
+  renderBacktest(DATA.backtest);
   apply();
   document.getElementById('gen-time').textContent=DATA.generatedAt||'';
 })();
@@ -357,10 +556,13 @@ def render_index(out_dir, payload):
   </div>
   <div id="batches"></div>
 
+  <div class="sec">回测与验证</div>
+  <div id="backtest"></div>
+
   <div class="sec">分析报告</div>
   <div class="reports" id="reports"></div>
 </main>
-<footer class="wrap">生成时间：<span id="gen-time"></span> · 本页为静态归档，数据截至最近一次代码推送</footer>
+<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 数据截至最近一次发布</footer>
 <script type="application/json" id="site-data">{raw}</script>
 <script src="assets/app.js"></script>
 </body>
@@ -383,11 +585,13 @@ def build(out_dir):
 
     batches = collect_predictions()
     reports = collect_reports(out_dir)
+    backtest = collect_backtest()
     payload = {
         'siteName': '竞彩预测数据中心',
         'generatedAt': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
         'batches': batches,
         'reports': reports,
+        'backtest': backtest,
     }
     write_assets(out_dir)
     render_index(out_dir, payload)

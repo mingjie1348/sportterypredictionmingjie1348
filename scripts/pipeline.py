@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""全自动流水线编排器 — 串行执行发现→预测→验证→回测→构建→发布。
+
+按阶段(stage)组织, 每个阶段是若干步骤的有序组合, 步骤之间传递轻量上下文
+(如发现批次后把新批次号传给 predict)。所有步骤均为子进程调用现有 CLI 脚本,
+不绕过业务脚本本身, 也不改动铁律。
+
+阶段:
+  forecast  赛前: discover → predict → guide → build → publish
+  review    赛后: verify → recheck → v2_backtest → build → publish
+  full      全量: forecast + review 的完整步骤 (耗时较长, 手动触发用)
+
+每步记录: 命令、起止时间、退出码、日志尾部。整体状态写入
+  outputs/scheduler/runs/<run_id>.json   (结构化结果)
+  outputs/scheduler/runs/<run_id>.log    (合并日志)
+
+用法:
+    python scripts/pipeline.py --stage forecast
+    python scripts/pipeline.py --stage review
+    python scripts/pipeline.py --stage full --dry-run
+    python scripts/pipeline.py --stage forecast --date 261121
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # 脚本独立运行时也能 import webapp
+RUNS_DIR = ROOT / 'outputs' / 'scheduler' / 'runs'
+DISCOVER_FILE = ROOT / 'predictions' / 'discovered_batches.json'
+
+# 阶段 → 步骤列表 (step: action id, 可选条件/参数)
+STAGES = {
+    'forecast': ['discover', 'predict', 'guide', 'build', 'publish'],
+    'review': ['verify', 'recheck', 'v2_backtest', 'build', 'publish'],
+    'full': ['discover', 'predict', 'guide', 'verify', 'recheck',
+             'v2_backtest', 'build', 'publish'],
+}
+
+STEP_LABELS = {
+    'discover': '发现在售批次',
+    'predict': '预测新批次',
+    'guide': '生成投注指南',
+    'verify': '验证赛果',
+    'recheck': '定期复查',
+    'v2_backtest': 'V2 时间外回测',
+    'build': '构建静态门户',
+    'publish': '发布到 Pages',
+}
+
+# 单步超时 (秒); 回测/重训类给足时间
+STEP_TIMEOUT = {
+    'discover': 90, 'predict': 1800, 'guide': 300, 'verify': 1800,
+    'recheck': 900, 'v2_backtest': 3600, 'build': 180, 'publish': 300,
+}
+
+
+def _python(script):
+    return [sys.executable, str(ROOT / script)]
+
+
+def _log_line(text, log_fh=None):
+    line = f'[{datetime.now().strftime("%H:%M:%S")}] {text}'
+    print(line, flush=True)
+    if log_fh:
+        log_fh.write(line + '\n')
+        log_fh.flush()
+
+
+def _newest_pending_batch():
+    """读取发现结果, 返回最新待预测批次号; 无则返回 None。"""
+    if not DISCOVER_FILE.is_file():
+        return None
+    try:
+        data = json.loads(DISCOVER_FILE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    pending = data.get('pending') or []
+    return pending[0] if pending else None
+
+
+def _command_for(step, ctx, dry_run):
+    """根据步骤与上下文生成命令列表 (复用 actions 白名单)。"""
+    from webapp import actions  # 延迟导入, 保证 scripts 目录可独立运行
+
+    if step == 'build':
+        return _python('scripts/build_site.py')
+    if step == 'predict':
+        params = dict(ctx.get('params') or {})
+        batch = ctx.get('batch')
+        if batch and not params.get('input'):
+            params['input'] = batch
+        if not params.get('input'):
+            # 未发现新批次: 用最新预测批次做更新, 保持流水线有产出
+            preds = sorted((ROOT / 'predictions').glob('pred_*.json'),
+                           key=lambda p: p.stat().st_mtime, reverse=True)
+            if preds:
+                import re
+                m = re.match(r'pred_(\d{6})_', preds[0].name)
+                params['input'] = m.group(1) if m else preds[0].stem
+            else:
+                params['input'] = datetime.now().strftime('%y%m%d')
+        params['mode'] = params.get('mode', 'predict')
+        cmd, _ = actions.build_command('predict', params)
+        return cmd
+    if step == 'verify':
+        params = dict(ctx.get('params') or {})
+        if not params.get('input'):
+            params['input'] = (ctx.get('date') or datetime.now().strftime('%y%m%d'))
+        cmd, _ = actions.build_command('verify', params)
+        return cmd
+    if step in ('discover', 'guide'):
+        cmd, _ = actions.build_command(step, {})
+        return cmd
+    if step == 'publish':
+        cmd, _ = actions.build_command('publish', {'dry_run': dry_run})
+        return cmd
+    # recheck / v2_backtest
+    cmd, _ = actions.build_command(step, {})
+    return cmd
+
+
+def run_stage(stage, dry_run=False, date=None, only=None, run_id=None):
+    """执行一个阶段, 返回结构化结果 dict。"""
+    steps = STAGES.get(stage)
+    if not steps:
+        raise ValueError(f'未知阶段: {stage}')
+    if only:
+        wanted = set(only)
+        steps = [s for s in steps if s in wanted]
+
+    run_id = run_id or (datetime.now().strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:6])
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = RUNS_DIR / f'{run_id}.log'
+    json_path = RUNS_DIR / f'{run_id}.json'
+
+    result = {
+        'run_id': run_id, 'stage': stage, 'dry_run': bool(dry_run),
+        'status': 'running', 'started_at': datetime.now().isoformat(timespec='seconds'),
+        'finished_at': None, 'steps': [],
+    }
+    ctx = {'batch': None, 'date': date, 'params': {}}
+
+    with open(log_path, 'w', encoding='utf-8') as log_fh:
+        _log_line(f'=== 流水线启动 stage={stage} run_id={run_id} dry_run={dry_run} ===', log_fh)
+        for step in steps:
+            entry = {
+                'step': step, 'label': STEP_LABELS.get(step, step),
+                'status': 'running', 'exit_code': None,
+                'started_at': datetime.now().isoformat(timespec='seconds'),
+                'finished_at': None, 'log_tail': '',
+            }
+            result['steps'].append(entry)
+            try:
+                cmd = _command_for(step, ctx, dry_run)
+            except Exception as exc:  # noqa: BLE001
+                entry['status'] = 'failed'
+                entry['log_tail'] = f'命令构建失败: {exc}'
+                entry['finished_at'] = datetime.now().isoformat(timespec='seconds')
+                _log_line(f'[{step}] 命令构建失败: {exc}', log_fh)
+                continue
+
+            _log_line(f'[{step}] $ {" ".join(cmd)}', log_fh)
+            env = os.environ.copy()
+            env.setdefault('PYTHONIOENCODING', 'utf-8')
+            env['PYTHONUNBUFFERED'] = '1'
+            env['SPORTTERY_WEB_JOB'] = '1'
+            timeout = STEP_TIMEOUT.get(step, 1800)
+            t0 = time.monotonic()
+            rc, output = -1, ''
+            # 子进程启动重试: Windows 上并发创建进程偶发 exit=5/资源争用,
+            # 短退避后重试一次, 避免整条流水线因瞬时故障中断。
+            for attempt in range(3):
+                try:
+                    proc = subprocess.run(
+                        cmd, cwd=str(ROOT), capture_output=True, text=True,
+                        encoding='utf-8', errors='replace', timeout=timeout, env=env)
+                    rc = proc.returncode
+                    output = (proc.stdout or '') + ('\n' + proc.stderr if proc.stderr else '')
+                    # exit=5 且无输出 = 进程未能真正启动 (非业务失败)
+                    if rc == 5 and not output.strip() and attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    rc = -9
+                    raw = exc.stdout or b''
+                    output = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
+                    output += f'\n[超时] 超过 {timeout}s'
+                    break
+                except OSError as exc:
+                    rc = -1
+                    output = f'启动失败: {exc}'
+                    if attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+
+            tail = output[-6000:]
+            entry['exit_code'] = rc
+            entry['finished_at'] = datetime.now().isoformat(timespec='seconds')
+            entry['elapsed_s'] = round(time.monotonic() - t0, 1)
+            entry['log_tail'] = tail
+            entry['status'] = 'done' if rc == 0 else 'failed'
+            _log_line(f'[{step}] {"完成" if rc == 0 else "失败"} '
+                      f'(exit={rc}, {entry["elapsed_s"]}s)', log_fh)
+            if tail.strip():
+                log_fh.write(tail + '\n')
+                log_fh.flush()
+
+            # 上下文传递: discover 后读取新批次, 供 predict 使用
+            if step == 'discover' and rc == 0:
+                ctx['batch'] = _newest_pending_batch()
+                _log_line(f'[{step}] 待预测批次: {ctx["batch"] or "无"}', log_fh)
+
+        result['status'] = ('done' if all(s['status'] == 'done' for s in result['steps'])
+                            else 'failed')
+        result['finished_at'] = datetime.now().isoformat(timespec='seconds')
+        _log_line(f'=== 流水线结束 status={result["status"]} ===', log_fh)
+
+    json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='全自动流水线编排器')
+    parser.add_argument('--stage', choices=list(STAGES), default='forecast')
+    parser.add_argument('--dry-run', action='store_true', help='发布步骤仅检查不推送')
+    parser.add_argument('--date', help='验证日期 (YYMMDD), 默认今天')
+    parser.add_argument('--only', help='仅执行指定步骤 (逗号分隔)')
+    parser.add_argument('--run-id', help='指定运行 ID (调度器传入, 便于日志对应)')
+    parser.add_argument('--json', action='store_true', help='以 JSON 输出结果')
+    args = parser.parse_args(argv)
+
+    only = [x.strip() for x in args.only.split(',') if x.strip()] if args.only else None
+    result = run_stage(args.stage, dry_run=args.dry_run, date=args.date, only=only,
+                       run_id=args.run_id)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        print(f'[pipeline] stage={result["stage"]} status={result["status"]} '
+              f'run_id={result["run_id"]}')
+        for s in result['steps']:
+            print(f'  {s["label"]}: {s["status"]} (exit={s["exit_code"]})')
+    return 0 if result['status'] == 'done' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

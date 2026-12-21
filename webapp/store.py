@@ -346,3 +346,35 @@ def engine_version():
         return ''
     m = re.search(r"^ENGINE_VERSION\s*=\s*'([^']+)'", text, re.M)
     return m.group(1) if m else ''
+
+
+def list_scheduler_runs(limit=30):
+    """列出调度器/流水线的运行记录 (结构化 JSON + 日志路径)。"""
+    runs_dir = OUT_DIR / 'scheduler' / 'runs'
+    if not runs_dir.is_dir():
+        return []
+    items = []
+    for path in sorted(runs_dir.glob('*.json'), key=lambda p: p.stat().st_mtime,
+                       reverse=True):
+        # 跳过 .scheduler.log 等非记录文件 (glob 已限定 .json)
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or 'run_id' not in data:
+            continue
+        log_path = path.with_suffix('.log')
+        if not log_path.is_file():
+            log_path = runs_dir / f'{path.stem}.scheduler.log'
+        items.append({
+            'run_id': data.get('run_id'),
+            'stage': data.get('stage'),
+            'status': data.get('status'),
+            'started_at': data.get('started_at'),
+            'finished_at': data.get('finished_at'),
+            'steps': data.get('steps', []),
+            'log': log_path.name if log_path.is_file() else None,
+        })
+        if len(items) >= limit:
+            break
+    return items

@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths:
       - 'predictions/pred_*.json'
+      - 'predictions/discovered_batches.json'
+      - 'predictions/v2_backtest.json'
+      - 'predictions/recheck_report.json'
       - 'outputs/bet_guide/**'
       - 'outputs/verify/**'
       - 'outputs/v2/**'

@@ -17,6 +17,7 @@
   </div>
   <nav class="tabs" id="tabs">
     <button class="tab active" data-tab="overview">总览</button>
+    <button class="tab" data-tab="auto">自动化</button>
     <button class="tab" data-tab="jobs">任务中心</button>
     <button class="tab" data-tab="artifacts">产物</button>
     <button class="tab" data-tab="data">数据管理</button>
@@ -28,6 +29,34 @@
 </header>
 
 <main>
+  <!-- 自动化 -->
+  <section class="view" id="view-auto">
+    <div class="sched-hero" id="sched-hero">
+      <div>
+        <div class="big off" id="sched-state">加载中…</div>
+        <div class="hint" id="sched-sub">全自动流水线调度器</div>
+      </div>
+      <div class="spacer"></div>
+      <button class="sched-toggle" id="sched-toggle">启用全自动</button>
+      <button class="ghost-btn" id="sched-run-new">立即预测</button>
+      <button class="ghost-btn" id="sched-run-review">立即回测</button>
+      <button class="ghost-btn" id="sched-refresh">刷新</button>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>定时任务</h2><span class="hint" id="sched-next"></span></div>
+      <div id="sched-tasks"></div>
+      <div class="sched-legend" style="padding:0 15px 14px">
+        · 赛前预测: 发现在售批次 → 预测 → 投注指南 → 构建门户 → 发布到 Pages<br>
+        · 赛后回测: 验证赛果 → 定期复查 → V2 时间外回测 → 构建门户 → 发布到 Pages<br>
+        · 同一时刻仅运行一条流水线; 关闭总开关后定时任务不再触发, 但仍可手动立即运行。
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>运行历史</h2><span class="hint" id="sched-runs-hint"></span></div>
+      <div class="table-wrap"><table class="data-table" id="sched-runs"></table></div>
+    </div>
+  </section>
+
   <!-- 总览 -->
   <section class="view active" id="view-overview">
     <div class="cards" id="ov-cards"></div>
