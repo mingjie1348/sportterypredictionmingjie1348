@@ -1,8 +1,10 @@
 name: deploy-pages
 
-# 全自动执行 + 上线 Page 合一的云端链路 (无需本地开机常驻):
-#   定时(schedule) / 数据推送 / 手动 → 云端跑流水线(发现→预测→指南→构建)
-#   → 数据产物回写 main → 构建静态门户 → 部署 GitHub Pages。
+# 全自动执行 + 上线 Page 合一的云端链路 (无需本地开机常驻, 纯数据库设计):
+#   定时(schedule) / 数据推送 / 手动 → 云端跑流水线(发现→预测→建库→构建)
+#   → 结构化快照回写 main → 构建静态门户(只读 portal.db) → 部署 GitHub Pages。
+# 门户不再生成/复制任何 HTML、PDF 报告文件; 所有数据汇入统一库 portal.db,
+# 站点只产出 index.html/404.html/assets/.nojekyll。
 # 境外 runner 访问中国境内辅助数据源多不可达, 故流水线用 --soft 容错:
 # 取数类步骤失败仅告警, build(纯标准库)必成, 保证每次都能产出并部署。
 # 数据回写用 GITHUB_TOKEN, 其推送不触发新工作流(GitHub 内置防循环), 加 [skip ci]
@@ -22,13 +24,8 @@ on:
       - 'predictions/recheck_report.json'
       - 'predictions/verify_stats_snapshot.json'
       - 'predictions/verify_details_snapshot.json'
-      - 'outputs/bet_guide/**'
-      - 'outputs/verify/**'
-      - 'outputs/v2/**'
-      - 'baseline/**'
-      - 'fusion-status-report/**'
-      - 'match-009-swot-analysis/**'
       - 'scripts/build_site.py'
+      - 'scripts/portal_db.py'
       - 'scripts/pipeline.py'
       - 'scripts/discover_batches.py'
       - 'scripts/publish_site.py'
@@ -72,8 +69,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install system CJK fonts
-        # 预测/指南脚本导入 pdf_fonts 时注册中文 TrueType 字体; reportlab 不支持
-        # Noto CJK 的 CFF 轮廓, 用文泉驿微米黑。
+        # 预测脚本链可能导入 pdf_fonts 注册中文 TrueType 字体; 保留以防依赖。
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-wqy-microhei
@@ -89,7 +85,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run auto pipeline
-        # cloud 阶段: discover → predict → guide → build, --soft 容错。
+        # cloud 阶段: discover → predict → portal(建库) → build, --soft 容错。
         # SKIP_NOWSCORE/QIUMIWU: 境外 runner 跳过中国境内辅助数据源, 避免长时间挂起。
         env:
           SKIP_NOWSCORE: '1'
@@ -98,13 +94,13 @@ jobs:
         run: python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
 
       - name: Build static portal
-        # 独立于流水线再构建一次(纯标准库, 幂等), 确保产物一定存在
+        # 独立于流水线再构建一次(读统一库, 纯标准库, 幂等), 确保产物一定存在
         run: python scripts/build_site.py
 
       - name: Commit back data products
-        # 把流水线产出的预测/回测数据回写 main, 供历史留存与下次累积。
-        # 云端用 HEAD:main (detached HEAD) + [skip ci], 且 GITHUB_TOKEN 推送
-        # 不触发新工作流 → 无自循环。失败不阻断本次部署。
+        # 把流水线产出的结构化数据/快照回写 main (纯文本, 不含 HTML/PDF),
+        # 供历史留存与下次建库累积。云端用 HEAD:main (detached HEAD) + [skip ci],
+        # 且 GITHUB_TOKEN 推送不触发新工作流 → 无自循环。失败不阻断本次部署。
         continue-on-error: true
         run: python scripts/publish_site.py --json
 
@@ -114,7 +110,10 @@ jobs:
           test -f site/assets/app.js
           test -f site/.nojekyll
           grep -q '"batches"' site/index.html
-          echo "reports: $(find site/reports -type f | wc -l)"
+          grep -q '"db"' site/index.html
+          echo "portal files: $(find site -type f | wc -l)"
+          test ! -d site/reports
+          test "$(find site -type f -name '*.pdf' | wc -l)" -eq 0
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

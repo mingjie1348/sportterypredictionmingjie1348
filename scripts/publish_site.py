@@ -30,7 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 只发布这些路径下的数据产物 — 不碰代码/配置/用户其它改动
+# 纯数据库设计: 只发布结构化数据/快照 (纯文本, 供统一库建库), 不碰代码/配置/
+# 用户其它改动, 也不再发布任何 HTML/PDF 报告文件。
 PUBLISH_PATHS = [
     'predictions/pred_*.json',
     'predictions/discovered_batches.json',
@@ -38,13 +39,9 @@ PUBLISH_PATHS = [
     'predictions/verify_details_snapshot.json',
     'predictions/v2_backtest.json',
     'predictions/recheck_report.json',
-    'outputs/bet_guide/*.html',
-    'outputs/verify/*.html',
-    'outputs/v2/*.html',
-    'outputs/pred_pdf/*.pdf',
 ]
 
-DEFAULT_MESSAGE = 'auto(pipeline): 更新预测与回测数据产物'
+DEFAULT_MESSAGE = 'auto(pipeline): 更新结构化预测与回测数据'
 
 # GitHub Actions checkout 处于 detached HEAD, 不能用 `git push origin main`;
 # 且 GITHUB_TOKEN 触发的 push 不会再触发新工作流运行 (GitHub 内置防循环),

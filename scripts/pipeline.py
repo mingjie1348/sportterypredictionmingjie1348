@@ -6,11 +6,11 @@
 (如发现批次后把新批次号传给 predict)。所有步骤均为子进程调用现有 CLI 脚本,
 不绕过业务脚本本身, 也不改动铁律。
 
-阶段:
-  forecast  赛前: discover → predict → guide → build → publish
-  review    赛后: verify → recheck → v2_backtest → build → publish
+阶段 (纯数据库设计: guide 产出 HTML 已由 portal 建库取代):
+  forecast  赛前: discover → predict → portal → build → publish
+  review    赛后: verify → recheck → v2_backtest → portal → build → publish
   full      全量: forecast + review 的完整步骤 (耗时较长, 手动触发用)
-  cloud     云端: discover → predict → guide → build (GitHub Actions 定时流水线,
+  cloud     云端: discover → predict → portal → build (GitHub Actions 定时流水线,
             不含 publish; 配合 --soft 容错中国境内数据源在境外 runner 不可达)
 
 每步记录: 命令、起止时间、退出码、日志尾部。整体状态写入
@@ -43,19 +43,19 @@ DISCOVER_FILE = ROOT / 'predictions' / 'discovered_batches.json'
 
 # 阶段 → 步骤列表 (step: action id, 可选条件/参数)
 STAGES = {
-    'forecast': ['discover', 'predict', 'guide', 'build', 'publish'],
-    'review': ['verify', 'recheck', 'v2_backtest', 'build', 'publish'],
-    'full': ['discover', 'predict', 'guide', 'verify', 'recheck',
-             'v2_backtest', 'build', 'publish'],
+    'forecast': ['discover', 'predict', 'portal', 'build', 'publish'],
+    'review': ['verify', 'recheck', 'v2_backtest', 'portal', 'build', 'publish'],
+    'full': ['discover', 'predict', 'verify', 'recheck',
+             'v2_backtest', 'portal', 'build', 'publish'],
     # 云端定时流水线: 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
     # 数据回写由工作流用 GITHUB_TOKEN 单独完成。
-    'cloud': ['discover', 'predict', 'guide', 'build'],
+    'cloud': ['discover', 'predict', 'portal', 'build'],
 }
 
 STEP_LABELS = {
     'discover': '发现在售批次',
     'predict': '预测新批次',
-    'guide': '生成投注指南',
+    'portal': '重建统一门户库',
     'verify': '验证赛果',
     'recheck': '定期复查',
     'v2_backtest': 'V2 时间外回测',
@@ -65,14 +65,14 @@ STEP_LABELS = {
 
 # 单步超时 (秒); 回测/重训类给足时间
 STEP_TIMEOUT = {
-    'discover': 90, 'predict': 1800, 'guide': 300, 'verify': 1800,
+    'discover': 90, 'predict': 1800, 'portal': 180, 'verify': 1800,
     'recheck': 900, 'v2_backtest': 3600, 'build': 180, 'publish': 300,
 }
 
 # 云端(--soft)专用较短超时: 境外 runner 访问中国境内数据源多半不可达,
 # 让取数类步骤快速失败, 不拖垮定时任务; build 为纯标准库, 保持充足。
 CLOUD_TIMEOUT = {
-    'discover': 90, 'predict': 600, 'guide': 240, 'build': 180,
+    'discover': 90, 'predict': 600, 'portal': 120, 'build': 180,
 }
 
 # --soft 容错模式下必须成功的关键步骤 (缺了就没有可部署的站点产物)。
@@ -110,6 +110,8 @@ def _command_for(step, ctx, dry_run):
 
     if step == 'build':
         return _python('scripts/build_site.py')
+    if step == 'portal':
+        return _python('scripts/portal_db.py') + ['--build']
     if step == 'predict':
         params = dict(ctx.get('params') or {})
         batch = ctx.get('batch')
@@ -137,7 +139,7 @@ def _command_for(step, ctx, dry_run):
             params['input'] = (ctx.get('date') or datetime.now().strftime('%y%m%d'))
         cmd, _ = actions.build_command('verify', params)
         return cmd
-    if step in ('discover', 'guide'):
+    if step == 'discover':
         cmd, _ = actions.build_command(step, {})
         return cmd
     if step == 'publish':

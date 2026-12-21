@@ -57,21 +57,9 @@ renderData.json
 # 预测 JSON 放行 (门户数据源); 数据库/备份见上方规则仍忽略
 !predictions/pred_*.json
 
-# outputs: 只放行报告产物 (bet_guide/verify/v2 的 HTML + pred_pdf 的 PDF),
-# ns_cache / fd_csv_cache / fetch_diagnostics 等缓存目录仍忽略
+# outputs: 纯数据库设计, 不再生成/入库任何 HTML/PDF 报告产物, 整目录忽略
+# (scheduler/run 日志、fetch 缓存、投注指南/验证报告/预测 PDF 等运行产物都不入库)
 outputs/*
-!outputs/bet_guide/
-!outputs/verify/
-!outputs/v2/
-!outputs/pred_pdf/
-outputs/bet_guide/*
-outputs/verify/*
-outputs/v2/*
-outputs/pred_pdf/*
-!outputs/bet_guide/*.html
-!outputs/verify/*.html
-!outputs/v2/*.html
-!outputs/pred_pdf/*.pdf
 
 # --- 运行时数据产物 (每次运行重写) ---
 predictions/league_calibration.json
@@ -105,25 +93,10 @@ predictions/*-result-review/
 predictions/*-guide-review/
 predictions/verify-analysis-*/
 predictions/prediction-analysis-*/
-# 系统报告: 放行 HTML/JS/CSS (门户数据源), 排除大字体 (.ttc/.ttf/.otf)
-fusion-status-report/*
-!fusion-status-report/*.html
-!fusion-status-report/assets/
-!fusion-status-report/assets/*.js
-!fusion-status-report/assets/*.css
-!fusion-status-report/_shared/
-fusion-status-report/_shared/*
-!fusion-status-report/_shared/js/
-fusion-status-report/_shared/js/*
-!fusion-status-report/_shared/js/*.js
+# 系统报告目录: 纯数据库设计, 门户不再引用这些 HTML/JS 报告, 整目录忽略
+fusion-status-report/
 review-260814/
-match-009-swot-analysis/*
-!match-009-swot-analysis/*.html
-!match-009-swot-analysis/_shared/
-match-009-swot-analysis/_shared/*
-!match-009-swot-analysis/_shared/js/
-match-009-swot-analysis/_shared/js/*
-!match-009-swot-analysis/_shared/js/*.js
+match-009-swot-analysis/
 .screenshots/
 .workbuddy/
 .trae-html-share-packages/
