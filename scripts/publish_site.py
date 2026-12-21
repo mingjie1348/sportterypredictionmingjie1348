@@ -119,10 +119,27 @@ def _commit(files, message):
     return True
 
 
+def _rebase_onto_remote():
+    """云端: push 前把本地数据提交 rebase 到远端最新, 自愈 non-fast-forward。
+
+    运行期间可能有其它提交(并发工作流/人工推送), 直接 push HEAD:main 会被拒。
+    数据提交只改白名单数据文件, 与代码提交通常无冲突; 冲突时放弃 rebase 保持原状。
+    """
+    if not IN_CI:
+        return
+    fetched = _git(['fetch', 'origin', 'main', '--quiet'])
+    if fetched.returncode != 0:
+        return  # 网络问题留给 push 重试处理
+    rb = _git(['rebase', 'origin/main'])
+    if rb.returncode != 0:
+        _git(['rebase', '--abort'])  # 冲突则回退到 rebase 前, 不破坏数据提交
+
+
 def _push(retries):
     """git push, 失败时指数退避重试。返回 (成功, 最后错误)。
 
     云端 detached HEAD 用 HEAD:main; 本地正常分支用 origin main。
+    每次重试前先尝试 rebase 到远端最新, 自愈并发导致的 non-fast-forward。
     """
     refspec = ['push', 'origin', 'HEAD:main'] if IN_CI else ['push', 'origin', 'main']
     last_err = ''
@@ -136,6 +153,7 @@ def _push(retries):
             print(f'[publish] push 失败 (第 {attempt + 1} 次), {wait}s 后重试: '
                   f'{last_err[:100]}', file=sys.stderr)
             time.sleep(wait)
+            _rebase_onto_remote()
     return False, last_err
 
 
