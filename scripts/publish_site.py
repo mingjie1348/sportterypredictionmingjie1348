@@ -34,6 +34,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PUBLISH_PATHS = [
     'predictions/pred_*.json',
     'predictions/discovered_batches.json',
+    'predictions/verify_stats_snapshot.json',
+    'predictions/v2_backtest.json',
+    'predictions/recheck_report.json',
     'outputs/bet_guide/*.html',
     'outputs/verify/*.html',
     'outputs/v2/*.html',
@@ -41,6 +44,11 @@ PUBLISH_PATHS = [
 ]
 
 DEFAULT_MESSAGE = 'auto(pipeline): 更新预测与回测数据产物'
+
+# GitHub Actions checkout 处于 detached HEAD, 不能用 `git push origin main`;
+# 且 GITHUB_TOKEN 触发的 push 不会再触发新工作流运行 (GitHub 内置防循环),
+# 因此云端把数据回写到 main 不会造成定时工作流无限自触发。
+IN_CI = bool(os.environ.get('GITHUB_ACTIONS'))
 
 
 def _git(args, check=False):
@@ -81,7 +89,19 @@ def _changed_files():
     return files
 
 
+def _ensure_identity():
+    """云端 checkout 没有提交身份, 补一个 bot 身份 (仅当本地未配置时)。"""
+    if not IN_CI:
+        return
+    name = _git(['config', 'user.name'])
+    if not name.stdout.strip():
+        _git(['config', 'user.name', 'github-actions[bot]'])
+        _git(['config', 'user.email',
+              '41898282+github-actions[bot]@users.noreply.github.com'])
+
+
 def _commit(files, message):
+    _ensure_identity()
     add = _git(['add', '--'] + files)
     if add.returncode != 0:
         raise RuntimeError(f'git add 失败: {add.stderr.strip()[:200]}')
@@ -90,6 +110,9 @@ def _commit(files, message):
     if not staged.stdout.strip():
         return False
     full_msg = f'{message}\n\n自动生成时间: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
+    if IN_CI:
+        # GITHUB_TOKEN 推送不触发新工作流; [skip ci] 双保险, 避免 ci.yml 被数据提交反复触发
+        full_msg += '\n[skip ci]'
     commit = _git(['commit', '-m', full_msg])
     if commit.returncode != 0:
         raise RuntimeError(f'git commit 失败: {commit.stderr.strip()[:200]}')
@@ -97,10 +120,14 @@ def _commit(files, message):
 
 
 def _push(retries):
-    """git push, 失败时指数退避重试。返回 (成功, 最后错误)。"""
+    """git push, 失败时指数退避重试。返回 (成功, 最后错误)。
+
+    云端 detached HEAD 用 HEAD:main; 本地正常分支用 origin main。
+    """
+    refspec = ['push', 'origin', 'HEAD:main'] if IN_CI else ['push', 'origin', 'main']
     last_err = ''
     for attempt in range(retries + 1):
-        proc = _git(['push', 'origin', 'main'])
+        proc = _git(refspec)
         if proc.returncode == 0:
             return True, ''
         last_err = ((proc.stderr or proc.stdout).strip()[-300:])

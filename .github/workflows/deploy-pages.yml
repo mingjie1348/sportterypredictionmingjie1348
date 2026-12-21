@@ -1,9 +1,18 @@
 name: deploy-pages
 
-# 将预测数据与报告聚合为静态门户, 推送到 main 后自动发布到 GitHub Pages。
-# 纯标准库构建, 无需安装第三方依赖。
+# 全自动执行 + 上线 Page 合一的云端链路 (无需本地开机常驻):
+#   定时(schedule) / 数据推送 / 手动 → 云端跑流水线(发现→预测→指南→构建)
+#   → 数据产物回写 main → 构建静态门户 → 部署 GitHub Pages。
+# 境外 runner 访问中国境内辅助数据源多不可达, 故流水线用 --soft 容错:
+# 取数类步骤失败仅告警, build(纯标准库)必成, 保证每次都能产出并部署。
+# 数据回写用 GITHUB_TOKEN, 其推送不触发新工作流(GitHub 内置防循环), 加 [skip ci]
+# 双保险, 因此不会自我无限触发。
 
 on:
+  # UTC 时间。北京时间 = UTC+8
+  schedule:
+    - cron: '0 4 * * *'     # 12:00 北京 赛前预测
+    - cron: '30 15 * * *'   # 23:30 北京 赛后回测
   push:
     branches: [main]
     paths:
@@ -11,6 +20,7 @@ on:
       - 'predictions/discovered_batches.json'
       - 'predictions/v2_backtest.json'
       - 'predictions/recheck_report.json'
+      - 'predictions/verify_stats_snapshot.json'
       - 'outputs/bet_guide/**'
       - 'outputs/verify/**'
       - 'outputs/v2/**'
@@ -18,43 +28,84 @@ on:
       - 'fusion-status-report/**'
       - 'match-009-swot-analysis/**'
       - 'scripts/build_site.py'
+      - 'scripts/pipeline.py'
+      - 'scripts/discover_batches.py'
+      - 'scripts/publish_site.py'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
+    inputs:
+      stage:
+        description: '流水线阶段 (cloud=云端容错流水线)'
+        required: false
+        default: 'cloud'
+        type: choice
+        options: [cloud, forecast, review, full]
 
-# 最小权限: 构建只读源码, 部署阶段才授予 Pages 写权限
+# 顶层最小权限: 只读源码。build 作业单独授予 contents:write 用于数据回写。
 permissions:
   contents: read
 
 concurrency:
   group: pages
-  # 部署作业不取消进行中的实例, 避免 Pages 发布被中途打断
+  # 部署/流水线作业不取消进行中的实例, 避免 Pages 发布被中途打断
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
+    permissions:
+      contents: write   # 数据产物回写 main
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+          # 保留 GITHUB_TOKEN 凭据, 供数据回写 push 使用
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
 
-      # 数据产物(pred_*.json / outputs/)按仓库约定不入库。若它们已入库则现场
-      # 构建以同步最新数据; 否则复用仓库里已生成的 site/ 产物。
-      - name: Build static portal
+      - name: Install system CJK fonts
+        # 预测/指南脚本导入 pdf_fonts 时注册中文 TrueType 字体; reportlab 不支持
+        # Noto CJK 的 CFF 轮廓, 用文泉驿微米黑。
         run: |
-          if compgen -G "predictions/pred_*.json" > /dev/null; then
-            echo "检测到入库的预测数据, 现场构建门户"
-            python scripts/build_site.py
-          else
-            echo "预测数据未入库, 使用仓库中已生成的 site/ 产物"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-wqy-microhei
+          if [ ! -f /usr/share/fonts/truetype/wqy/wqy-microhei.ttc ]; then
+            SRC=$(find /usr/share/fonts -name 'wqy-microhei*.ttc' | head -1)
+            if [ -n "$SRC" ]; then
+              sudo mkdir -p /usr/share/fonts/truetype/wqy
+              sudo ln -sf "$SRC" /usr/share/fonts/truetype/wqy/wqy-microhei.ttc
+            fi
           fi
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Run auto pipeline
+        # cloud 阶段: discover → predict → guide → build, --soft 容错。
+        # SKIP_NOWSCORE/QIUMIWU: 境外 runner 跳过中国境内辅助数据源, 避免长时间挂起。
+        env:
+          SKIP_NOWSCORE: '1'
+          SKIP_QIUMIWU: '1'
+          PYTHONIOENCODING: utf-8
+        run: python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
+
+      - name: Build static portal
+        # 独立于流水线再构建一次(纯标准库, 幂等), 确保产物一定存在
+        run: python scripts/build_site.py
+
+      - name: Commit back data products
+        # 把流水线产出的预测/回测数据回写 main, 供历史留存与下次累积。
+        # 云端用 HEAD:main (detached HEAD) + [skip ci], 且 GITHUB_TOKEN 推送
+        # 不触发新工作流 → 无自循环。失败不阻断本次部署。
+        continue-on-error: true
+        run: python scripts/publish_site.py --json
 
       - name: Verify output
         run: |

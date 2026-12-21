@@ -10,6 +10,8 @@
   forecast  赛前: discover → predict → guide → build → publish
   review    赛后: verify → recheck → v2_backtest → build → publish
   full      全量: forecast + review 的完整步骤 (耗时较长, 手动触发用)
+  cloud     云端: discover → predict → guide → build (GitHub Actions 定时流水线,
+            不含 publish; 配合 --soft 容错中国境内数据源在境外 runner 不可达)
 
 每步记录: 命令、起止时间、退出码、日志尾部。整体状态写入
   outputs/scheduler/runs/<run_id>.json   (结构化结果)
@@ -45,6 +47,9 @@ STAGES = {
     'review': ['verify', 'recheck', 'v2_backtest', 'build', 'publish'],
     'full': ['discover', 'predict', 'guide', 'verify', 'recheck',
              'v2_backtest', 'build', 'publish'],
+    # 云端定时流水线: 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
+    # 数据回写由工作流用 GITHUB_TOKEN 单独完成。
+    'cloud': ['discover', 'predict', 'guide', 'build'],
 }
 
 STEP_LABELS = {
@@ -63,6 +68,16 @@ STEP_TIMEOUT = {
     'discover': 90, 'predict': 1800, 'guide': 300, 'verify': 1800,
     'recheck': 900, 'v2_backtest': 3600, 'build': 180, 'publish': 300,
 }
+
+# 云端(--soft)专用较短超时: 境外 runner 访问中国境内数据源多半不可达,
+# 让取数类步骤快速失败, 不拖垮定时任务; build 为纯标准库, 保持充足。
+CLOUD_TIMEOUT = {
+    'discover': 90, 'predict': 600, 'guide': 240, 'build': 180,
+}
+
+# --soft 容错模式下必须成功的关键步骤 (缺了就没有可部署的站点产物)。
+# 其余步骤(依赖中国境内数据源)失败仅记 warning, 不阻断部署。
+CRITICAL_STEPS = {'build'}
 
 
 def _python(script):
@@ -130,8 +145,13 @@ def _command_for(step, ctx, dry_run):
     return cmd
 
 
-def run_stage(stage, dry_run=False, date=None, only=None, run_id=None):
-    """执行一个阶段, 返回结构化结果 dict。"""
+def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=False):
+    """执行一个阶段, 返回结构化结果 dict。
+
+    soft=True (云端容错): 取数类步骤使用较短超时, 失败仅记 warning;
+    只有 CRITICAL_STEPS (build) 失败才判定整条流水线失败。这样即使境外
+    runner 访问不到中国境内数据源, 也总能产出门户并部署。
+    """
     steps = STAGES.get(stage)
     if not steps:
         raise ValueError(f'未知阶段: {stage}')
@@ -139,6 +159,7 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None):
         wanted = set(only)
         steps = [s for s in steps if s in wanted]
 
+    timeouts = CLOUD_TIMEOUT if soft else STEP_TIMEOUT
     run_id = run_id or (datetime.now().strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:6])
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     log_path = RUNS_DIR / f'{run_id}.log'
@@ -175,7 +196,7 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None):
             env.setdefault('PYTHONIOENCODING', 'utf-8')
             env['PYTHONUNBUFFERED'] = '1'
             env['SPORTTERY_WEB_JOB'] = '1'
-            timeout = STEP_TIMEOUT.get(step, 1800)
+            timeout = timeouts.get(step, 600 if soft else 1800)
             t0 = time.monotonic()
             rc, output = -1, ''
             # 子进程启动重试: Windows 上并发创建进程偶发 exit=5/资源争用,
@@ -223,10 +244,19 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None):
                 ctx['batch'] = _newest_pending_batch()
                 _log_line(f'[{step}] 待预测批次: {ctx["batch"] or "无"}', log_fh)
 
-        result['status'] = ('done' if all(s['status'] == 'done' for s in result['steps'])
-                            else 'failed')
+        if soft:
+            critical_failed = [s['step'] for s in result['steps']
+                               if s['step'] in CRITICAL_STEPS and s['status'] != 'done']
+            result['status'] = 'failed' if critical_failed else 'done'
+            result['warnings'] = [s['step'] for s in result['steps']
+                                  if s['status'] != 'done']
+            if result['warnings']:
+                _log_line(f'=== 容错跳过/失败步骤: {", ".join(result["warnings"])} ===', log_fh)
+        else:
+            result['status'] = ('done' if all(s['status'] == 'done' for s in result['steps'])
+                                else 'failed')
         result['finished_at'] = datetime.now().isoformat(timespec='seconds')
-        _log_line(f'=== 流水线结束 status={result["status"]} ===', log_fh)
+        _log_line(f'=== 流水线结束 status={result["status"]} soft={soft} ===', log_fh)
 
     json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
     return result
@@ -239,19 +269,24 @@ def main(argv=None):
     parser.add_argument('--date', help='验证日期 (YYMMDD), 默认今天')
     parser.add_argument('--only', help='仅执行指定步骤 (逗号分隔)')
     parser.add_argument('--run-id', help='指定运行 ID (调度器传入, 便于日志对应)')
+    parser.add_argument('--soft', action='store_true',
+                        help='云端容错: 短超时 + 仅关键步骤失败才判定失败 (cloud 阶段自动启用)')
     parser.add_argument('--json', action='store_true', help='以 JSON 输出结果')
     args = parser.parse_args(argv)
 
+    soft = args.soft or args.stage == 'cloud'
     only = [x.strip() for x in args.only.split(',') if x.strip()] if args.only else None
     result = run_stage(args.stage, dry_run=args.dry_run, date=args.date, only=only,
-                       run_id=args.run_id)
+                       run_id=args.run_id, soft=soft)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print(f'[pipeline] stage={result["stage"]} status={result["status"]} '
-              f'run_id={result["run_id"]}')
+              f'run_id={result["run_id"]} soft={soft}')
         for s in result['steps']:
             print(f'  {s["label"]}: {s["status"]} (exit={s["exit_code"]})')
+        if result.get('warnings'):
+            print(f'  容错步骤: {", ".join(result["warnings"])}')
     return 0 if result['status'] == 'done' else 1
 
 
