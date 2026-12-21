@@ -39,10 +39,19 @@ jobs:
             requirements-dev.txt
 
       - name: Install system CJK fonts
-        # pdf_fonts.py 在导入时注册 CJK 字体, Ubuntu runner 默认无中文字体
+        # pdf_fonts.py 在导入时注册 CJK 字体, Ubuntu runner 默认无中文字体。
+        # 必须用 TrueType 轮廓的文泉驿微米黑: Noto CJK 是 CFF 轮廓, reportlab 不支持。
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-cjk
+          sudo apt-get install -y -qq fonts-wqy-microhei
+          # 代码候选路径含 truetype/wqy/wqy-microhei.ttc, 若发行版装到别处则补软链
+          if [ ! -f /usr/share/fonts/truetype/wqy/wqy-microhei.ttc ]; then
+            SRC=$(find /usr/share/fonts -name 'wqy-microhei*.ttc' | head -1)
+            if [ -n "$SRC" ]; then
+              sudo mkdir -p /usr/share/fonts/truetype/wqy
+              sudo ln -sf "$SRC" /usr/share/fonts/truetype/wqy/wqy-microhei.ttc
+            fi
+          fi
 
       - name: Install deps
         run: |
