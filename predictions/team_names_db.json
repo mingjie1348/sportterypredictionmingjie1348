@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-12-21 16:28:50"
+  "updated": "2026-12-21 17:24:52"
  },
  "teams": {
   "金泉尚武": {
@@ -405,7 +405,8 @@
   "阿森纳": {
    "aliases": [
     "阿仙奴",
-    "Arsenal"
+    "Arsenal",
+    "诺丁汉"
    ],
    "sources": {
     "nowscore": [
@@ -413,6 +414,9 @@
     ],
     "en": [
      "Arsenal"
+    ],
+    "qiumiwu": [
+     "诺丁汉"
     ]
    }
   },
@@ -5583,11 +5587,15 @@
   },
   "麦克阿瑟": {
    "aliases": [
-    "麦克阿瑟FC"
+    "麦克阿瑟FC",
+    "阿德莱德"
    ],
    "sources": {
     "leisu": [
      "麦克阿瑟FC"
+    ],
+    "qiumiwu": [
+     "阿德莱德"
     ]
    }
   },
