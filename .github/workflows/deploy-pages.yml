@@ -21,6 +21,7 @@ on:
       - 'predictions/v2_backtest.json'
       - 'predictions/recheck_report.json'
       - 'predictions/verify_stats_snapshot.json'
+      - 'predictions/verify_details_snapshot.json'
       - 'outputs/bet_guide/**'
       - 'outputs/verify/**'
       - 'outputs/v2/**'
