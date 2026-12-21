@@ -47,6 +47,8 @@ predictions/verify_*.json
 # 验证统计/逐场明细快照: 供 CI 无数据库时构建门户回测板块, 需入库
 !predictions/verify_stats_snapshot.json
 !predictions/verify_details_snapshot.json
+# DuckDB 可选分析层的多维聚合快照 (纯文本, 供主库 analytics 表灌数), 需入库
+!predictions/analytics_snapshot.json
 verify_*.html
 verify_*.pdf
 prediction-analysis-*.html

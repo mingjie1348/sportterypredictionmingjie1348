@@ -61,16 +61,26 @@ _INDEX_STATEMENTS = (
     'CREATE INDEX IF NOT EXISTS idx_verify_pred ON verify_detail(pred_file)',
 )
 
+# v3: DuckDB 可选 OLAP 分析层的聚合快照 (单行 JSON, 由 scripts/analytics.py 写入)。
+# 主库仍是 SQLite; 分析层只读主库, 结果回写此表供门户展示, 不改变主库职责。
+_ANALYTICS_STATEMENTS = (
+    '''CREATE TABLE IF NOT EXISTS analytics(
+      key TEXT PRIMARY KEY, payload TEXT, generated_at TEXT
+    )''',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
     Migration(version=2, name='portal_indexes', statements=_INDEX_STATEMENTS),
+    Migration(version=3, name='portal_analytics', statements=_ANALYTICS_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
 
 # 等价可执行脚本 (不含 schema_migrations; 仅用于离线/调试 executescript)
-PORTAL_SCHEMA = ';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)) + ';\n'
+PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
+                            + list(_ANALYTICS_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([
@@ -80,6 +90,7 @@ PORTAL_TABLES = OrderedDict([
     ('verify_stats', '每日验证统计趋势'),
     ('v2_backtest', 'V2 时间外回测结果'),
     ('recheck', '定期复查四步结论'),
+    ('analytics', 'DuckDB 多维聚合快照'),
 ])
 
 # 存储分层说明 (门户展示统一存储基础的层次)

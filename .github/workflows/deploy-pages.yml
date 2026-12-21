@@ -1,14 +1,16 @@
 name: deploy-pages
 
 # 全自动执行 + 上线 Page 合一的云端链路 (无需本地开机常驻, 纯数据库设计):
-#   定时(每天北京 17:00) / 数据推送 / 手动 → 云端跑流水线(发现→预测→建库→构建)
-#   → 结构化快照回写 main → 构建静态门户(只读 portal.db) → 部署 GitHub Pages。
+#   定时(每天北京 17:00) / 数据推送 / 手动 → 云端跑流水线(发现→预测→建库→
+#   DuckDB 多维聚合→构建) → 结构化快照回写 main → 构建静态门户(只读 portal.db)
+#   → 部署 GitHub Pages。
 # 建库步骤会把已回写的预测/回测/验证快照汇入 portal.db, 因此门户上
 # 「全量预测结果 + 逐场回测」卡片每天 17:00 自动刷新一次。
 # 门户不再生成/复制任何 HTML、PDF 报告文件; 所有数据汇入统一库 portal.db,
 # 站点只产出 index.html/404.html/assets/.nojekyll。
 # 统一存储基础层 (storage/) 的代码变更也会触发门户重建, 保证门面/布局/schema
-# 与线上产物始终一致。
+# 与线上产物始终一致。DuckDB 是可选 OLAP 分析层 (只读主库做多维聚合并回写
+# 主库 analytics 表); 装不上/跑失败时 analytics 步骤优雅降级, 不影响门户部署。
 # 境外 runner 访问中国境内辅助数据源多不可达, 故流水线用 --soft 容错:
 # 取数类步骤失败仅告警, build(纯标准库)必成, 保证每次都能产出并部署。
 # 数据回写用 GITHUB_TOKEN, 其推送不触发新工作流(GitHub 内置防循环), 加 [skip ci]
@@ -29,8 +31,10 @@ on:
       - 'predictions/recheck_report.json'
       - 'predictions/verify_stats_snapshot.json'
       - 'predictions/verify_details_snapshot.json'
+      - 'predictions/analytics_snapshot.json'
       - 'scripts/build_site.py'
       - 'scripts/portal_db.py'
+      - 'scripts/analytics.py'
       - 'scripts/pipeline.py'
       - 'scripts/discover_batches.py'
       - 'scripts/publish_site.py'
@@ -88,10 +92,13 @@ jobs:
           fi
 
       - name: Install deps
-        run: pip install -r requirements.txt
+        # duckdb 为可选 OLAP 分析层依赖 (requirements-dev.txt 亦已声明)。
+        # 云端装上后 analytics 步骤产出多维聚合; 安装/运行失败时该步骤优雅降级。
+        run: pip install -r requirements.txt "duckdb>=1.1,<2"
 
       - name: Run auto pipeline
-        # cloud 阶段: discover → predict → portal(建库) → build, --soft 容错。
+        # cloud 阶段: discover → predict → portal(建库) → analytics(可选聚合) →
+        # build, --soft 容错。
         # SKIP_NOWSCORE/QIUMIWU: 境外 runner 跳过中国境内辅助数据源, 避免长时间挂起。
         env:
           SKIP_NOWSCORE: '1'
@@ -117,6 +124,7 @@ jobs:
           test -f site/.nojekyll
           grep -q '"batches"' site/index.html
           grep -q '"db"' site/index.html
+          grep -q '"analytics"' site/index.html
           echo "portal files: $(find site -type f | wc -l)"
           test ! -d site/reports
           test "$(find site -type f -name '*.pdf' | wc -l)" -eq 0

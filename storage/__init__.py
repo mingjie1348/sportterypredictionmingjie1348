@@ -9,6 +9,9 @@
   storage.migrations  事务化、校验和 schema 迁移 + ledger 审计
   storage.backup      在线备份 / 恢复演练
   storage.health      只读健康盘点
+
+可选层 (不在此导入, 保持本包纯标准库、零第三方依赖):
+  storage.duckdb_analytics  DuckDB OLAP 分析层 (只读 portal.db 做多维聚合)
 """
 from storage.layout import LAYOUT, get_layout
 from storage.schema import PORTAL_SCHEMA_VERSION, PORTAL_TABLES

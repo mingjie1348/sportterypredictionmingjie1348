@@ -3,3 +3,6 @@
 pytest>=9.0; python_version >= "3.10"
 pytest>=8.4,<9; python_version < "3.10"
 ruff>=0.6
+# 可选 OLAP 分析层 (storage.duckdb_analytics / scripts/analytics.py)。
+# 非主线必需: 未安装时分析层优雅降级, 门户与回测照常构建; CI 装上以便跑契约测试。
+duckdb>=1.1,<2

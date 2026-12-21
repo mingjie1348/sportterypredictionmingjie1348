@@ -339,6 +339,17 @@ class PortalStore:
             'VALUES(?,?,?,?,?)', rows)
         return len(rows)
 
+    def _ingest_analytics(self, conn):
+        """灌入 DuckDB 可选分析层产出的聚合快照 (单行 JSON)。"""
+        data = _load_json(self.layout.predictions / 'analytics_snapshot.json')
+        if not isinstance(data, dict):
+            return 0
+        conn.execute(
+            'INSERT OR REPLACE INTO analytics(key,payload,generated_at) VALUES(?,?,?)',
+            ('snapshot', json.dumps(data, ensure_ascii=False),
+             _text(data.get('generated_at'), 32)))
+        return 1
+
     def _ingest_recheck(self, conn):
         data = _load_json(self.layout.recheck_report)
         rows, generated = [], ''
@@ -375,6 +386,7 @@ class PortalStore:
                 'verify_stats': self._ingest_verify_stats(conn),
                 'v2': self._ingest_v2(conn),
                 'recheck': self._ingest_recheck(conn),
+                'analytics': self._ingest_analytics(conn),
             }
             conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
                          ('built_at', datetime.now(timezone.utc).isoformat(timespec='seconds')))
@@ -500,6 +512,20 @@ class PortalStore:
             recheck = [{'label': r['label'], 'ok': bool(r['ok']), 'elapsed_s': r['elapsed_s']}
                        for r in conn.execute('SELECT * FROM recheck')]
             meta = {r['key']: r['value'] for r in conn.execute('SELECT * FROM meta')}
+            # 迁移台账 (PRAGMA user_version) 是 schema 版本的权威来源; meta 里的
+            # schema_version 可能停留在建库当时, 旧库被 migrate 升级后需以台账为准。
+            user_version = conn.execute('PRAGMA user_version').fetchone()[0]
+            analytics = None
+            has_analytics = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='analytics'").fetchone()
+            if has_analytics:
+                row = conn.execute(
+                    "SELECT payload FROM analytics WHERE key='snapshot'").fetchone()
+                if row and row['payload']:
+                    try:
+                        analytics = json.loads(row['payload'])
+                    except (ValueError, TypeError):
+                        analytics = None
             table_counts = {t: conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0]
                             for t in schema.PORTAL_TABLES}
         finally:
@@ -513,12 +539,14 @@ class PortalStore:
         return {
             'batches': batches,
             'backtest': backtest_global,
+            'analytics': analytics,
             'db': {
                 'tables': table_counts,
                 'table_desc': schema.table_descriptions(),
                 'built_at': meta.get('built_at'),
-                'schema_version': meta.get('schema_version')
-                                  or str(schema.PORTAL_SCHEMA_VERSION),
+                'schema_version': (str(user_version) if user_version else
+                                   (meta.get('schema_version')
+                                    or str(schema.PORTAL_SCHEMA_VERSION))),
                 'name': self.db_path.name,
                 'primary': True,
                 'domain': schema.PORTAL_DOMAIN,

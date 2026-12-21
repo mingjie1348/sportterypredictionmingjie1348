@@ -39,6 +39,7 @@ PUBLISH_PATHS = [
     'predictions/verify_details_snapshot.json',
     'predictions/v2_backtest.json',
     'predictions/recheck_report.json',
+    'predictions/analytics_snapshot.json',
 ]
 
 DEFAULT_MESSAGE = 'auto(pipeline): 更新结构化预测与回测数据'
