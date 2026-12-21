@@ -1,23 +1,7 @@
 {
-  "generated_at": "2026-12-21T09:55:20+00:00",
-  "api_ok": true,
-  "error": null,
-  "batches": [
-    {
-      "num_date": "261221",
-      "weekday": "周一",
-      "n_matches": 4,
-      "match_keys": [
-        "周一002",
-        "周一003",
-        "周一004",
-        "周一005"
-      ],
-      "already_predicted": false,
-      "pred_file": null
-    }
-  ],
-  "pending": [
-    "261221"
-  ]
+  "generated_at": "2026-12-21T10:03:38+00:00",
+  "api_ok": false,
+  "error": "HTTP 567",
+  "batches": [],
+  "pending": []
 }
