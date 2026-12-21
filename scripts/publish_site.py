@@ -35,6 +35,7 @@ PUBLISH_PATHS = [
     'predictions/pred_*.json',
     'predictions/discovered_batches.json',
     'predictions/verify_stats_snapshot.json',
+    'predictions/verify_details_snapshot.json',
     'predictions/v2_backtest.json',
     'predictions/recheck_report.json',
     'outputs/bet_guide/*.html',
