@@ -227,7 +227,12 @@ def doctor(*, json_output=False, offline=False):
         except ImportError:
             rec('FAIL', '网络自检', 'requests 未安装, 跳过连通检查')
         else:
-            headers = {'User-Agent': 'Mozilla/5.0'}
+            # 体彩 EdgeOne WAF 要求合法 Referer + 浏览器 UA, 缺 Referer 会返回 567
+            headers = {
+                'User-Agent': 'Mozilla/5.0',
+                'Referer': 'https://www.sporttery.cn/jc/jsq/zqspf/',
+                'Accept': 'application/json',
+            }
             for url, label, level_on_fail in (
                 ('https://webapi.sporttery.cn/gateway/jc/football/getMatchCalculatorV1.qry?poolCode=had&channel=c',
                  'sporttery 体彩(核心)', 'FAIL'),
