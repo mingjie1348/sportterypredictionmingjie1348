@@ -7,10 +7,10 @@
 渲染, 不再扫描/复制任何 HTML、PDF 报告文件。站点只产出 index.html / 404.html
 / assets / .nojekyll, 不引用任何外部脚本/字体, 可离线预览。
 
-布局: 每个「批次卡片」单列全宽, 自包含该批次的全量预测结果与对应回测/验证
-明细 (逐场命中标记 + 批次命中率/ROI/RPS 摘要), 另有全局回测总览、DuckDB 多维
-分析区与数据库档案区。分析区数据来自主库 analytics 表 (可选 OLAP 层快照)。
-CSS/JS 采用集中式设计令牌, 满足 WCAG AA 对比度与键盘/屏幕阅读器可达性。
+布局: 沉浸式数据看板 — Hero 总览 + 吸顶导航 + 指标带 + 批次卡片(单列全宽,
+自包含全量预测结果与逐场回测验证) + 全局回测趋势(SVG 复合图) + DuckDB 多维
+分析(条形图 + 明细表联动) + 统一数据库档案。CSS/JS 采用集中式设计令牌,
+满足 WCAG AA 对比度与键盘/屏幕阅读器可达性, 支持深浅主题切换。
 
 用法:
     python scripts/build_site.py                 # 输出到 <repo>/site
@@ -41,133 +41,234 @@ def write_assets(out_dir):
     css = r'''*{box-sizing:border-box;margin:0;padding:0}
 :root{
   color-scheme:light;
-  --bg:#eef2f9;--card:#fff;--ink:#17233d;--sub:#55658a;--line:#e6ecf6;--chip:#f1f5fd;
-  --brand:#3b5bdb;--brand2:#0ea5e9;
-  --up:#c81e4a;--down:#0b7a45;--warn:#b45309;--info:#3b5bdb;
-  --up-surface:rgba(200,30,74,.10);--down-surface:rgba(11,122,69,.12);
-  --warn-surface:rgba(180,83,9,.12);--info-surface:rgba(59,91,219,.10);
-  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--space-8:32px;--space-12:48px;
-  --fs-xs:12px;--fs-sm:13px;--fs-base:14px;--fs-md:16px;--fs-lg:19px;--fs-xl:24px;--fs-2xl:30px;
-  --radius-sm:6px;--radius-md:10px;--radius-lg:16px;--radius-pill:999px;
-  --shadow-sm:0 1px 3px rgba(20,35,70,.06);
-  --shadow-md:0 2px 6px rgba(20,35,70,.05),0 14px 40px rgba(20,35,70,.06);
-  --t-fast:150ms ease;--t-normal:300ms ease;
+  --bg:#f1f5fb;--surface:#fff;--surface-2:#f8faff;--surface-3:#edf2fc;
+  --ink:#13203a;--ink-2:#3c4d70;--sub:#5d6e92;--muted:#5a6a91;--line:#dfe7f4;--line-2:#eaf0f9;
+  --brand:#3152d6;--brand-ink:#2542b8;--brand-2:#0aa2e0;--brand-soft:rgba(49,82,214,.10);
+  --up:#c81e4a;--down:#0b7a45;--warn:#a64806;--info:#3152d6;
+  --up-soft:rgba(200,30,74,.11);--down-soft:rgba(11,122,69,.11);
+  --warn-soft:rgba(180,83,9,.11);--info-soft:rgba(49,82,214,.10);
+  --hero-1:#12245e;--hero-2:#2543b4;--hero-3:#0c6fb8;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;
+  --space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;--space-16:64px;
+  --fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-base:14px;--fs-md:16px;
+  --fs-lg:19px;--fs-xl:24px;--fs-2xl:30px;--fs-3xl:36px;
+  --radius-sm:6px;--radius-md:10px;--radius-lg:16px;--radius-xl:22px;--radius-pill:999px;
+  --shadow-xs:0 1px 2px rgba(18,36,94,.05);
+  --shadow-sm:0 2px 8px rgba(18,36,94,.06);
+  --shadow-md:0 4px 14px rgba(18,36,94,.05),0 18px 44px rgba(18,36,94,.06);
+  --shadow-lg:0 10px 30px rgba(18,36,94,.14);
+  --t-fast:150ms ease;--t-normal:280ms cubic-bezier(.2,.8,.2,1);
 }
-@media(prefers-color-scheme:dark){:root{
+:root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#0d1322;--card:#17203a;--ink:#e9eefc;--sub:#96a6c8;--line:#293657;--chip:#202c4c;
-  --brand:#7c9bff;--brand2:#38bdf8;--up:#fb7185;--down:#34d399;--warn:#fbbf24;--info:#7c9bff;
-  --up-surface:rgba(251,113,133,.14);--down-surface:rgba(52,211,153,.14);
-  --warn-surface:rgba(251,191,36,.14);--info-surface:rgba(124,155,255,.14);
-  --shadow-sm:0 1px 3px rgba(0,0,0,.3);
-  --shadow-md:0 2px 6px rgba(0,0,0,.3),0 14px 40px rgba(0,0,0,.28);
-}}
+  --bg:#0b1120;--surface:#141d33;--surface-2:#1a2540;--surface-3:#223052;
+  --ink:#eaf0ff;--ink-2:#c4d0ec;--sub:#9cadcf;--muted:#8fa1c6;
+  --line:#2a3859;--line-2:#223050;
+  --brand:#89a6ff;--brand-ink:#a7bdff;--brand-2:#4cc4f5;--brand-soft:rgba(137,166,255,.14);
+  --up:#fb7185;--down:#34d399;--warn:#fbbf24;--info:#89a6ff;
+  --up-soft:rgba(251,113,133,.14);--down-soft:rgba(52,211,153,.14);
+  --warn-soft:rgba(251,191,36,.14);--info-soft:rgba(137,166,255,.14);
+  --hero-1:#0a1433;--hero-2:#172c78;--hero-3:#0b4f86;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.25);
+  --shadow-sm:0 2px 8px rgba(0,0,0,.28);
+  --shadow-md:0 4px 14px rgba(0,0,0,.28),0 18px 44px rgba(0,0,0,.24);
+  --shadow-lg:0 10px 30px rgba(0,0,0,.4);
+}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased}
-.wrap{max-width:1240px;margin:0 auto;padding:0 var(--space-6)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 var(--space-6)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.skip{position:absolute;left:-9999px;top:var(--space-2);background:var(--card);color:var(--brand);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);z-index:10}
+.skip{position:absolute;left:-9999px;top:var(--space-2);background:var(--surface);color:var(--brand);padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);z-index:100;box-shadow:var(--shadow-lg)}
 .skip:focus{left:var(--space-4)}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-header{background:linear-gradient(120deg,#2f4bc4,#3b5bdb 55%,#1d4ed8);color:#fff;padding:var(--space-8) 0 var(--space-6);box-shadow:var(--shadow-md);position:relative;overflow:hidden}
-header:after{content:"";position:absolute;right:-60px;top:-80px;width:280px;height:280px;border-radius:50%;background:rgba(255,255,255,.07)}
-h1{font-size:var(--fs-xl);font-weight:800;letter-spacing:.5px;display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
-.badge{display:inline-block;background:rgba(10,25,80,.3);border:1px solid rgba(255,255,255,.5);border-radius:var(--radius-pill);padding:var(--space-1) var(--space-3);font-size:var(--fs-xs);font-weight:700;vertical-align:middle}
-.sub{font-size:var(--fs-sm);margin-top:var(--space-2)}
-main{padding:var(--space-6) 0 var(--space-12)}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--space-3);margin-bottom:var(--space-6)}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);box-shadow:var(--shadow-md)}
-.kpi .v{font-size:var(--fs-xl);font-weight:800;color:var(--brand);line-height:1.2;font-variant-numeric:tabular-nums}
+
+/* ---------- Hero ---------- */
+header.hero{background:linear-gradient(125deg,var(--hero-1),var(--hero-2) 52%,var(--hero-3));color:#fff;padding:var(--space-10) 0 var(--space-12);position:relative;overflow:hidden;isolation:isolate}
+header.hero:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(180deg,#000,transparent 88%);z-index:-1}
+header.hero:after{content:"";position:absolute;right:-110px;top:-140px;width:520px;height:520px;border-radius:50%;background:radial-gradient(circle,rgba(96,195,255,.24),transparent 68%);z-index:-1}
+.hero-in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.85fr);gap:var(--space-8);align-items:center}
+.hero-eyebrow{display:inline-flex;align-items:center;gap:var(--space-2);font-size:var(--fs-xs);font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:#b9d4ff;margin-bottom:var(--space-3)}
+.hero-eyebrow .dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 4px rgba(74,222,128,.2)}
+h1{font-size:var(--fs-3xl);font-weight:800;letter-spacing:.4px;line-height:1.25}
+.badge{display:inline-block;background:rgba(10,25,80,.34);border:1px solid rgba(255,255,255,.38);border-radius:var(--radius-pill);padding:3px var(--space-3);font-size:var(--fs-2xs);font-weight:700;letter-spacing:.6px;vertical-align:middle;margin-left:var(--space-2)}
+.sub{font-size:var(--fs-sm);color:#d2e2ff;margin-top:var(--space-3);max-width:760px}
+.hero-chips{display:flex;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-5)}
+.hero-chip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);border-radius:var(--radius-pill);padding:4px var(--space-3);font-size:var(--fs-xs);color:#eaf2ff}
+.hero-chip b{color:#fff}
+.hero-card{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.20);border-radius:var(--radius-xl);padding:var(--space-5);backdrop-filter:blur(12px);box-shadow:0 16px 40px rgba(6,16,52,.22)}
+.hero-card .hc-t{font-size:var(--fs-xs);font-weight:700;letter-spacing:1px;color:#b9d4ff;text-transform:uppercase;margin-bottom:var(--space-3)}
+.hero-score{display:flex;align-items:center;gap:var(--space-4)}
+.ring{width:92px;height:92px;flex:none}
+.ring .track{fill:none;stroke:rgba(255,255,255,.18);stroke-width:9}
+.ring .fill{fill:none;stroke:#5eead4;stroke-width:9;stroke-linecap:round;transform:rotate(-90deg);transform-origin:50% 50%}
+.ring .pct{fill:#fff;font-size:22px;font-weight:800;text-anchor:middle;dominant-baseline:central}
+.ring .lbl{fill:#c7dbff;font-size:9px;text-anchor:middle}
+.hero-score .hs-v{font-size:var(--fs-xl);font-weight:800;line-height:1.2}
+.hero-score .hs-k{font-size:var(--fs-xs);color:#c7dbff}
+.hero-mini{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-2);margin-top:var(--space-4);padding-top:var(--space-3);border-top:1px solid rgba(255,255,255,.16)}
+.hero-mini div{text-align:center}
+.hero-mini b{display:block;font-size:var(--fs-md);font-variant-numeric:tabular-nums}
+.hero-mini span{font-size:var(--fs-2xs);color:#c7dbff}
+
+/* ---------- Sticky nav ---------- */
+.topnav{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);box-shadow:var(--shadow-xs)}
+.nav-in{display:flex;align-items:center;gap:var(--space-4);min-height:56px}
+.nav-brand{font-size:var(--fs-sm);font-weight:800;color:var(--ink);text-decoration:none;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.nav-links{display:flex;gap:var(--space-1);margin-left:auto;flex-wrap:wrap}
+.nav-links a{padding:6px var(--space-3);border-radius:var(--radius-pill);font-size:var(--fs-sm);font-weight:600;color:var(--sub);text-decoration:none;transition:background var(--t-fast),color var(--t-fast)}
+.nav-links a:hover,.nav-links a.active{background:var(--brand-soft);color:var(--brand)}
+.icon-btn{background:var(--surface-2);color:var(--sub);border:1px solid var(--line);border-radius:var(--radius-md);padding:6px var(--space-3);font-size:var(--fs-xs);font-weight:700;cursor:pointer;min-height:34px;font-family:inherit;transition:border-color var(--t-fast),color var(--t-fast)}
+.icon-btn:hover{border-color:var(--brand);color:var(--brand)}
+
+main{padding:var(--space-8) 0 var(--space-16)}
+
+/* ---------- KPI ---------- */
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-4) var(--space-3);box-shadow:var(--shadow-sm);position:relative;overflow:hidden;transition:transform var(--t-normal),box-shadow var(--t-normal)}
+.kpi:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--brand);opacity:.65}
+.kpi:nth-child(4):before,.kpi:nth-child(6):before{background:var(--up)}
+.kpi .k{font-size:var(--fs-xs);color:var(--sub);font-weight:600}
+.kpi .v{font-size:var(--fs-2xl);font-weight:800;color:var(--ink);line-height:1.2;margin-top:var(--space-1);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .kpi .v.red{color:var(--up)}.kpi .v.green{color:var(--down)}
-.kpi .k{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-1)}
-.sec{font-size:var(--fs-lg);font-weight:800;margin:var(--space-8) 0 var(--space-4);display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
-.sec:before{content:"";width:5px;height:19px;background:linear-gradient(var(--brand),var(--brand2));border-radius:var(--radius-sm)}
-.sec small{font-size:var(--fs-xs);font-weight:500;color:var(--sub)}
-.toolbar{display:flex;gap:var(--space-3);flex-wrap:wrap;align-items:center;margin-bottom:var(--space-4)}
-input,select,button.btn{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);font-size:var(--fs-base);font-family:inherit;min-height:44px}
-input:focus,select:focus{border-color:var(--brand)}
-input[type=search]{flex:1;min-width:200px}
-button.btn{cursor:pointer;transition:border-color var(--t-fast),color var(--t-fast)}
+.kpi .hint-k{font-size:var(--fs-2xs);color:var(--muted);margin-top:2px}
+
+/* ---------- Section ---------- */
+.sec{font-size:var(--fs-xl);font-weight:800;margin:var(--space-12) 0 var(--space-4);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
+.sec:first-child{margin-top:var(--space-6)}
+.sec .sec-no{font-size:var(--fs-xs);font-weight:800;color:var(--brand);background:var(--brand-soft);border-radius:var(--radius-sm);padding:2px var(--space-2);align-self:center}
+.sec small{font-size:var(--fs-sm);font-weight:500;color:var(--sub)}
+.sec-rule{flex:1;height:1px;background:var(--line);min-width:20px}
+
+/* ---------- Toolbar ---------- */
+.toolbar{display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-3);box-shadow:var(--shadow-sm);margin-bottom:var(--space-4)}
+input,select,button.btn{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);font-size:var(--fs-sm);font-family:inherit;min-height:42px;transition:border-color var(--t-fast),box-shadow var(--t-fast)}
+input:focus,select:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+input[type=search]{flex:1;min-width:220px}
+button.btn{cursor:pointer}
 button.btn:hover{border-color:var(--brand);color:var(--brand)}
-.hint{font-size:var(--fs-xs);color:var(--sub);margin-left:auto}
+.hint{font-size:var(--fs-xs);color:var(--sub);margin-left:auto;font-variant-numeric:tabular-nums}
+
+/* ---------- Batch card ---------- */
 .grid{display:grid;grid-template-columns:1fr;gap:var(--space-4)}
-.bcard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--shadow-md);overflow:hidden;display:flex;flex-direction:column}
-.bcard-head{padding:var(--space-4);border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(59,91,219,.045),transparent)}
-.bcard-top{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
-.bcard-date{font-size:var(--fs-md);font-weight:800;letter-spacing:.3px}
+.bcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl);box-shadow:var(--shadow-md);overflow:hidden;display:flex;flex-direction:column}
+.bcard-head{padding:var(--space-4) var(--space-5);border-bottom:1px solid var(--line-2);background:linear-gradient(180deg,var(--surface-2),var(--surface));display:flex;align-items:center;gap:var(--space-4);flex-wrap:wrap}
+.bcard-title{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;min-width:0}
+.bcard-date{font-size:var(--fs-md);font-weight:800;letter-spacing:.2px}
 .bcard-id{font-size:var(--fs-sm);color:var(--sub);font-weight:600}
-.pill{font-size:var(--fs-xs);background:var(--chip);color:var(--brand);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700}
-.pill.g{background:var(--down-surface);color:var(--down)}
-.pill.o{background:var(--warn-surface);color:var(--warn)}
-.status{margin-left:auto;font-size:var(--fs-xs);font-weight:800;border-radius:var(--radius-pill);padding:3px var(--space-3)}
-.status.done{background:var(--info-surface);color:var(--info)}
-.status.wait{background:var(--chip);color:var(--sub)}
-.bcard-meta{font-size:var(--fs-sm);color:var(--sub);margin-top:var(--space-2);display:flex;gap:var(--space-4);flex-wrap:wrap}
+.pill{font-size:var(--fs-2xs);background:var(--surface-3);color:var(--brand);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700;white-space:nowrap}
+.pill.g{background:var(--down-soft);color:var(--down)}
+.pill.o{background:var(--warn-soft);color:var(--warn)}
+.status{margin-left:auto;font-size:var(--fs-xs);font-weight:800;border-radius:var(--radius-pill);padding:3px var(--space-3);white-space:nowrap}
+.status.done{background:var(--info-soft);color:var(--info)}
+.status.wait{background:var(--surface-3);color:var(--sub)}
+.bcard-meta{font-size:var(--fs-xs);color:var(--muted);margin-left:auto;display:flex;gap:var(--space-3);flex-wrap:wrap}
 .bt-strip{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
-.bt-strip .cell{background:var(--card);padding:var(--space-3) var(--space-2);text-align:center}
+.bt-strip .cell{background:var(--surface);padding:var(--space-3) var(--space-3);text-align:center}
 .bt-strip .cell .v{font-size:var(--fs-md);font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums}
 .bt-strip .cell .v.red{color:var(--up)}.bt-strip .cell .v.green{color:var(--down)}.bt-strip .cell .v.blue{color:var(--brand)}
-.bt-strip .cell .k{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-1)}
-.bt-empty{padding:var(--space-3) var(--space-4);font-size:var(--fs-xs);color:var(--sub);border-bottom:1px solid var(--line);background:var(--chip)}
+.bt-strip .cell .k{font-size:var(--fs-2xs);color:var(--sub);margin-top:2px}
+.mini-bar{height:3px;background:var(--surface-3);border-radius:var(--radius-pill);margin-top:6px;overflow:hidden}
+.mini-bar i{display:block;height:100%;border-radius:var(--radius-pill);background:var(--brand)}
+.mini-bar i.up{background:var(--up)}.mini-bar i.down{background:var(--down)}
+.bt-empty{padding:var(--space-3) var(--space-5);font-size:var(--fs-xs);color:var(--sub);border-bottom:1px solid var(--line);background:var(--surface-2)}
 .tbl-wrap{overflow-x:auto;flex:1}
 table{width:100%;border-collapse:collapse;font-size:var(--fs-xs);min-width:0;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--sub);font-weight:700;font-size:var(--fs-xs);background:var(--chip);text-transform:uppercase;letter-spacing:.3px}
+th,td{text-align:left;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line-2);white-space:nowrap}
+th{color:var(--sub);font-weight:700;font-size:var(--fs-2xs);background:var(--surface-2);letter-spacing:.3px;position:sticky;top:0;z-index:1}
+thead tr:first-child th{position:static}
 .th-group th{text-align:center;letter-spacing:1px;text-transform:none}
-.th-group .grp-pred{background:var(--chip);color:var(--brand)}
-.th-group .grp-verify{background:var(--info-surface);color:var(--info)}
-.bt-col{background:var(--chip);border-left:1px solid var(--line)}
+.th-group .grp-pred{background:var(--surface-3);color:var(--brand)}
+.th-group .grp-verify{background:var(--info-soft);color:var(--info)}
+.bt-col{background:var(--surface-2);border-left:1px solid var(--line)}
 tr:last-child td{border-bottom:none}
-tbody tr:hover{background:rgba(59,91,219,.05)}
-tbody tr.verified-row{background:var(--up-surface)}
+tbody tr:hover{background:var(--brand-soft)}
+tbody tr.verified-row{background:var(--up-soft)}
+tbody tr.verified-row td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 .dir{font-weight:800}
 .dir.win{color:var(--up)}.dir.lose{color:var(--down)}.dir.draw{color:var(--warn)}
 .stars{color:var(--warn);font-size:var(--fs-xs)}
-.mini{font-size:var(--fs-xs);color:var(--sub)}
-.hit{color:var(--up);font-weight:800}.miss{color:var(--down);font-weight:800}.na{color:var(--sub)}
+.mini{font-size:var(--fs-2xs);color:var(--muted)}
+.hit{color:var(--up);font-weight:800}.miss{color:var(--down);font-weight:800}.na{color:var(--muted)}
+.mark{display:inline-block;min-width:20px;text-align:center;border-radius:var(--radius-sm);padding:0 4px;font-weight:800}
+.mark.hit{background:var(--up-soft)}.mark.miss{background:var(--down-soft)}
 .score-real{font-weight:800;color:var(--ink)}
-.bcard-foot{padding:var(--space-3) var(--space-4);font-size:var(--fs-xs);color:var(--sub);border-top:1px solid var(--line);display:flex;gap:var(--space-3);flex-wrap:wrap}
-.bcard-foot b{color:var(--ink)}
-.bt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
-.bt-kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);box-shadow:var(--shadow-md)}
-.bt-kpi .v{font-size:var(--fs-xl);font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums}
+.bcard-foot{padding:var(--space-3) var(--space-5);font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--line-2);display:flex;gap:var(--space-4);flex-wrap:wrap;background:var(--surface-2)}
+.bcard-foot b{color:var(--ink-2)}
+
+/* ---------- Panels & charts ---------- */
+.bt-grid,.an-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
+.bt-kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);box-shadow:var(--shadow-sm)}
+.bt-kpi .v{font-size:var(--fs-2xl);font-weight:800;color:var(--brand);font-variant-numeric:tabular-nums;line-height:1.2}
 .bt-kpi .v.pos{color:var(--up)}.bt-kpi .v.neg{color:var(--down)}
-.bt-kpi .k{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-1)}
-.bt-panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4);box-shadow:var(--shadow-md);margin-bottom:var(--space-4);overflow-x:auto}
-.trend{display:flex;align-items:flex-end;gap:var(--space-2);height:150px;padding:var(--space-2) 0 26px;position:relative;min-width:520px}
-.trend .bar{flex:1;min-width:14px;background:linear-gradient(180deg,var(--brand2),var(--brand));border-radius:var(--radius-sm) var(--radius-sm) 0 0;position:relative;transition:opacity var(--t-fast)}
-.trend .bar:hover{opacity:.72}
-.trend .bar span{position:absolute;top:-18px;left:50%;transform:translateX(-50%);font-size:var(--fs-xs);color:var(--sub);white-space:nowrap}
-.trend .bar em{position:absolute;bottom:-22px;left:50%;transform:translateX(-50%);font-size:var(--fs-xs);color:var(--sub);font-style:normal;white-space:nowrap}
-.trend .axis{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
-.bt-table{width:100%;min-width:560px}
+.bt-kpi .k{font-size:var(--fs-xs);color:var(--sub);margin-top:2px}
+.bt-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-xl);padding:var(--space-5);box-shadow:var(--shadow-sm);margin-bottom:var(--space-4)}
+.panel-h{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.panel-h h3{font-size:var(--fs-md);font-weight:800}
+.panel-h .legend{display:flex;gap:var(--space-3);margin-left:auto;font-size:var(--fs-2xs);color:var(--sub);flex-wrap:wrap}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.legend i.line{height:3px;width:16px;border-radius:2px}
+.chart-svg{width:100%;height:auto;display:block;min-width:620px}
+.chart-scroll{overflow-x:auto}
+.chart-svg .grid-l{stroke:var(--line);stroke-width:1}
+.chart-svg .base-l{stroke:var(--warn);stroke-width:1;stroke-dasharray:5 4;opacity:.8}
+.chart-svg .axis-t{fill:var(--muted);font-size:11px;font-family:inherit}
+.chart-svg .bar-r{fill:var(--brand);opacity:.20}
+.chart-svg .bar-r:hover{opacity:.45}
+.chart-svg .line-rate{fill:none;stroke:var(--brand);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.chart-svg .line-roi{fill:none;stroke:var(--up);stroke-width:2;stroke-dasharray:5 3;stroke-linejoin:round;stroke-linecap:round}
+.chart-svg .dot-rate{fill:var(--surface);stroke:var(--brand);stroke-width:2.5}
+.chart-svg .dot-roi{fill:var(--up);stroke:var(--surface);stroke-width:1.5}
+.bt-table{width:100%;min-width:600px}
 .v2-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--space-3)}
-.v2-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4)}
-.v2-card h4{font-size:var(--fs-base);margin-bottom:var(--space-2)}
+.v2-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);background:var(--surface-2)}
+.v2-card h4{font-size:var(--fs-sm);margin-bottom:var(--space-2);display:flex;align-items:center;gap:var(--space-2)}
 .v2-row{display:flex;justify-content:space-between;font-size:var(--fs-xs);padding:var(--space-1) 0;border-bottom:1px dashed var(--line)}
 .v2-row:last-child{border-bottom:none}
-.chip-ok{display:inline-block;font-size:var(--fs-xs);background:var(--down-surface);color:var(--down);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700}
-.chip-no{display:inline-block;font-size:var(--fs-xs);background:var(--warn-surface);color:var(--warn);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700}
-.db-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-3)}
-.db-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);box-shadow:var(--shadow-md)}
-.db-card .t{font-size:var(--fs-sm);font-weight:700;color:var(--ink);display:flex;align-items:center;gap:var(--space-2)}
-.db-card .t code{font-size:var(--fs-xs);background:var(--chip);color:var(--brand);border-radius:var(--radius-sm);padding:1px var(--space-2);font-family:ui-monospace,Menlo,Consolas,monospace}
-.db-card .n{font-size:var(--fs-xl);font-weight:800;color:var(--brand);margin-top:var(--space-1);font-variant-numeric:tabular-nums}
-.db-card .d{font-size:var(--fs-xs);color:var(--sub);margin-top:2px}
-.an-bar{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;margin-bottom:10px;font-weight:700}
-.an-bar select{min-height:36px;padding:var(--space-2) var(--space-3);font-size:var(--fs-sm)}
-.an-bar .tip{font-size:var(--fs-xs);font-weight:500;color:var(--sub)}
-.db-note{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-3);line-height:1.7}
-.db-layers{display:flex;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-4)}
-.db-layer{border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-2) var(--space-3);background:var(--chip);font-size:var(--fs-sm)}
-.db-layer b{font-size:var(--fs-md);color:var(--brand);margin-right:var(--space-2);font-variant-numeric:tabular-nums}
-.db-layer span{color:var(--sub)}
-.empty{text-align:center;color:var(--sub);padding:var(--space-12);font-size:var(--fs-base)}
-.more{display:block;margin:var(--space-6) auto 0;padding:var(--space-3) var(--space-8)}
-footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--space-6) 0 var(--space-8);border-top:1px solid var(--line)}
-@media(max-width:1000px){.kpis{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}h1{font-size:var(--fs-lg)}.bt-grid{grid-template-columns:repeat(2,1fr)}.v2-grid{grid-template-columns:1fr}.db-grid{grid-template-columns:repeat(2,1fr)}.bt-strip{grid-template-columns:repeat(3,1fr)}table{min-width:760px}}
-@media(max-width:640px){.wrap{padding:0 var(--space-4)}.trend{min-width:640px}.toolbar{gap:var(--space-2)}.hint{margin-left:0;width:100%}}
-@media(max-width:480px){.kpis{grid-template-columns:repeat(2,1fr)}.bt-grid{grid-template-columns:1fr}.db-grid{grid-template-columns:1fr}.sec{font-size:var(--fs-base)}}
+.chip-ok,.chip-no{display:inline-block;font-size:var(--fs-2xs);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700}
+.chip-ok{background:var(--down-soft);color:var(--down)}
+.chip-no{background:var(--warn-soft);color:var(--warn)}
+
+/* ---------- Analytics ---------- */
+.an-bar{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;margin-bottom:var(--space-4)}
+.an-bar select{min-height:38px;padding:var(--space-2) var(--space-3);font-size:var(--fs-sm);font-weight:600}
+.an-bar .tip{font-size:var(--fs-xs);color:var(--sub);margin-left:auto}
+.bars{display:grid;gap:var(--space-2)}
+.bar-row{display:grid;grid-template-columns:minmax(90px,170px) 1fr 116px;gap:var(--space-3);align-items:center;font-size:var(--fs-xs)}
+.bar-row .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2);font-weight:600}
+.bar-track{position:relative;height:16px;border-radius:var(--radius-sm);background:var(--surface-3);overflow:hidden}
+.bar-track .ref{position:absolute;top:0;bottom:0;width:1px;background:var(--warn);opacity:.85;z-index:2}
+.bar-fill{height:100%;border-radius:var(--radius-sm);background:linear-gradient(90deg,var(--brand-2),var(--brand));transition:width var(--t-normal)}
+.bar-fill.low{background:linear-gradient(90deg,#f0abfc,var(--up))}
+.bar-row .bv{text-align:right;font-variant-numeric:tabular-nums;color:var(--sub)}
+.bar-row .bv b{color:var(--ink)}
+.an-split{display:grid;grid-template-columns:minmax(300px,.85fr) minmax(0,1.15fr);gap:var(--space-4);align-items:start}
+.an-split .bt-panel{margin-bottom:0}
+.db-note{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-3);line-height:1.8}
+
+/* ---------- DB archive ---------- */
+.db-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
+.db-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4);box-shadow:var(--shadow-sm);position:relative;overflow:hidden}
+.db-card .t{font-size:var(--fs-sm);font-weight:700;display:flex;align-items:center;gap:var(--space-2)}
+.db-card .t code{font-size:var(--fs-xs);background:var(--brand-soft);color:var(--brand);border-radius:var(--radius-sm);padding:1px var(--space-2);font-family:ui-monospace,Menlo,Consolas,monospace}
+.db-card .n{font-size:var(--fs-2xl);font-weight:800;color:var(--ink);margin-top:var(--space-1);font-variant-numeric:tabular-nums;line-height:1.2}
+.db-card .d{font-size:var(--fs-2xs);color:var(--sub);margin-top:2px}
+.db-layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--space-3);margin-top:var(--space-4)}
+.db-layer{border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);background:var(--surface-2)}
+.db-layer b{display:block;font-size:var(--fs-lg);color:var(--brand);font-variant-numeric:tabular-nums}
+.db-layer span{font-size:var(--fs-xs);color:var(--sub)}
+
+.empty{text-align:center;color:var(--sub);padding:var(--space-12);font-size:var(--fs-sm);background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius-lg)}
+.more{display:block;margin:var(--space-6) auto 0;padding:var(--space-3) var(--space-8);font-weight:700}
+.totop{position:fixed;right:var(--space-6);bottom:var(--space-6);width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--brand);font-size:18px;font-weight:800;cursor:pointer;box-shadow:var(--shadow-lg);display:none;z-index:40}
+.totop.show{display:block}
+footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--space-8) 0 var(--space-10);border-top:1px solid var(--line);background:var(--surface-2)}
+
+@media(max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.hero-in{grid-template-columns:1fr}.an-split{grid-template-columns:1fr}.db-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,1fr)}h1{font-size:var(--fs-2xl)}.bt-grid,.an-grid{grid-template-columns:repeat(2,1fr)}.bt-strip{grid-template-columns:repeat(3,1fr)}table{min-width:760px}.nav-brand{display:none}.nav-links{margin-left:0}.nav-links a{padding:5px var(--space-2);font-size:var(--fs-xs)}.bar-row{grid-template-columns:minmax(70px,110px) 1fr 86px}}
+@media(max-width:640px){.wrap{padding:0 var(--space-4)}.chart-svg{min-width:640px}.hint{margin-left:0;width:100%}.bcard-head,.bcard-foot{padding-left:var(--space-4);padding-right:var(--space-4)}.status{margin-left:0}.bcard-meta{margin-left:0}.hero-card{padding:var(--space-4)}}
+@media(max-width:480px){.kpis{grid-template-columns:repeat(2,1fr)}.bt-grid,.an-grid,.v2-grid,.db-grid{grid-template-columns:1fr}.sec{font-size:var(--fs-lg)}h1{font-size:var(--fs-xl)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 '''
     (assets / 'style.css').write_text(css, encoding='utf-8')
@@ -180,9 +281,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   function dirCls(d){return d==='胜'||d==='让胜'?'win':d==='负'||d==='让负'?'lose':d==='平'||d==='让平'?'draw':''}
   function stars(c){return c&&c.indexOf('★')>=0?'<span class="stars">'+esc(c)+'</span>':esc(c||'')}
   function num(v,d){return v==null?'-':Number(v).toFixed(d==null?1:d)}
-  function hitMark(v){return v==null?'<span class="na">—</span>':(v>=1?'<span class="hit">✓</span>':'<span class="miss">✗</span>')}
   function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
+  function pct(v){return Math.max(0,Math.min(100,Number(v)||0))}
   var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','大小球',
             '实际赛果','HAD','HHAD','比分','ROI'];
   function matchRows(list,batchId){
@@ -200,9 +301,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         '<td>'+esc(m.hhadDir||'-')+(m.hhadHandicap!=null?' <span class="mini">'+num(m.hhadHandicap,1)+'</span>':'')+'</td>'+
         '<td>'+esc((m.top3||[]).join(' / ')||'-')+'</td><td>'+esc(m.ou||'-')+(m.totalExpected!=null?' <span class="mini">'+num(m.totalExpected,1)+'</span>':'')+'</td>'+
         '<td class="bt-col">'+real+'</td>'+
-        '<td class="bt-col">'+hitMark(v.hadHit)+'</td>'+
-        '<td class="bt-col">'+hitMark(v.hhadHit)+'</td>'+
-        '<td class="bt-col">'+hitMark(v.scoreHit)+'</td>'+
+        '<td class="bt-col"><span class="mark '+(v.hadHit==null?'na':(v.hadHit>=1?'hit':'miss'))+'">'+(v.hadHit==null?'—':(v.hadHit>=1?'✓':'✗'))+'</span></td>'+
+        '<td class="bt-col"><span class="mark '+(v.hhadHit==null?'na':(v.hhadHit>=1?'hit':'miss'))+'">'+(v.hhadHit==null?'—':(v.hhadHit>=1?'✓':'✗'))+'</span></td>'+
+        '<td class="bt-col"><span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span></td>'+
         '<td class="bt-col">'+(v.roi==null?'<span class="na">—</span>':'<span class="'+(v.roi>=0?'hit':'miss')+'">'+num(v.roi,1)+'</span>')+'</td></tr>'
     }).join('');
     return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 15 列</caption>'+
@@ -210,18 +311,21 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   }
   function btStrip(bt){
     if(!bt||!bt.verified)return '<div class="bt-empty">该批次暂无逐场验证数据（赛果未回写 / 待验证）</div>';
-    function cell(v,cls,k){return '<div class="cell"><div class="v '+cls+'">'+(v==null?'-':v)+'</div><div class="k">'+k+'</div></div>'}
+    function cell(v,cls,k,bar){return '<div class="cell"><div class="v '+cls+'">'+(v==null?'-':v)+'</div><div class="k">'+k+'</div>'+
+      (bar==null?'':'<div class="mini-bar"><i class="'+cls+'" style="width:'+pct(bar)+'%"></i></div>')+'</div>'}
+    var roi=bt.avgRoi;
     return '<div class="bt-strip">'+
-      cell(bt.verified+'/'+bt.total,'blue','已验证场次')+
-      cell(num(bt.hadRate)+'%','red','HAD命中率')+
-      cell(num(bt.hhadRate)+'%','red','HHAD命中率')+
-      cell(num(bt.scoreRate)+'%','red','比分命中率')+
-      cell((bt.avgRoi==null?'-':(bt.avgRoi>=0?'+':'')+num(bt.avgRoi,1)+'%'),(bt.avgRoi!=null&&bt.avgRoi>=0?'red':'green'),'平均ROI')+
-      cell(num(bt.avgRps,3),'blue','平均RPS')+'</div>'
+      cell(bt.verified+'/'+bt.total,'blue','已验证场次',bt.verified/bt.total*100)+
+      cell(num(bt.hadRate)+'%','red','HAD命中率',bt.hadRate)+
+      cell(num(bt.hhadRate)+'%','red','HHAD命中率',bt.hhadRate)+
+      cell(num(bt.scoreRate)+'%','red','比分命中率',bt.scoreRate)+
+      cell((roi==null?'-':(roi>=0?'+':'')+num(roi,1)+'%'),(roi!=null&&roi>=0?'red':'green'),'平均ROI',
+           roi==null?null:Math.min(100,Math.abs(roi)*2+20))+
+      cell(num(bt.avgRps,3),'blue','平均RPS',Math.max(0,100-(bt.avgRps||0)*160))+'</div>'
   }
   function renderCard(b){
     var s=b.stats||{},bt=b.backtest||{},done=bt.verified>0;
-    var head='<div class="bcard-head"><div class="bcard-top">'+
+    var head='<div class="bcard-head"><div class="bcard-title">'+
       '<span class="bcard-date">'+esc(b.matchDate||b.id)+'</span>'+
       '<span class="bcard-id">批次 '+esc(b.id)+'</span>'+
       '<span class="pill">'+s.count+' 场</span>'+
@@ -269,6 +373,46 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     if(more){more.style.display=shownCount<arr.length?'block':'none';more.textContent='加载更多 ('+Math.min(PAGE,arr.length-shownCount)+' / 剩余 '+(arr.length-shownCount)+')'}
     document.getElementById('shown').textContent='显示 '+Math.min(shownCount,arr.length)+' / '+arr.length+' 个批次卡片'
   }
+  function trendSvg(trend){
+    var W=960,H=250,L=44,R=48,T=26,B=38,pw=W-L-R,ph=H-T-B;
+    var maxN=Math.max.apply(null,trend.map(function(v){return v.has_pred||0}).concat([1]));
+    var maxRate=Math.min(100,Math.max.apply(null,trend.map(function(v){return v.had_rate||0}).concat([60])));
+    var rateTop=Math.min(100,Math.ceil((maxRate+6)/10)*10);
+    var rois=trend.map(function(v){return v.roi==null?0:v.roi});
+    var minRoi=Math.min.apply(null,rois.concat([0])),maxRoi=Math.max.apply(null,rois.concat([0]));
+    var roiPad=Math.max(5,(maxRoi-minRoi)*.15);
+    minRoi=minRoi-roiPad;maxRoi=maxRoi+roiPad;
+    var x=function(i){return L+(trend.length<2?pw/2:i*pw/(trend.length-1))};
+    var bw=Math.max(8,Math.min(26,pw/trend.length*.52));
+    var yRate=function(v){return T+ph-(pct(v)/rateTop)*ph};
+    var yRoi=function(v){return T+ph-((v-minRoi)/(maxRoi-minRoi||1))*ph};
+    var yN=function(v){return T+ph-(v/maxN)*ph*.65};
+    var s='<div class="chart-scroll"><svg class="chart-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近 '+trend.length+' 个验证日的场次、HAD 命中率与 ROI 趋势复合图, 具体数值见下方明细表">';
+    [0,25,50,75,100].forEach(function(p){
+      var yy=T+ph-(p/100)*ph;
+      s+='<line class="grid-l" x1="'+L+'" y1="'+yy.toFixed(1)+'" x2="'+(W-R)+'" y2="'+yy.toFixed(1)+'"/>';
+      s+='<text class="axis-t" x="'+(L-8)+'" y="'+(yy+4).toFixed(1)+'" text-anchor="end">'+Math.round(p/100*rateTop)+'%</text>';
+    });
+    var y60=yRate(60);
+    s+='<line class="base-l" x1="'+L+'" y1="'+y60.toFixed(1)+'" x2="'+(W-R)+'" y2="'+y60.toFixed(1)+'"/>';
+    s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(y60+4).toFixed(1)+'" fill="var(--warn)">60% 线</text>';
+    s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(T+8)+'" fill="var(--up)">ROI</text>';
+    s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(T+ph)+'" fill="var(--up)">'+num(minRoi,0)+'%</text>';
+    trend.forEach(function(v,i){
+      var cx=x(i),bh=T+ph-yN(v.has_pred||0);
+      s+='<rect class="bar-r" x="'+(cx-bw/2).toFixed(1)+'" y="'+(T+ph-bh).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+bh.toFixed(1)+'" rx="3"><title>'+esc(v.date)+' · '+v.has_pred+' 场</title></rect>';
+      if(i%(Math.ceil(trend.length/9))===0||i===trend.length-1)
+        s+='<text class="axis-t" x="'+cx.toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle">'+esc((v.date||'').slice(5))+'</text>';
+    });
+    s+='<path class="line-roi" d="'+trend.map(function(v,i){return (i?'L':'M')+x(i).toFixed(1)+' '+yRoi(rois[i]).toFixed(1)}).join(' ')+'"/>';
+    s+='<path class="line-rate" d="'+trend.map(function(v,i){return (i?'L':'M')+x(i).toFixed(1)+' '+yRate(v.had_rate||0).toFixed(1)}).join(' ')+'"/>';
+    trend.forEach(function(v,i){
+      var cx=x(i);
+      s+='<circle class="dot-roi" cx="'+cx.toFixed(1)+'" cy="'+yRoi(rois[i]).toFixed(1)+'" r="3"><title>'+esc(v.date)+' · ROI '+num(v.roi,1)+'%</title></circle>';
+      s+='<circle class="dot-rate" cx="'+cx.toFixed(1)+'" cy="'+yRate(v.had_rate||0).toFixed(1)+'" r="4"><title>'+esc(v.date)+' · HAD '+num(v.had_rate)+'%</title></circle>';
+    });
+    return s+'</svg></div>'
+  }
   function renderBacktest(bt){
     var box=document.getElementById('backtest');
     if(!bt||!bt.available){box.innerHTML='<div class="empty">暂无回测/验证数据</div>';return}
@@ -277,29 +421,28 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '<div class="bt-kpi"><div class="v">'+num(vs.batches,0)+'</div><div class="k">验证批次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(vs.matches,0)+'</div><div class="k">验证场次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(vs.avg_rate)+'%</div><div class="k">平均胜平负命中率</div></div>'+
-      '<div class="bt-kpi"><div class="v '+(vs.avg_roi>=0?'pos':'neg')+'">'+num(vs.avg_roi,1)+'%</div><div class="k">平均 ROI</div></div>'+
+      '<div class="bt-kpi"><div class="v '+(vs.avg_roi>=0?'pos':'neg')+'">'+(vs.avg_roi>=0?'+':'')+num(vs.avg_roi,1)+'%</div><div class="k">平均 ROI</div></div>'+
       '</div>';
     var trend=(bt.verify||[]).slice(0,20).reverse();
     if(trend.length){
-      var max=Math.max.apply(null,trend.map(function(v){return v.had_rate||0}).concat([1]));
-      h+='<div class="bt-panel"><div class="r-t" style="font-weight:700;margin-bottom:10px">胜平负命中率趋势 (近 '+trend.length+' 批)</div>'+
-        '<div class="trend" role="img" aria-label="近 '+trend.length+' 批胜平负命中率趋势柱状图, 具体数值见下方验证明细表">'+
-        '<div class="axis" style="top:'+(150-150*0.6)+'px"></div>'+
-        trend.map(function(v){
-          var hh=Math.max(3,Math.round((v.had_rate||0)/max*130));
-          return '<div class="bar" style="height:'+hh+'px" title="'+esc(v.date)+': '+num(v.had_rate)+'%">'+
-            '<span>'+num(v.had_rate,0)+'</span><em>'+esc((v.date||'').slice(5))+'</em></div>'
-        }).join('')+'</div></div>';
-      h+='<div class="bt-panel"><div class="r-t" style="font-weight:700;margin-bottom:10px">验证明细</div><table class="bt-table"><caption class="sr-only">近 20 批验证明细</caption><thead><tr>'+
-        '<th scope="col">验证日</th><th scope="col">场次</th><th scope="col">HAD命中</th><th scope="col">HHAD命中</th><th scope="col">ROI</th><th scope="col">RPS</th><th scope="col">主推命中</th></tr></thead><tbody>'+
+      h+='<div class="bt-panel"><div class="panel-h"><h3>胜平负命中率 · ROI 趋势</h3>'+
+        '<div class="legend"><span><i class="line" style="background:var(--brand)"></i>HAD 命中率</span>'+
+        '<span><i class="line" style="background:var(--up)"></i>ROI</span>'+
+        '<span><i style="background:var(--brand);opacity:.25"></i>验证场次</span></div></div>'+
+        trendSvg(trend)+'</div>';
+      h+='<div class="bt-panel"><div class="panel-h"><h3>验证明细</h3><div class="legend">近 20 个验证日</div></div>'+
+        '<div class="tbl-wrap" tabindex="0" role="region" aria-label="近 20 批验证明细, 可横向滚动">'+
+        '<table class="bt-table"><caption class="sr-only">近 20 批验证明细</caption><thead><tr>'+
+        '<th scope="col">验证日</th><th scope="col">场次</th><th scope="col">HAD命中</th><th scope="col">HHAD命中</th>'+
+        '<th scope="col">ROI</th><th scope="col">RPS</th><th scope="col">主推命中</th></tr></thead><tbody>'+
         (bt.verify||[]).slice(0,20).map(function(v){
           return '<tr><td>'+esc(v.date)+'</td><td>'+v.has_pred+'</td><td>'+num(v.had_rate)+'%</td>'+
-            '<td>'+num(v.hhad_rate)+'%</td><td>'+num(v.roi,1)+'%</td><td>'+num(v.rps,3)+'</td>'+
-            '<td>'+num(v.primary_rate)+'%</td></tr>'
-        }).join('')+'</tbody></table></div>';
+            '<td>'+num(v.hhad_rate)+'%</td><td class="'+(v.roi>=0?'hit':'miss')+'">'+(v.roi>=0?'+':'')+num(v.roi,1)+'%</td>'+
+            '<td>'+num(v.rps,3)+'</td><td>'+num(v.primary_rate)+'%</td></tr>'
+        }).join('')+'</tbody></table></div></div>';
     }
     if((bt.v2||[]).length){
-      h+='<div style="font-weight:700;font-size:14px;margin:22px 0 10px">V2 时间外回测 (市场基线 vs 影子模型)</div><div class="v2-grid">'+
+      h+='<div class="panel-h" style="margin:24px 0 12px"><h3>V2 时间外回测</h3><div class="legend">市场基线 vs 影子模型</div></div><div class="v2-grid">'+
         bt.v2.map(function(v){
           var sc=v.scores||{}, row=function(k,label){var o=sc[k];return o?'<div class="v2-row"><span>'+label+'</span><b>RPS '+num(o.rps,3)+' · LL '+num(o.logloss,3)+'</b></div>':''};
           return '<div class="v2-card"><h4>'+esc(v.market)+' <span class="'+(v.gate_passed?'chip-ok':'chip-no')+'">'+
@@ -310,11 +453,24 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         }).join('')+'</div>';
     }
     if((bt.recheck||[]).length){
-      h+='<div class="bt-panel" style="margin-top:16px"><div class="r-t" style="font-weight:700;margin-bottom:8px">定期复查'+
-        (bt.recheck_generated?' · '+esc(bt.recheck_generated):'')+'</div><div style="display:flex;gap:10px;flex-wrap:wrap">'+
+      h+='<div class="bt-panel" style="margin-top:16px"><div class="panel-h"><h3>定期复查</h3>'+
+        '<div class="legend">'+(bt.recheck_generated?esc(bt.recheck_generated):'')+'</div></div>'+
+        '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
         bt.recheck.map(function(r){return '<span class="'+(r.ok?'chip-ok':'chip-no')+'">'+esc(r.label)+'</span>'}).join('')+'</div></div>';
     }
     box.innerHTML=h
+  }
+  function dimBars(d){
+    var rows=(d.rows||[]).slice().sort(function(a,b){return (b.had_rate||0)-(a.had_rate||0)}).slice(0,12);
+    if(!rows.length)return '<div class="empty">该维度暂无聚合数据</div>';
+    var max=Math.max.apply(null,rows.map(function(r){return r.had_rate||0}).concat([60]));
+    return '<div class="bars">'+rows.map(function(r){
+      var rate=r.had_rate||0;
+      return '<div class="bar-row"><div class="bl" title="'+esc(r.dim)+'">'+esc(r.dim)+'</div>'+
+        '<div class="bar-track"><div class="ref" style="left:'+(60/Math.max(100,max)*100).toFixed(1)+'%"></div>'+
+        '<div class="bar-fill'+(rate<60?' low':'')+'" style="width:'+(rate/Math.max(100,max)*100).toFixed(1)+'%"></div></div>'+
+        '<div class="bv"><b>'+num(rate)+'%</b> · '+fmtN(r.n)+' 场</div></div>'
+    }).join('')+'</div>'
   }
   function dimTable(d){
     var rows=d.rows||[];
@@ -338,7 +494,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var box=document.getElementById('analytics');
     if(!a||!a.available){box.innerHTML='<div class="empty">暂无 DuckDB 分析数据（可选分析层未运行或 duckdb 未安装，门户与回测数据不受影响）</div>';return}
     var ov=a.overview||{},dims=a.dimensions||{},keys=Object.keys(dims);
-    var h='<div class="bt-grid">'+
+    var h='<div class="an-grid">'+
       '<div class="bt-kpi"><div class="v">'+fmtN(ov.n)+'</div><div class="k">关联验证场次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(ov.had_rate)+'%</div><div class="k">HAD 命中率</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(ov.hhad_rate)+'%</div><div class="k">HHAD 命中率</div></div>'+
@@ -346,14 +502,15 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         (ov.avg_roi==null?'-':(ov.avg_roi>=0?'+':'')+num(ov.avg_roi,2))+'</div><div class="k">平均 ROI</div></div>'+
       '</div>';
     if(keys.length){
-      h+='<div class="bt-panel"><div class="an-bar"><span>维度聚合</span>'+
+      h+='<div class="bt-panel"><div class="an-bar"><h3>维度聚合</h3>'+
         '<select id="an-dim" aria-label="选择分析维度">'+keys.map(function(k){
           return '<option value="'+esc(k)+'">'+esc((dims[k]||{}).label||k)+'</option>'}).join('')+
-        '</select><span class="tip" id="an-dim-tip"></span></div><div id="an-dim-body"></div></div>';
+        '</select><span class="tip" id="an-dim-tip"></span></div>'+
+        '<div class="an-split"><div id="an-dim-chart"></div><div id="an-dim-body"></div></div></div>';
     }
     var trend=a.trend||[];
     if(trend.length){
-      h+='<div class="bt-panel"><div class="an-bar"><span>按验证日趋势</span>'+
+      h+='<div class="bt-panel"><div class="an-bar"><h3>按验证日趋势</h3>'+
         '<span class="tip">近 '+Math.min(trend.length,20)+' 个验证日 · 窗口聚合</span></div>'+
         '<div class="tbl-wrap" tabindex="0" role="region" aria-label="按验证日的多维聚合趋势, 可横向滚动">'+
         '<table class="bt-table"><caption class="sr-only">按验证日的命中率与收益趋势, 共 '+trend.length+' 个日期</caption>'+
@@ -378,6 +535,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       function draw(){
         var d=dims[sel.value]||{rows:[]};
         document.getElementById('an-dim-body').innerHTML=dimTable(d);
+        var ch=document.getElementById('an-dim-chart');
+        if(ch)ch.innerHTML=dimBars(d);
         document.getElementById('an-dim-tip').textContent=(d.rows||[]).length+' 组 · '+num(ov.avg_rps,4)+' 全局平均 RPS';
       }
       sel.addEventListener('change',draw);draw();
@@ -408,6 +567,28 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '路径 / schema / 连接由集中式基础层管理, 不再生成或托管任何 HTML/PDF 报告文件。</div>';
     box.innerHTML=h
   }
+
+  /* 主题切换 */
+  var root=document.documentElement,tbtn=document.getElementById('theme');
+  function setTheme(t){root.dataset.theme=t;if(tbtn)tbtn.textContent=t==='dark'?'☀ 浅色':'☾ 深色';
+    try{localStorage.setItem('portal-theme',t)}catch(e){}}
+  setTheme(root.dataset.theme||'light');
+  if(tbtn)tbtn.addEventListener('click',function(){setTheme(root.dataset.theme==='dark'?'light':'dark')});
+
+  /* 导航高亮 + 回到顶部 */
+  var links=Array.prototype.slice.call(document.querySelectorAll('.nav-links a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))}).filter(Boolean);
+  var totop=document.getElementById('totop');
+  function onScroll(){
+    var y=window.scrollY||0;
+    if(totop)totop.classList.toggle('show',y>600);
+    var cur=secs[0];
+    secs.forEach(function(s){if(s&&s.getBoundingClientRect().top<=140)cur=s});
+    links.forEach(function(a){a.classList.toggle('active',cur&&a.getAttribute('href')==='#'+cur.id)});
+  }
+  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+  if(totop)totop.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'})});
+
   var leagues={};
   batches.forEach(function(b){(b.matches||[]).forEach(function(m){if(m.league)leagues[m.league]=1})});
   var sel=document.getElementById('league');
@@ -438,33 +619,82 @@ def render_index(out_dir, payload):
     vs = payload['backtest'].get('verify_summary') or {}
     avg_rate = vs.get('avg_rate')
     avg_roi = vs.get('avg_roi')
+    analytics = payload.get('analytics') or {}
+    ov = analytics.get('overview') or {}
+    hero_rate = ov.get('had_rate') if ov.get('had_rate') is not None else avg_rate
+    hero_rate = float(hero_rate or 0)
+    circ = 2 * 3.14159265 * 36
+    dash = circ * min(100, max(0, hero_rate)) / 100
 
     doc = f'''<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="竞彩足球预测数据与回测验证静态门户 (纯数据库设计)">
 <title>{html.escape(payload['siteName'])}</title>
+<script>try{{var t=localStorage.getItem('portal-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.dataset.theme='dark'}}catch(e){{}}</script>
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <a class="skip" href="#main">跳到主要内容</a>
-<header><div class="wrap">
-  <h1>⚽ {html.escape(payload['siteName'])}<span class="badge">SQLITE + DUCKDB OLAP · PREDICTION + BACKTEST</span></h1>
-  <div class="sub">统一存储基础层驱动 (portal.db 正式主库 + DuckDB 可选分析层) · 每个批次卡片自包含全量预测结果与逐场回测验证 — 由 GitHub Actions 全自动生成发布</div>
+<header class="hero"><div class="wrap">
+  <div class="hero-in">
+    <div>
+      <div class="hero-eyebrow"><span class="dot"></span>AUTOMATED DATA PORTAL · 每日 17:00 自动更新</div>
+      <h1>⚽ {html.escape(payload['siteName'])}<span class="badge">SQLITE + DUCKDB OLAP</span></h1>
+      <div class="sub">统一存储基础层驱动（portal.db 正式主库 + DuckDB 可选分析层）。每个批次卡片自包含全量预测结果与逐场回测验证，由 GitHub Actions 全自动生成发布。</div>
+      <div class="hero-chips">
+        <span class="hero-chip">● 数据链路 <b>全自动</b></span>
+        <span class="hero-chip">主库 Schema <b>v{payload['db'].get('schema_version', '3')}</b></span>
+        <span class="hero-chip">分析引擎 <b>{html.escape(str(analytics.get('engine') or 'duckdb'))}</b></span>
+        <span class="hero-chip">零外部依赖 <b>离线可看</b></span>
+      </div>
+    </div>
+    <div class="hero-card" aria-label="数据健康度总览">
+      <div class="hc-t">数据健康度 · HAD 命中率</div>
+      <div class="hero-score">
+        <svg class="ring" viewBox="0 0 92 92" role="img" aria-label="平均 HAD 命中率 {hero_rate:.1f}%">
+          <circle class="track" cx="46" cy="46" r="36"/>
+          <circle class="fill" cx="46" cy="46" r="36" stroke-dasharray="{dash:.1f} {circ:.1f}"/>
+          <text class="pct" x="46" y="43">{hero_rate:.0f}%</text>
+          <text class="lbl" x="46" y="63">HAD</text>
+        </svg>
+        <div>
+          <div class="hs-v">{len(payload['batches'])} <span style="font-size:13px;font-weight:600">批次</span></div>
+          <div class="hs-k">累计 {total_matches} 场预测 · {verified_matches} 场逐场验证</div>
+          <div class="hs-k" style="margin-top:4px">平均 ROI {(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</div>
+        </div>
+      </div>
+      <div class="hero-mini">
+        <div><b>{total_leagues}</b><span>覆盖联赛</span></div>
+        <div><b>{verified_batches}</b><span>已回测批次</span></div>
+        <div><b>{len((analytics.get('dimensions') or {}).get('by_league', {}).get('rows') or [])}</b><span>分析联赛维度</span></div>
+      </div>
+    </div>
+  </div>
 </div></header>
+<nav class="topnav" aria-label="页面导航"><div class="wrap nav-in">
+  <a class="nav-brand" href="#main">⚽ 竞彩预测数据中心</a>
+  <div class="nav-links">
+    <a href="#batches-sec">批次卡片</a>
+    <a href="#backtest-sec">全局回测</a>
+    <a href="#analytics-sec">多维分析</a>
+    <a href="#db-sec">数据库档案</a>
+  </div>
+  <button class="icon-btn" id="theme" type="button" aria-label="切换深浅主题">☾ 深色</button>
+</div></nav>
 <main class="wrap" id="main">
   <div class="kpis">
-    <div class="kpi"><div class="v">{len(payload['batches'])}</div><div class="k">预测批次</div></div>
-    <div class="kpi"><div class="v">{total_matches}</div><div class="k">预测场次</div></div>
-    <div class="kpi"><div class="v">{total_leagues}</div><div class="k">覆盖联赛</div></div>
-    <div class="kpi"><div class="v red">{verified_batches}</div><div class="k">已回测批次</div></div>
-    <div class="kpi"><div class="v">{verified_matches}</div><div class="k">逐场验证</div></div>
-    <div class="kpi"><div class="v {'red' if (avg_roi or 0) >= 0 else 'green'}">{(f'{avg_rate}%' if avg_rate is not None else '-')}</div><div class="k">平均 HAD 命中率</div></div>
+    <div class="kpi"><div class="k">预测批次</div><div class="v">{len(payload['batches'])}</div><div class="hint-k">每批次含全量预测与回测</div></div>
+    <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
+    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 大小球</div></div>
+    <div class="kpi"><div class="k">已回测批次</div><div class="v red">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
+    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分 / ROI</div></div>
+    <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v {'red' if (avg_roi or 0) >= 0 else 'green'}">{(f'{avg_rate}%' if avg_rate is not None else '-')}</div><div class="hint-k">平均 ROI {(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</div></div>
   </div>
 
-  <div class="sec">批次卡片 <small>预测结果 + 回测验证，逐场对照</small></div>
+  <div class="sec" id="batches-sec"><span class="sec-no">01</span>批次卡片 <small>预测结果 + 回测验证，逐场对照</small><span class="sec-rule"></span></div>
   <div class="toolbar">
     <input type="search" id="q" placeholder="搜索球队 / 联赛 / 场次编号 / 批次…" aria-label="搜索">
     <select id="league" aria-label="联赛筛选"><option value="">全部联赛</option></select>
@@ -475,16 +705,17 @@ def render_index(out_dir, payload):
   <div class="grid" id="batches"></div>
   <button class="btn more" id="more">加载更多</button>
 
-  <div class="sec">全局回测与验证 <small>命中率趋势 · 验证明细 · V2 影子 · 定期复查</small></div>
+  <div class="sec" id="backtest-sec"><span class="sec-no">02</span>全局回测与验证 <small>命中率 / ROI 趋势 · 验证明细 · V2 影子 · 定期复查</small><span class="sec-rule"></span></div>
   <div id="backtest"></div>
 
-  <div class="sec">DuckDB 多维分析 <small>可选 OLAP 分析层 · 联赛/方向/难度/数据质量 × 命中率·ROI·RPS</small></div>
+  <div class="sec" id="analytics-sec"><span class="sec-no">03</span>DuckDB 多维分析 <small>可选 OLAP 分析层 · 联赛/方向/难度/数据质量 × 命中率·ROI·RPS</small><span class="sec-rule"></span></div>
   <div id="analytics"></div>
 
-  <div class="sec">统一数据库档案 <small>portal.db 表结构 · 存储分层</small></div>
+  <div class="sec" id="db-sec"><span class="sec-no">04</span>统一数据库档案 <small>portal.db 表结构 · 存储分层</small><span class="sec-rule"></span></div>
   <div id="dbinfo"></div>
 </main>
-<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 统一存储基础 · portal.db 正式主库</footer>
+<button class="totop" id="totop" type="button" aria-label="回到顶部">↑</button>
+<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 统一存储基础 · portal.db 正式主库 + DuckDB OLAP</footer>
 <script type="application/json" id="site-data">{raw}</script>
 <script src="assets/app.js"></script>
 </body>
