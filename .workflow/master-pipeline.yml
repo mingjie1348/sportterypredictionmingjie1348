@@ -5,9 +5,8 @@ displayName: 每日预测与回测全自动流水线
 # Gitee Go 在国内 runner 执行, 可直连体彩官方接口 (不受境外出口 IP 拦截)。
 # 每日北京时间 17:00 触发: 发现 → 预测 → 赛果验证 → 复查 → V2 回测 →
 # portal 建库 → DuckDB 聚合 → 构建静态门户 → 结构化数据回写 main。
-# 回写提交由 PUSH_REPO_URL 密文变量推送, 并带 [skip ci] 防止自循环。
-# 需在 Gitee 仓库「流水线」启用 Gitee Go, 并配置密文变量 (变量名不能以 GITEE_/GO_ 开头):
-#   PUSH_REPO_URL = https://<用户名>:<私人令牌>@gitee.com/mingjie1348/sportterypredictionmingjie1348.git
+# 回写提交由密文变量 PUSH_REPO_URL 推送, 并带 [skip ci] 防止自循环。
+# 变量名不能以 GITEE_/GO_ 开头, 值为带令牌的仓库推送地址。
 triggers:
   schedule:
     # Gitee Go cron 格式 M H D m d (秒级默认 0), 时区为北京时间
