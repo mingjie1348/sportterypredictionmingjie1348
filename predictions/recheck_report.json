@@ -1,38 +1,435 @@
 {
- "generated_at": "2026-12-22 10:27:06",
+ "generated_at": "2026-12-22 14:46:46",
  "min_n": 50,
  "steps": {
   "trap_stats": {
-   "ok": false,
-   "exit_code": 1,
-   "data": null,
-   "stderr_tail": "库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/historical_odds.db\n",
+   "ok": true,
+   "exit_code": 0,
+   "data": {
+    "n": 0,
+    "skipped": true,
+    "reason": "no historical odds db"
+   },
+   "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.0
+   "elapsed_s": 0.1
   },
   "shadow_ab": {
-   "ok": false,
-   "exit_code": 1,
-   "data": null,
-   "stderr_tail": "[错误] 库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
+   "ok": true,
+   "exit_code": 0,
+   "data": {
+    "guide_vs_primary": {
+     "n": 5,
+     "a_hits": 3,
+     "b_hits": 3,
+     "a_rate": 0.6,
+     "b_rate": 0.6,
+     "a_only": 0,
+     "b_only": 0,
+     "mcnemar_p": null,
+     "a_ci": [
+      0.2307,
+      0.8824
+     ],
+     "b_ci": [
+      0.2307,
+      0.8824
+     ],
+     "by_level": {
+      "single": {
+       "n": 5,
+       "a_hits": 3,
+       "b_hits": 3,
+       "a_rate": 0.6,
+       "b_rate": 0.6,
+       "a_only": 0,
+       "b_only": 0,
+       "mcnemar_p": null,
+       "a_ci": [
+        0.2307,
+        0.8824
+       ],
+       "b_ci": [
+        0.2307,
+        0.8824
+       ]
+      }
+     }
+    },
+    "guide_verdict": "样本不足 n=5<50: 只记录, 不上线",
+    "hhad_vs_nopull": {
+     "n": 0,
+     "a_hits": 0,
+     "b_hits": 0,
+     "a_rate": null,
+     "b_rate": null,
+     "a_only": 0,
+     "b_only": 0,
+     "mcnemar_p": null
+    },
+    "hhad_vs_argmax": {
+     "n": 0,
+     "a_hits": 0,
+     "b_hits": 0,
+     "a_rate": null,
+     "b_rate": null,
+     "a_only": 0,
+     "b_only": 0,
+     "mcnemar_p": null
+    },
+    "hhad_nopull_verdict": "样本不足 n=0<50: 只记录, 不上线"
+   },
+   "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.0
+   "elapsed_s": 0.1
   },
   "selection": {
-   "ok": false,
-   "exit_code": 1,
-   "data": null,
-   "stderr_tail": "库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
+   "ok": true,
+   "exit_code": 0,
+   "data": {
+    "matches": 5,
+    "stored_primary": {
+     "n": 5,
+     "hits": 3,
+     "hit_rate": 0.6,
+     "net": -0.18,
+     "roi": -0.036,
+     "roi_ci": null,
+     "n_days": 1,
+     "saved_pb_n": 5,
+     "saved_pb_roi": -0.036,
+     "saved_pb_hit_mismatches": 0,
+     "by_market": {
+      "HAD": {
+       "n": 4,
+       "hits": 2,
+       "hit_rate": 0.5,
+       "net": -0.88,
+       "roi": -0.22,
+       "roi_ci": null,
+       "n_days": 1
+      },
+      "HHAD": {
+       "n": 1,
+       "hits": 1,
+       "hit_rate": 1.0,
+       "net": 0.7,
+       "roi": 0.7,
+       "roi_ci": null,
+       "n_days": 1
+      }
+     },
+     "note": "verify_history 已保存主推及实际选项赔率; 非当前方案 B 候选重放"
+    },
+    "ranking_note": "A/B/C 各自完整候选池按比赛日聚合的探索性 top-k 对比; 未预注册, 不直接改变生产排序",
+    "roi_note": "平注 1 单位、净回报 odds-1/-1; CI 按比赛日聚类 bootstrap; 候选重放为落盘 JSON 的 HAD post_swot/HHAD pre_swot 混读口径",
+    "B": {
+     "n": 0,
+     "a_hits": 0,
+     "b_hits": 0,
+     "a_ci": null,
+     "b_ci": null,
+     "a_only": 0,
+     "b_only": 0,
+     "mcnemar_p": null,
+     "name": "历史命中率",
+     "verdict": "样本不足 n=0<50: 只记录, 不上线",
+     "roi": {
+      "n": 0,
+      "a_roi": null,
+      "b_roi": null,
+      "a_roi_ci": null,
+      "b_roi_ci": null,
+      "delta_roi": null,
+      "roi_ci": null,
+      "n_days": 0
+     },
+     "roi_verdict": "样本不足 n=0<50: 只记录, 不改生产"
+    },
+    "C": {
+     "n": 0,
+     "a_hits": 0,
+     "b_hits": 0,
+     "a_ci": null,
+     "b_ci": null,
+     "a_only": 0,
+     "b_only": 0,
+     "mcnemar_p": null,
+     "name": "概率",
+     "verdict": "样本不足 n=0<50: 只记录, 不上线",
+     "roi": {
+      "n": 0,
+      "a_roi": null,
+      "b_roi": null,
+      "a_roi_ci": null,
+      "b_roi_ci": null,
+      "delta_roi": null,
+      "roi_ci": null,
+      "n_days": 0
+     },
+     "roi_verdict": "样本不足 n=0<50: 只记录, 不改生产"
+    },
+    "rankings": {
+     "历史命中率": {
+      "top1": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top2": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top3": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "verdict": "样本不足 n_days=0<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=0<50: 只记录, 不改生产排序"
+     },
+     "概率": {
+      "top1": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top2": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top3": {
+       "n_days": 0,
+       "n_picks": 0,
+       "star_hits": 0,
+       "alt_hits": 0,
+       "star_rate": null,
+       "alt_rate": null,
+       "alt_minus_star": null,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 0,
+       "star_roi": null,
+       "alt_roi": null,
+       "roi_delta": null,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "verdict": "样本不足 n_days=0<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=0<50: 只记录, 不改生产排序"
+     }
+    }
+   },
+   "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.0
+   "elapsed_s": 0.2
   },
   "calibration": {
-   "ok": false,
-   "exit_code": 1,
-   "data": null,
-   "stderr_tail": "库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
+   "ok": true,
+   "exit_code": 0,
+   "data": [
+    {
+     "market": "had",
+     "n_rows": 0,
+     "dates_total": 0,
+     "dates_train_only": 0,
+     "oos_dates": [],
+     "fitted_dates": [],
+     "methods": {
+      "raw": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      },
+      "platt": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      },
+      "isotonic": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      }
+     },
+     "verdict": "样本不足 n=0<50: 仅记录, 不采纳"
+    },
+    {
+     "market": "hhad",
+     "n_rows": 0,
+     "dates_total": 0,
+     "dates_train_only": 0,
+     "oos_dates": [],
+     "fitted_dates": [],
+     "methods": {
+      "raw": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      },
+      "platt": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      },
+      "isotonic": {
+       "n": 0,
+       "brier": null,
+       "logloss": null,
+       "rps": null,
+       "hit": null,
+       "conf": null,
+       "diag": {
+        "high_n": 0,
+        "stars4_n": 0,
+        "high_mean_conf": null,
+        "high_hit": null,
+        "stars4_mean_conf": null,
+        "stars4_hit": null,
+        "draw_mean_p": null,
+        "draw_actual": null
+       }
+      }
+     },
+     "verdict": "样本不足 n=0<50: 仅记录, 不采纳"
+    }
+   ],
+   "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.0
+   "elapsed_s": 0.1
   }
  }
 }
