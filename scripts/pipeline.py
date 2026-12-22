@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -147,7 +147,11 @@ def _command_for(step, ctx, dry_run):
     if step == 'verify':
         params = dict(ctx.get('params') or {})
         if not params.get('input'):
-            params['input'] = (ctx.get('date') or datetime.now().strftime('%y%m%d'))
+            # 每天 17:00 运行时, 当天开盘日的比赛多在次日凌晨才开赛, 尚无赛果;
+            # 回测应指向昨天开盘日(对应今日凌晨完赛的场次), 否则回测永远无新结果。
+            default_date = ctx.get('date') or (
+                datetime.now() - timedelta(days=1)).strftime('%y%m%d')
+            params['input'] = default_date
         cmd, _ = actions.build_command('verify', params)
         return cmd
     if step == 'discover':
