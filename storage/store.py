@@ -189,9 +189,17 @@ class PortalStore:
                         'goalLine': _text(r['goal_line'], 12), 'tg': _num(r['total_goals'], 0),
                     })
                 if vd:
+                    # 云端 CI 无历史 regression.db, 每次只产出当天验证结果; 与既有
+                    # 快照按 (pred_file, match_key) 合并, 避免覆盖历史回测数据。
+                    merged = {}
+                    for r in _snapshot_rows(self.layout.verify_details_snapshot):
+                        if r.get('pf') and r.get('mk'):
+                            merged[(r['pf'], r['mk'])] = r
+                    for r in vd:
+                        merged[(r['pf'], r['mk'])] = r
                     atomic_write_json(self.layout.verify_details_snapshot, {
                         'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-                        'source': 'regression.db.verify_history', 'rows': vd,
+                        'source': 'regression.db.verify_history', 'rows': list(merged.values()),
                     }, ensure_ascii=False)
 
                 vs = []
@@ -210,6 +218,15 @@ class PortalStore:
                         'brier': _num(r['brier_score'], 4),
                     })
                 if vs:
+                    # 同上: 统计快照按 verify_date 合并, 保留云端未覆盖的历史日期。
+                    merged_stats = {}
+                    for r in _snapshot_rows(self.layout.verify_stats_snapshot):
+                        if r.get('date'):
+                            merged_stats[r['date']] = r
+                    for r in vs:
+                        merged_stats[r['date']] = r
+                    vs = sorted(merged_stats.values(),
+                                key=lambda r: str(r.get('date') or ''), reverse=True)[:40]
                     atomic_write_json(self.layout.verify_stats_snapshot, {
                         'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
                         'source': 'regression.db.verify_stats', 'rows': vs,

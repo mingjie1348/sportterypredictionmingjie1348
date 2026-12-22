@@ -165,3 +165,75 @@ def test_portal_store_ensure_creates_missing_db(tmp_path):
     s.portal.ensure(db)
     assert db.is_file()
     assert s.portal.ensure(db) is None
+
+
+def test_export_snapshots_merges_existing_rows_on_empty_ci_db(tmp_path):
+    """云端空 regression.db 只产出当天验证时, 快照须与既有历史合并而非覆盖。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/verify_details_snapshot.json', {'rows': [
+        {'pf': 'pred_A.json', 'mk': '周一001', 'vd': '261201', 'md': '261201'},
+        {'pf': 'pred_B.json', 'mk': '周二001', 'vd': '261202'},
+    ]})
+    s.write_json('predictions/verify_stats_snapshot.json', {'rows': [
+        {'date': '261201', 'total': 2}, {'date': '261202', 'total': 3},
+    ]})
+    conn = sqlite3.connect(str(lay.regression_db))
+    conn.execute('CREATE TABLE verify_history (pred_file TEXT, match_key TEXT, '
+                 'verify_date TEXT, match_date TEXT, had_result TEXT, hhad_result TEXT, '
+                 'home_score INTEGER, away_score INTEGER, had_hit INTEGER, hhad_hit INTEGER, '
+                 'score_hit INTEGER, roi_return REAL, rps_score REAL, guide_hit INTEGER, '
+                 'primary_hit INTEGER, goal_line TEXT, total_goals INTEGER)')
+    conn.execute('CREATE TABLE verify_stats (verify_date TEXT, total INTEGER, '
+                 'has_pred INTEGER, had_rate REAL, hhad_rate REAL, avg_roi REAL, '
+                 'avg_rps REAL, guide_rate REAL, primary_rate REAL, brier_score REAL)')
+    conn.execute("INSERT INTO verify_history VALUES ('pred_B.json','周二001','261223',"
+                 "'261223','胜','让胜',2,1,1,1,0,1.5,0.2,1,1,'-1',3)")
+    conn.execute("INSERT INTO verify_stats VALUES ('261223',1,1,1.0,1.0,1.5,0.2,1.0,1.0,0.1)")
+    conn.commit()
+    conn.close()
+    s.portal.export_snapshots()
+    vd = json.loads(lay.verify_details_snapshot.read_text(encoding='utf-8'))['rows']
+    assert [(r['pf'], r['mk']) for r in vd] == [('pred_A.json', '周一001'),
+                                                 ('pred_B.json', '周二001')]
+    assert vd[1]['hadResult'] == '胜'      # 新结果覆盖同一场旧记录
+    assert vd[0]['vd'] == '261201'         # 历史明细保留
+    vs = json.loads(lay.verify_stats_snapshot.read_text(encoding='utf-8'))['rows']
+    assert [r['date'] for r in vs] == ['261223', '261202', '261201']
+
+
+def test_export_snapshots_merges_existing_rows_on_empty_ci_db(tmp_path):
+    """云端空 regression.db 只产出当天验证时, 快照须与既有历史合并而非覆盖。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/verify_details_snapshot.json', {'rows': [
+        {'pf': 'pred_A.json', 'mk': '周一001', 'vd': '261201', 'md': '261201'},
+        {'pf': 'pred_B.json', 'mk': '周二001', 'vd': '261202'},
+    ]})
+    s.write_json('predictions/verify_stats_snapshot.json', {'rows': [
+        {'date': '261201', 'total': 2}, {'date': '261202', 'total': 3},
+    ]})
+    conn = sqlite3.connect(str(lay.regression_db))
+    conn.execute('CREATE TABLE verify_history (pred_file TEXT, match_key TEXT, '
+                 'verify_date TEXT, match_date TEXT, had_result TEXT, hhad_result TEXT, '
+                 'home_score INTEGER, away_score INTEGER, had_hit INTEGER, hhad_hit INTEGER, '
+                 'score_hit INTEGER, roi_return REAL, rps_score REAL, guide_hit INTEGER, '
+                 'primary_hit INTEGER, goal_line TEXT, total_goals INTEGER)')
+    conn.execute('CREATE TABLE verify_stats (verify_date TEXT, total INTEGER, '
+                 'has_pred INTEGER, had_rate REAL, hhad_rate REAL, avg_roi REAL, '
+                 'avg_rps REAL, guide_rate REAL, primary_rate REAL, brier_score REAL)')
+    conn.execute("INSERT INTO verify_history VALUES ('pred_B.json','周二001','261223',"
+                 "'261223','胜','让胜',2,1,1,1,0,1.5,0.2,1,1,'-1',3)")
+    conn.execute("INSERT INTO verify_stats VALUES ('261223',1,1,1.0,1.0,1.5,0.2,1.0,1.0,0.1)")
+    conn.commit()
+    conn.close()
+    s.portal.export_snapshots()
+    vd = json.loads(lay.verify_details_snapshot.read_text(encoding='utf-8'))['rows']
+    assert [(r['pf'], r['mk']) for r in vd] == [('pred_A.json', '周一001'),
+                                                 ('pred_B.json', '周二001')]
+    assert vd[1]['hadResult'] == '胜'      # 新结果覆盖同一场旧记录
+    assert vd[0]['vd'] == '261201'         # 历史明细保留
+    vs = json.loads(lay.verify_stats_snapshot.read_text(encoding='utf-8'))['rows']
+    assert [r['date'] for r in vs] == ['261223', '261202', '261201']
