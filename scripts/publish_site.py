@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -51,13 +52,24 @@ IN_CI = bool(os.environ.get('GITHUB_ACTIONS') or os.environ.get('GITEE_GO'))
 IN_GITEE = bool(os.environ.get('GITEE_GO'))
 
 
+def _mask(text):
+    """脱敏 git 输出中的推送凭据, 防止令牌出现在 CI 日志里。"""
+    url = os.environ.get('PUSH_REPO_URL', '').strip()
+    if url:
+        text = text.replace(url, '<REDACTED>')
+    return re.sub(r'(https?://)[^/\s@:]+:[^/\s@]+@', r'\1<REDACTED>@', text)
+
+
 def _git(args, check=False):
-    """执行 git 命令, 返回 CompletedProcess。"""
-    return subprocess.run(
+    """执行 git 命令, 返回 CompletedProcess (输出已脱敏)。"""
+    p = subprocess.run(
         ['git'] + args, cwd=str(ROOT), capture_output=True, text=True,
         encoding='utf-8', errors='replace', check=check,
         env={**os.environ, 'GIT_TERMINAL_PROMPT': '0'},
     )
+    p.stdout = _mask(p.stdout)
+    p.stderr = _mask(p.stderr)
+    return p
 
 
 def _empty_discover_overwrite(path):
