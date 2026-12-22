@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-22 15:04:18",
+ "generated_at": "2026-12-22 15:28:25",
  "min_n": 50,
  "steps": {
   "trap_stats": {
@@ -12,7 +12,7 @@
    },
    "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   },
   "shadow_ab": {
    "ok": true,
@@ -81,7 +81,7 @@
    },
    "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   },
   "selection": {
    "ok": true,
@@ -459,7 +459,7 @@
    ],
    "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   }
  }
 }
