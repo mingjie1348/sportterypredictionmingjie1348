@@ -2227,8 +2227,19 @@ def _load_league_calibration():
     或 None (数据库不存在时)
     """
     if not os.path.exists(_CALIBRATION_DB):
+        # 云端 runner 无 181MB 历史赔率库时, 回退到纳入版本控制的轻量标定快照
+        snap = os.path.join(os.path.dirname(_CALIBRATION_DB),
+                            'league_calibration_snapshot.json')
+        if os.path.exists(snap):
+            try:
+                with open(snap, encoding='utf-8') as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                pass
         return None
-    
+
     conn = None
     try:
         conn = sqlite3.connect(_CALIBRATION_DB)

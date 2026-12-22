@@ -45,6 +45,9 @@ def main():
     args = ap.parse_args()
     if args.fold_days <= 0 or args.min_train <= 0:
         ap.error('--fold-days 和 --min-train 必须为正数')
+    if not os.path.isfile(DB_PATH):
+        print(f'[v2_backtest] 历史赔率库不存在, 保留现有回测快照并跳过: {DB_PATH}')
+        return 0
 
     dataset = build_dataset(DB_PATH)
     config = ModelConfig()

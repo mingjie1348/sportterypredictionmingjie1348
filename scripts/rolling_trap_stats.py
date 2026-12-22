@@ -96,11 +96,16 @@ def _load(conn):
     ORDER BY m.match_date DESC, m.id DESC
     '''
     rows = []
-    for d, hs, as_, oh, oa, gl in conn.execute(sql):
-        g = _goal_line(gl)
-        if g is None:
-            continue
-        rows.append({'date': d, 'home': hs, 'away': as_, 'h': oh, 'a': oa, 'gl': g})
+    try:
+        for d, hs, as_, oh, oa, gl in conn.execute(sql):
+            g = _goal_line(gl)
+            if g is None:
+                continue
+            rows.append({'date': d, 'home': hs, 'away': as_, 'h': oh, 'a': oa, 'gl': g})
+    except sqlite3.OperationalError as exc:
+        if 'no such table' in str(exc):
+            return []  # 云端无历史赔率库时优雅降级, 不覆盖已有 trap_stats.json
+        raise
     return rows
 
 
@@ -160,16 +165,16 @@ def main():
     args = ap.parse_args()
 
     if not os.path.isfile(DB_PATH):
-        print(f'库不存在: {DB_PATH}', file=sys.stderr)
-        return 1
+        print(f'历史赔率库不存在, 保留现有实测结果并跳过: {DB_PATH}', file=sys.stderr)
+        return 0
     conn = sqlite3.connect(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro', uri=True)
     try:
         rows = _load(conn)
     finally:
         conn.close()
     if not rows:
-        print('无可用的 HHAD 终盘+赛果行', file=sys.stderr)
-        return 1
+        print('无可用的 HHAD 终盘+赛果行, 保留现有实测结果并跳过', file=sys.stderr)
+        return 0
     if args.write:
         payload = _write_payload(rows, args.min_n, args.out)
         if not args.json:

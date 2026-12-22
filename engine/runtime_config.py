@@ -62,7 +62,12 @@ class RuntimeConfig(Mapping):
         if self.query_goal_bias is not None and not callable(self.query_goal_bias):
             raise TypeError('runtime.query_goal_bias 必须是可调用对象或 None')
         for name in _MAPS:
-            if not isinstance(getattr(self, name), Mapping):
+            val = getattr(self, name)
+            if val is None:
+                # 无历史库时部分可选标定模块返回 None, 回退空 Mapping 使用经验值
+                object.__setattr__(self, name, {})
+                continue
+            if not isinstance(val, Mapping):
                 raise TypeError(f'runtime.{name} 必须是 Mapping')
         if (not isinstance(self.DC_LAMBDA_BLEND, (int, float))
                 or not 0.0 <= float(self.DC_LAMBDA_BLEND) <= 1.0):

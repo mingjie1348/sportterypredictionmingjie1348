@@ -28,4 +28,4 @@ stages:
           - python3 -m pip install -r requirements.txt "duckdb>=1.1,<2" "requests[socks]" -i https://pypi.tuna.tsinghua.edu.cn/simple
           - python3 scripts/pipeline.py --stage cloud --soft
           - python3 scripts/build_site.py
-          - GITEE_GO=1 python3 scripts/publish_site.py --json
+          - GITEE_GO=1 PUSH_REPO_URL='${PUSH_REPO_URL}' python3 scripts/publish_site.py --json

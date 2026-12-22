@@ -221,6 +221,10 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
 
     # Gitee Go 密文变量: 用带令牌的 URL 替换 origin, 不打印凭据
     push_url = os.environ.get('PUSH_REPO_URL', '').strip()
+    if IN_GITEE and not push_url:
+        result['error'] = ('未注入 PUSH_REPO_URL 密文变量: 请在 Gitee 仓库「设置 → 变量设置」'
+                           '配置后, 在流水线 YAML 中以 ${PUSH_REPO_URL} 引用')
+        return result
     if IN_CI and push_url:
         _git(['remote', 'set-url', 'origin', push_url])
 
