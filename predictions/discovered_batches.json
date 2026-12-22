@@ -1,22 +1,7 @@
 {
-  "generated_at": "2026-12-22T09:49:40+00:00",
-  "api_ok": true,
-  "error": null,
-  "batches": [
-    {
-      "num_date": "261222",
-      "weekday": "周二",
-      "n_matches": 3,
-      "match_keys": [
-        "周二001",
-        "周二002",
-        "周二003"
-      ],
-      "already_predicted": false,
-      "pred_file": null
-    }
-  ],
-  "pending": [
-    "261222"
-  ]
+  "generated_at": "2026-12-22T09:55:13+00:00",
+  "api_ok": false,
+  "error": "HTTPSConnectionPool(host='webapi.sporttery.cn', port=443): Max retries exceeded with url: /gateway/uniform/football/getM",
+  "batches": [],
+  "pending": []
 }
