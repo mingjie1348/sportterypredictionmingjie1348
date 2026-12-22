@@ -126,11 +126,24 @@ def _half_score_from_row(row, pk_node):
 
 
 def _goal_line_from_row(row):
-    """盘口: 比分列中的盘口锚点文本 (如 平手/受平手/半球), 缺失返回 None"""
+    """竞彩让球盘: 优先取行内显式标记 sp_rq/sp_sr (如 (-1)/(+2))。
+
+    历史完场行的 div.pk 里还带全场比分锚点 (clt1/clt3), 不能把比分数字
+    当盘口解析, 因此跳过 clt1/clt3; 其次才看盘口中文标签/属性。
+    """
+    for el in find_all(row, 'span'):
+        cls = ' '.join((el.get('class') or '').split())
+        if 'sp_rq' in cls or 'sp_sr' in cls:
+            t = text_of(el).strip()
+            m = re.fullmatch(r'[\(（]([+\-]?\d+(?:\.\d)?)[\)）]', t)
+            if m:
+                return float(m.group(1))
     pk = find_first(row, 'div', cls='pk')
     if pk is None:
         return None
     for a in find_all(pk, 'a'):
+        if a.has_class('clt1') or a.has_class('clt3'):
+            continue  # 比分锚点, 不是盘口
         label = text_of(a)
         if not label:
             continue
@@ -139,6 +152,8 @@ def _goal_line_from_row(row):
             return val
     # 兜底: data-pb / data-ao 属性 (仍是页面显式标注, 非推断)
     for a in find_all(pk, 'a'):
+        if a.has_class('clt1') or a.has_class('clt3'):
+            continue
         for attr in ('data-pb', 'data-ao'):
             v = a.get(attr)
             if v:
@@ -301,14 +316,18 @@ def _legacy_fetch_one(html, key):
     }
 
 
-def fetch_500_results(match_keys):
+def fetch_500_results(match_keys, date=None):
     """从500.com直播页面获取比分数据(sporttery API无比分时的备用方案)
     返回 {matchNumStr: {score data}}
+
+    date: 'YYYY-MM-DD' 时请求 live.500.com/?e=YYYY-MM-DD 的历史完场页
+          (对应竞彩开盘日, 含当日凌晨/次日凌晨完赛场次); 不传则取当前直播页。
     """
     t0 = time.perf_counter()
     fetch_diag.mark_request()
+    url = LIVE_URL + (f'?e={date}' if date else '')
     try:
-        r = requests.get(LIVE_URL, headers=HEADERS_500, timeout=15)
+        r = requests.get(url, headers=HEADERS_500, timeout=15)
         r.encoding = 'gb2312'
         html = r.text
     except Exception as e:

@@ -33,6 +33,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))  # 独立运行时也能导入 data.*
 PRED_DIR = ROOT / 'predictions'
 OUT_FILE = PRED_DIR / 'discovered_batches.json'
 
@@ -115,19 +117,7 @@ def _predicted_dates(grouped=None):
     return found
 
 
-def discover():
-    """返回发现结果 dict。"""
-    value, error = _fetch()
-    result = {
-        'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-        'api_ok': error is None,
-        'error': error,
-        'batches': [],
-        'pending': [],
-    }
-    if error is not None:
-        return result
-
+def _grouped_from_official(value):
     grouped = defaultdict(lambda: {'keys': [], 'weekdays': set()})
     for group in value.get('matchInfoList') or []:
         weekday = str(group.get('weekday', '') or '')
@@ -141,6 +131,49 @@ def discover():
             bucket['keys'].append(key)
             if weekday:
                 bucket['weekdays'].add(weekday)
+    return grouped
+
+
+def _grouped_from_500():
+    """境外 runner 兜底: 体彩 API 被 WAF 拦截时改读 500.com 竞彩交易页。"""
+    try:
+        from data.jc500 import discover_batches
+        alt = discover_batches()
+    except Exception as exc:  # noqa: BLE001 - 兜底源异常只记录, 不覆盖主错误
+        print(f'[discover] 500.com 兜底异常: {exc}', file=sys.stderr)
+        return None
+    if not alt:
+        return None
+    grouped = defaultdict(lambda: {'keys': [], 'weekdays': set()})
+    for num_date, bucket in alt.items():
+        grouped[num_date]['keys'] = list(bucket.get('keys') or [])
+        grouped[num_date]['weekdays'] = set(bucket.get('weekdays') or set())
+    return grouped
+
+
+def discover():
+    """返回发现结果 dict。"""
+    value, error = _fetch()
+    source = 'sporttery'
+    grouped = _grouped_from_official(value) if error is None else {}
+    if not grouped:
+        alt = _grouped_from_500()
+        if alt:
+            grouped = alt
+            source = '500.com'
+            error = None
+            print('[discover] 体彩 API 不可用, 已切换 500.com 国内境外均可达数据源',
+                  file=sys.stderr)
+    result = {
+        'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'api_ok': error is None,
+        'error': error,
+        'source': source,
+        'batches': [],
+        'pending': [],
+    }
+    if error is not None:
+        return result
 
     predicted = _predicted_dates(grouped)
     for num_date in sorted(grouped, reverse=True):

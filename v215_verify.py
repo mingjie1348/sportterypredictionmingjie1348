@@ -1906,13 +1906,19 @@ def main():
     print("\n  从sporttery赛果API获取赔率补充...")
     results_sporttery = fetch_match_results(date_range)
 
-    # 500.com作为末位fallback (zqbfzb无比分时)
-    need_500 = [] if _historical else [k for k in match_keys
-                if k not in results_zqbfzb or ':' not in results_zqbfzb[k].get('sectionsNo999', '')]
+    # 500.com fallback: 境外 runner 访问体彩 API 失败时, 用 500.com 同批次日期
+    # 完场页兜底; 历史批次也适用 (按开盘日 ?e=YYYY-MM-DD 精确取当日竞彩场次)。
+    need_500 = [k for k in match_keys
+                if not (results_sporttery.get(k)
+                        and ':' in (results_sporttery[k].get('sectionsNo999') or ''))]
+    if not _historical:
+        need_500 = [k for k in need_500
+                    if k not in results_zqbfzb
+                    or ':' not in results_zqbfzb[k].get('sectionsNo999', '')]
     results_500 = {}
     if need_500:
-        print(f"\n  500.com fallback: {len(need_500)}场无比分, 尝试500.com...")
-        results_500 = fetch_500_results(need_500)
+        print(f"\n  500.com fallback: {len(need_500)}场待补, 尝试500.com (date={_target_day})...")
+        results_500 = fetch_500_results(need_500, date=_target_day)
         print(f"  500.com获取到 {len(results_500)} 场比赛赛果")
 
     # 合并: zqbfzb比分(优先) + sporttery赔率/goalLine + 500.com fallback
@@ -1927,6 +1933,8 @@ def main():
                 merged = sport.copy()
                 merged['source'] = 'sporttery(历史终局)'
                 target_results[key] = merged
+            elif r500:
+                target_results[key] = r500
             continue
         if zq and ':' in zq.get('sectionsNo999', ''):
             # zqbfzb有比分 — 以zqbfzb为主, 补充sporttery的goalLine/赔率

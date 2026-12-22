@@ -48,15 +48,11 @@ DEFAULT_MESSAGE = 'auto(pipeline): 更新结构化预测与回测数据'
 # GitHub Actions checkout 处于 detached HEAD, 不能用 `git push origin main`;
 # 且 GITHUB_TOKEN 触发的 push 不会再触发新工作流运行 (GitHub 内置防循环),
 # 因此云端把数据回写到 main 不会造成定时工作流无限自触发。
-IN_CI = bool(os.environ.get('GITHUB_ACTIONS') or os.environ.get('GITEE_GO'))
-IN_GITEE = bool(os.environ.get('GITEE_GO'))
+IN_CI = bool(os.environ.get('GITHUB_ACTIONS'))
 
 
 def _mask(text):
     """脱敏 git 输出中的推送凭据, 防止令牌出现在 CI 日志里。"""
-    url = os.environ.get('PUSH_REPO_URL', '').strip()
-    if url:
-        text = text.replace(url, '<REDACTED>')
     return re.sub(r'(https?://)[^/\s@:]+:[^/\s@]+@', r'\1<REDACTED>@', text)
 
 
@@ -130,14 +126,9 @@ def _ensure_identity():
         return
     name = _git(['config', 'user.name'])
     if not name.stdout.strip():
-        if IN_GITEE:
-            _git(['config', 'user.name', 'gitee-go[bot]'])
-            _git(['config', 'user.email',
-                  'gitee-go[bot]@users.noreply.gitee.com'])
-        else:
-            _git(['config', 'user.name', 'github-actions[bot]'])
-            _git(['config', 'user.email',
-                  '41898282+github-actions[bot]@users.noreply.github.com'])
+        _git(['config', 'user.name', 'github-actions[bot]'])
+        _git(['config', 'user.email',
+              '41898282+github-actions[bot]@users.noreply.github.com'])
 
 
 def _commit(files, message):
@@ -210,62 +201,33 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
         return result
     result['changed'] = files
 
-    if not files:
-        result['skipped'] = True
-        result['ok'] = True
-        return result
-
     if dry_run:
         result['ok'] = True
         return result
 
-    # Gitee Go 密文变量: 用带令牌的 URL 替换 origin, 不打印凭据
-    push_url = os.environ.get('PUSH_REPO_URL', '').strip()
-    if IN_GITEE and not push_url:
-        result['error'] = ('未注入 PUSH_REPO_URL 密文变量: 请在 Gitee 仓库「设置 → 变量设置」'
-                           '配置后, 在流水线 YAML 中以 ${PUSH_REPO_URL} 引用')
-        return result
-    if push_url and '://' not in push_url:
-        # 兼容只填私人令牌、user:token 或省略 scheme 的配置
-        if 'gitee.com' in push_url:
-            push_url = 'https://' + push_url.lstrip('/')
-        elif ':' in push_url:
-            push_url = ('https://' + push_url.strip()
-                        + '@gitee.com/mingjie1348/sportterypredictionmingjie1348.git')
-        else:
-            push_url = ('https://oauth2:' + push_url.strip()
-                        + '@gitee.com/mingjie1348/sportterypredictionmingjie1348.git')
-    if IN_CI and push_url:
-        from urllib.parse import urlparse
-        import hashlib
-        u = urlparse(push_url)
-        tok = u.password or ''
-        fp = hashlib.sha256(tok.encode()).hexdigest()[:8] if tok else '-'
-        print(f'[publish] 推送目标形态: scheme={u.scheme} host={u.hostname} '
-              f'path={u.path} auth={"yes" if u.username else "no"} '
-              f'token_len={len(tok)} token_sha={fp}', flush=True)
-        _git(['remote', 'set-url', 'origin', push_url])
-
-    try:
-        committed = _commit(files, message)
-    except RuntimeError as exc:
-        result['error'] = str(exc)
-        return result
-    result['committed'] = committed
-    if not committed:
+    if not files:
         result['skipped'] = True
         result['ok'] = True
-        return result
+    else:
+        try:
+            committed = _commit(files, message)
+        except RuntimeError as exc:
+            result['error'] = str(exc)
+            return result
+        result['committed'] = committed
+        if not committed:
+            result['skipped'] = True
+            result['ok'] = True
+        else:
+            head = _git(['rev-parse', '--short', 'HEAD'])
+            result['commit'] = head.stdout.strip()
 
-    head = _git(['rev-parse', '--short', 'HEAD'])
-    result['commit'] = head.stdout.strip()
-
-    pushed, err = _push(retries)
-    result['pushed'] = pushed
-    if not pushed:
-        result['error'] = f'已提交 {result["commit"]} 但 push 失败: {err[:200]}'
-        return result
-    result['ok'] = True
+            pushed, err = _push(retries)
+            result['pushed'] = pushed
+            if not pushed:
+                result['error'] = f'已提交 {result["commit"]} 但 push 失败: {err[:200]}'
+                return result
+            result['ok'] = True
     return result
 
 

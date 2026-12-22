@@ -12,8 +12,9 @@ name: deploy-pages
 # 统一存储基础层 (storage/) 的代码变更也会触发门户重建, 保证门面/布局/schema
 # 与线上产物始终一致。DuckDB 是可选 OLAP 分析层 (只读主库做多维聚合并回写
 # 主库 analytics 表); 装不上/跑失败时 analytics 步骤优雅降级, 不影响门户部署。
-# 境外 runner 访问中国境内辅助数据源多不可达, 故流水线用 --soft 容错:
-# 取数类步骤失败仅告警, build(纯标准库)必成, 保证每次都能产出并部署。
+# 体彩 webapi 对境外 runner 返回 HTTP 567 (EdgeOne WAF 按 IP 拦截), 故发现/
+# 预测/验证均内置 500.com 同口径竞彩数据源自动兜底; 其余境内辅助源失败仅告警,
+# build(纯标准库)必成, 保证每次都能产出并部署。
 # 数据回写用 GITHUB_TOKEN, 其推送不触发新工作流(GitHub 内置防循环), 加 [skip ci]
 # 双保险, 因此不会自我无限触发。
 
@@ -166,6 +167,12 @@ jobs:
               print('sporttery result API check: HTTP', r.status_code)
           except Exception as e:
               print('sporttery result API check failed:', type(e).__name__, _reason(e), '(pipeline continues with --soft)')
+          # 500.com 竞彩交易页 (境外兜底数据源): 发现/预测/赛果三处均会使用
+          try:
+              r = requests.get('https://trade.500.com/jczq/', headers=H_CALC, timeout=8)
+              print('500.com jczq trade check: HTTP', r.status_code, 'bytes', len(r.content))
+          except Exception as e:
+              print('500.com jczq trade check failed:', type(e).__name__, _reason(e), '(fallback unavailable)')
           " || true
           python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
 

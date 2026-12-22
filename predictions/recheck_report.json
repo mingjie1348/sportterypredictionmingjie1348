@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-22 11:03:04",
+ "generated_at": "2026-12-22 10:27:06",
  "min_n": 50,
  "steps": {
   "trap_stats": {
@@ -16,7 +16,7 @@
    "data": null,
    "stderr_tail": "[错误] 库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   },
   "selection": {
    "ok": false,
@@ -24,7 +24,7 @@
    "data": null,
    "stderr_tail": "库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   },
   "calibration": {
    "ok": false,
@@ -32,7 +32,7 @@
    "data": null,
    "stderr_tail": "库不存在: /home/runner/work/sportterypredictionmingjie1348/sportterypredictionmingjie1348/predictions/regression.db\n",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   }
  }
 }

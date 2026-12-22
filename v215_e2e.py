@@ -670,7 +670,7 @@ def _odds_triplet(raw):
     return out
 
 
-def fetch_sporttery_matches(match_numbers, target_date=None):
+def _fetch_sporttery_official(match_numbers, target_date=None):
     """从 sporttery.cn Calculator API 获取指定场次的赔率和基本信息
     Ultra 8.2: 使用 getMatchCalculatorV1.qry (不受 WAF 拦截)
     返回格式: Key='周X编号' (如 '周四001'), 避免不同天同号覆盖
@@ -859,6 +859,36 @@ def fetch_sporttery_matches(match_numbers, target_date=None):
                 print(f"  [错误] 未找到比赛编号 {match_numbers}, 且{TARGET_WEEKDAY}无可用比赛")
 
     return matches
+
+
+def fetch_sporttery_matches(match_numbers, target_date=None):
+    """场次+赔率主入口: 体彩 Calculator API → 境外不可达时降级 500.com。
+
+    GitHub Actions 境外 runner 访问 webapi.sporttery.cn 恒返回 HTTP 567
+    (EdgeOne WAF 按 IP 拦截); 500.com 竞彩交易页在境外直连可达, 且提供
+    同编号场次与同口径竞彩 SP 赔率 (HAD/HHAD) + 官方玩法奖金。
+    """
+    matches = _fetch_sporttery_official(match_numbers, target_date)
+    if matches:
+        return matches
+    try:
+        from data.jc500 import (fetch_matches as fetch_500_matches,
+                                enrich_bonus as enrich_500_bonus,
+                                enrich_initial_signals as enrich_500_initial)
+        matches = fetch_500_matches(
+            match_numbers, target_date=target_date,
+            target_num_date=TARGET_NUM_DATE, target_weekday=TARGET_WEEKDAY)
+        if matches:
+            print(f"  [500.com 兜底] 体彩 API 无数据, 已从 500.com 获取 {len(matches)} 场")
+            n_bonus = enrich_500_bonus(matches)
+            print(f"  [500.com 兜底] 固定奖金 TTG/HAFU/CRS 补齐 {n_bonus}/{len(matches)} 场")
+            n_init = enrich_500_initial(matches)
+            print(f"  [500.com 兜底] 初赔信号补齐: 竞彩SP初赔 {n_init['sp']}/{len(matches)} 场, "
+                  f"欧赔/亚盘/大小初盘 {n_init['odds']}/{len(matches)} 场")
+            return matches
+    except Exception as exc:  # noqa: BLE001 - 兜底失败保留原空结果
+        print(f"  [500.com 兜底] 失败: {type(exc).__name__}: {exc}")
+    return {}
 
 
 # 竞彩官方计算器API — Ultra 8.2: 已合并到主 API (SPORTTERY_URL)
@@ -2102,9 +2132,23 @@ def fetch_one_match(match_num, match_info, fixture_id):
             result['daxiao'] = {'goal_line': None, 'initial_goal_line': None, 'source': '缺失(抓取异常)',
                                 'all_goal_lines': [], 'num_bookmakers': 0}
             result['daxiao_error'] = str(e)
-        result['init_ouzhi'] = fut_init_ouzhi.result()
-        result['init_yazhi'] = fut_init_yazhi.result()
-        result['init_daxiao'] = fut_init_daxiao.result()
+        result['init_ouzhi'] = fut_init_ouzhi.result() or result.get('init_ouzhi')
+        result['init_yazhi'] = fut_init_yazhi.result() or result.get('init_yazhi')
+        result['init_daxiao'] = fut_init_daxiao.result() or result.get('init_daxiao')
+
+    # odds.500.com 现已接入 EdgeOne 人机挑战 (境外及本机均可能返回挑战壳页),
+    # 初赔三盘缺失时用 live.500.com 同源赔率 JSON 兜底 (初盘+即时, 免挑战)。
+    if any(result.get(_k) is None for _k in ('init_ouzhi', 'init_yazhi', 'init_daxiao')):
+        try:
+            from data.jc500 import fetch_initial_odds as _fetch_initial_odds
+            _io, _iy, _idx = _fetch_initial_odds(fixture_id)
+        except Exception:
+            _io = _iy = _idx = None
+        for _k, _v in (('init_ouzhi', _io), ('init_yazhi', _iy), ('init_daxiao', _idx)):
+            if result.get(_k) is None and _v:
+                result[_k] = _v
+        if _io or _iy or _idx:
+            print(f"  [初赔] {match_num} odds.500.com 不可用, 已用 live 赔率初盘兜底")
 
     try:
         _persist_ou_snapshot(result, match_num)
@@ -3983,12 +4027,18 @@ def main():
     needs_500 = {k: matches[k] for k in failed_keys}
     matched = {}
     if needs_500:
-        fixture_map = fetch_500_fixture_ids()
+        _need_map = not all(mi.get('fixture_id') for mi in needs_500.values())
+        fixture_map = fetch_500_fixture_ids() if _need_map else {}
         for key, mi in needs_500.items():
             if key in fixture_map:
                 mi['fixture_id'] = fixture_map[key]
                 # P1-2: 标记数据源为500.com (nowscore降级)
                 mi['data_source'] = '500.com'
+                matched[key] = mi
+            elif mi.get('fixture_id'):
+                # 场次本就来自 500.com 兜底 (自带 fixture_id), 无需再映射
+                mi['data_source'] = '500.com'
+                mi.setdefault('fallback_reason', 'nowscore不可用, 500.com同口径兜底')
                 matched[key] = mi
         unmatched_500 = [k for k in needs_500 if k not in matched]
         if unmatched_500:
