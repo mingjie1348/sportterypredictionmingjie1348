@@ -124,11 +124,15 @@ jobs:
             echo "CN proxy: configured (address masked)"
             export SKIP_NOWSCORE="${SKIP_NOWSCORE_OVERRIDE:-0}"
             export SKIP_QIUMIWU="${SKIP_QIUMIWU_OVERRIDE:-0}"
-            python -c "
+          else
+            echo "CN proxy: not configured; skipping CN auxiliary sources"
+            export SKIP_NOWSCORE=1 SKIP_QIUMIWU=1
+          fi
+          # 体彩官方接口由 Tencent EdgeOne WAF 保护: 必须带合法 Referer + 浏览器
+          # User-Agent, 否则直接返回 567 (与出口 IP 无关)。无论有无代理都做同源诊断。
+          python -c "
           import requests
           from datetime import datetime, timedelta
-          # 体彩官方接口由 Tencent EdgeOne WAF 保护: 必须带合法 Referer + 浏览器
-          # User-Agent, 否则直接返回 567 (与出口 IP 无关)。探针与业务脚本同源。
           H_CALC = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                             '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -159,10 +163,6 @@ jobs:
           except Exception as e:
               print('sporttery result API check failed:', type(e).__name__, '(pipeline continues with --soft)')
           " || true
-          else
-            echo "CN proxy: not configured; skipping CN auxiliary sources"
-            export SKIP_NOWSCORE=1 SKIP_QIUMIWU=1
-          fi
           python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
 
       - name: Build static portal

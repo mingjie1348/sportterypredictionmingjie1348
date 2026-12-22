@@ -255,6 +255,9 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
             entry['status'] = 'done' if rc == 0 else 'failed'
             _log_line(f'[{step}] {"完成" if rc == 0 else "失败"} '
                       f'(exit={rc}, {entry["elapsed_s"]}s)', log_fh)
+            if rc != 0 and tail.strip():
+                # 云端 --soft 失败步骤仅告警, 把错误尾部直接打到控制台便于诊断
+                print(f'[{step}] 失败输出: {tail.strip()[-800:]}', flush=True)
             if tail.strip():
                 log_fh.write(tail + '\n')
                 log_fh.flush()
