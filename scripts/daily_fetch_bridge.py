@@ -27,6 +27,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DISCOVER = ROOT / 'predictions' / 'discovered_batches.json'
+LOG_DIR = ROOT / 'outputs' / 'scheduler' / 'runs'
+
+
+class _Tee:
+    """同时输出到控制台与日志文件, 便于无人值守排查。"""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for s in self.streams:
+            s.write(text)
+            s.flush()
+
+    def flush(self):
+        for s in self.streams:
+            s.flush()
 
 
 def run(cmd, desc):
@@ -48,7 +65,17 @@ def main(argv=None):
     parser.add_argument('--date', help='验证开盘日 (YYMMDD), 默认昨天')
     args = parser.parse_args(argv)
 
-    py = sys.executable
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    log_path = LOG_DIR / f'bridge_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log'
+    with open(log_path, 'a', encoding='utf-8') as log_fh:
+        sys.stdout = _Tee(sys.stdout, log_fh)
+        sys.stderr = _Tee(sys.stderr, log_fh)
+        print(f'[bridge] 日志: {log_path}', flush=True)
+        return _execute(args, py=sys.executable)
+
+
+def _execute(args, py):
+    """按序执行取数 → 建库 → 推送。"""
 
     # 1. 发现在售批次 (调用带完整 WAF 请求头的体彩 Calculator API)
     if run([py, str(ROOT / 'scripts' / 'discover_batches.py')], '发现在售批次') != 0:
