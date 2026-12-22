@@ -47,7 +47,8 @@ DEFAULT_MESSAGE = 'auto(pipeline): 更新结构化预测与回测数据'
 # GitHub Actions checkout 处于 detached HEAD, 不能用 `git push origin main`;
 # 且 GITHUB_TOKEN 触发的 push 不会再触发新工作流运行 (GitHub 内置防循环),
 # 因此云端把数据回写到 main 不会造成定时工作流无限自触发。
-IN_CI = bool(os.environ.get('GITHUB_ACTIONS'))
+IN_CI = bool(os.environ.get('GITHUB_ACTIONS') or os.environ.get('GITEE_GO'))
+IN_GITEE = bool(os.environ.get('GITEE_GO'))
 
 
 def _git(args, check=False):
@@ -117,9 +118,14 @@ def _ensure_identity():
         return
     name = _git(['config', 'user.name'])
     if not name.stdout.strip():
-        _git(['config', 'user.name', 'github-actions[bot]'])
-        _git(['config', 'user.email',
-              '41898282+github-actions[bot]@users.noreply.github.com'])
+        if IN_GITEE:
+            _git(['config', 'user.name', 'gitee-go[bot]'])
+            _git(['config', 'user.email',
+                  'gitee-go[bot]@users.noreply.gitee.com'])
+        else:
+            _git(['config', 'user.name', 'github-actions[bot]'])
+            _git(['config', 'user.email',
+                  '41898282+github-actions[bot]@users.noreply.github.com'])
 
 
 def _commit(files, message):
@@ -200,6 +206,11 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
     if dry_run:
         result['ok'] = True
         return result
+
+    # Gitee Go 密文变量: 用带令牌的 URL 替换 origin, 不打印凭据
+    push_url = os.environ.get('GITEE_PUSH_URL', '').strip()
+    if IN_CI and push_url:
+        _git(['remote', 'set-url', 'origin', push_url])
 
     try:
         committed = _commit(files, message)

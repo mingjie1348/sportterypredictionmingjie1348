@@ -1,0 +1,32 @@
+version: '1.0'
+name: daily-pipeline
+displayName: 每日预测与回测全自动流水线
+
+# Gitee Go 在国内 runner 执行, 可直连体彩官方接口 (不受境外出口 IP 拦截)。
+# 每日北京时间 17:00 触发: 发现 → 预测 → 赛果验证 → 复查 → V2 回测 →
+# portal 建库 → DuckDB 聚合 → 构建静态门户 → 结构化数据回写 main。
+# 回写提交由 GITEE_PUSH_URL 密文变量推送, 并带 [skip ci] 防止自循环。
+# 需在 Gitee 仓库「流水线」启用 Gitee Go, 并配置密文变量:
+#   GITEE_PUSH_URL = https://<用户名>:<私人令牌>@gitee.com/mingjie1348/sportterypredictionmingjie1348.git
+triggers:
+  schedule:
+    # Gitee Go cron 格式 M H D m d (秒级默认 0), 时区为北京时间
+    - cron: '0 17 * * ?'
+
+stages:
+  - stage:
+      name: daily
+      displayName: 预测回测与数据回写
+      strategy: naturally
+      trigger: auto
+      steps:
+        - step: build@python
+          name: build_python
+          displayName: Python 3.11 每日流水线
+          pythonVersion: '3.11'
+          commands:
+            - python3 -m pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple
+            - python3 -m pip install -r requirements.txt "duckdb>=1.1,<2" "requests[socks]" -i https://pypi.tuna.tsinghua.edu.cn/simple
+            - python3 scripts/pipeline.py --stage cloud --soft
+            - python3 scripts/build_site.py
+            - GITEE_GO=1 python3 scripts/publish_site.py --json
