@@ -59,6 +59,26 @@ def _git(args, check=False):
     )
 
 
+def _empty_discover_overwrite(path):
+    """云端取数失败时, 避免用空发现结果覆盖 HEAD 中已有的有效结果。"""
+    if path != 'predictions/discovered_batches.json':
+        return False
+    try:
+        cur_ok = json.loads((ROOT / path).read_text(encoding='utf-8')).get('api_ok')
+    except (OSError, ValueError):
+        return False
+    if cur_ok:
+        return False
+    head = _git(['show', f'HEAD:{path}'])
+    if head.returncode != 0:
+        return False
+    try:
+        head_ok = json.loads(head.stdout).get('api_ok')
+    except ValueError:
+        return False
+    return bool(head_ok)
+
+
 def _changed_files():
     """返回白名单路径下发生变更的文件列表。"""
     # core.quotePath=false: 中文文件名不转义为 "\345\221\250..." 八进制
@@ -84,6 +104,9 @@ def _changed_files():
             name = name.split(' -> ', 1)[1]
         if status.strip() == 'D':
             continue  # 删除的文件不自动提交, 避免误删远端数据
+        if _empty_discover_overwrite(name):
+            print(f'[publish] 跳过空发现结果覆盖: {name}', flush=True)
+            continue
         files.append(name)
     return files
 

@@ -44,7 +44,7 @@ HEADERS = {
     'Referer': 'https://www.sporttery.cn/jc/jsq/zqspf/',
     'Accept': 'application/json',
 }
-PRED_FILE_RE = re.compile(r'^pred_(\d{6})_')
+PRED_FILE_RE = re.compile(r'^pred_(\d{6}|\d{8})_')
 
 
 def _fetch():
@@ -72,13 +72,46 @@ def _fetch():
     return None, last_err or '未知错误'
 
 
-def _predicted_dates():
-    """扫描已有预测文件, 返回 {编号日期: 文件名}。"""
+def _predicted_dates(grouped=None):
+    """扫描已有预测文件, 返回 {编号日期: 文件名}。
+
+    兼容两种命名:
+      - pred_YYMMDD_*.json (销售编号日期)
+      - pred_YYYYMMDD_周X.json (比赛日期): 比赛日常比销售编号晚一天,
+        用文件 meta 的场次编号与在售批次 match_keys 求交集反查编号日期;
+        场次编号(周几+序号)会跨周重复, 故按交集数与生成时间取最匹配的一份。
+    """
     found = {}
+    candidates = defaultdict(list)
     for path in PRED_DIR.glob('pred_*.json'):
         m = PRED_FILE_RE.match(path.name)
-        if m:
-            found[m.group(1)] = path.name
+        if not m:
+            continue
+        token = m.group(1)
+        if len(token) == 6:
+            found[token] = path.name
+            continue
+        if not grouped:
+            continue
+        try:
+            with path.open(encoding='utf-8') as f:
+                doc = json.load(f)
+            meta = doc.get('meta') or {}
+            saved_at = str(doc.get('saved_at') or '')
+        except (OSError, ValueError):
+            continue
+        pred_keys = set(meta)
+        if not pred_keys:
+            continue
+        for num_date, bucket in grouped.items():
+            keys = set(bucket['keys'])
+            overlap = len(pred_keys & keys)
+            if overlap >= min(2, len(keys)):
+                candidates[num_date].append((overlap, saved_at, path.name))
+    for num_date, hits in candidates.items():
+        if num_date not in found:
+            hits.sort(reverse=True)
+            found[num_date] = hits[0][2]
     return found
 
 
@@ -109,7 +142,7 @@ def discover():
             if weekday:
                 bucket['weekdays'].add(weekday)
 
-    predicted = _predicted_dates()
+    predicted = _predicted_dates(grouped)
     for num_date in sorted(grouped, reverse=True):
         bucket = grouped[num_date]
         keys = sorted(set(bucket['keys']))

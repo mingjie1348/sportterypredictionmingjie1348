@@ -159,6 +159,7 @@ button.btn:hover{border-color:var(--brand);color:var(--brand)}
 .pill{font-size:var(--fs-2xs);background:var(--surface-3);color:var(--brand);border-radius:var(--radius-pill);padding:2px var(--space-2);font-weight:700;white-space:nowrap}
 .pill.g{background:var(--down-soft);color:var(--down)}
 .pill.o{background:var(--warn-soft);color:var(--warn)}
+.pill.newest{border:1px solid var(--brand);color:var(--brand)}
 .status{margin-left:auto;font-size:var(--fs-xs);font-weight:800;border-radius:var(--radius-pill);padding:3px var(--space-3);white-space:nowrap}
 .status.done{background:var(--info-soft);color:var(--info)}
 .status.wait{background:var(--surface-3);color:var(--sub)}
@@ -277,6 +278,10 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   var DATA=JSON.parse(document.getElementById('site-data').textContent);
   var batches=DATA.batches||[];
   var PAGE=8,shownCount=PAGE;
+  var LATEST_ID='',LATEST_TS='';
+  batches.forEach(function(b){
+    if((b.savedAt||'')>LATEST_TS){LATEST_TS=b.savedAt||'';LATEST_ID=b.id}
+  });
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function dirCls(d){return d==='胜'||d==='让胜'?'win':d==='负'||d==='让负'?'lose':d==='平'||d==='让平'?'draw':''}
   function stars(c){return c&&c.indexOf('★')>=0?'<span class="stars">'+esc(c)+'</span>':esc(c||'')}
@@ -328,6 +333,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var head='<div class="bcard-head"><div class="bcard-title">'+
       '<span class="bcard-date">'+esc(b.matchDate||b.id)+'</span>'+
       '<span class="bcard-id">批次 '+esc(b.id)+'</span>'+
+      (b.id===LATEST_ID?'<span class="pill newest">最新一期</span>':'')+
       '<span class="pill">'+s.count+' 场</span>'+
       '<span class="pill">'+s.leagues+' 联赛</span>'+
       (s.singles?'<span class="pill g">'+s.singles+' 单关</span>':'')+
@@ -354,7 +360,13 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         return [m.no,m.home,m.away,m.league].some(function(v){return (v||'').toLowerCase().indexOf(q)>=0})
       })
     });
-    if(order==='backtest'){
+    if(order==='newest'){
+      arr=arr.slice().sort(function(a,b){
+        var ka=(a.matchDate||a.id||''),kb=(b.matchDate||b.id||'');
+        if(ka!==kb)return ka>kb?-1:1;
+        return (b.savedAt||'').localeCompare(a.savedAt||'')
+      })
+    }else if(order==='backtest'){
       arr=arr.slice().sort(function(a,b){return (b.backtest&&b.backtest.verified>0?1:0)-(a.backtest&&a.backtest.verified>0?1:0)})
     }
     return arr
@@ -699,7 +711,7 @@ def render_index(out_dir, payload):
     <input type="search" id="q" placeholder="搜索球队 / 联赛 / 场次编号 / 批次…" aria-label="搜索">
     <select id="league" aria-label="联赛筛选"><option value="">全部联赛</option></select>
     <select id="status" aria-label="回测状态"><option value="">全部状态</option><option value="done">仅已回测</option><option value="wait">仅待验证</option></select>
-    <select id="order" aria-label="排序"><option value="backtest">已回测优先</option><option value="newest">最新日期优先</option></select>
+    <select id="order" aria-label="排序"><option value="newest" selected>最新一期优先</option><option value="backtest">已回测优先</option></select>
     <span class="hint" id="shown" role="status" aria-live="polite"></span>
   </div>
   <div class="grid" id="batches"></div>
