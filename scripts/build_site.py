@@ -206,10 +206,12 @@ tr.sig-row td{padding:0 var(--space-3) var(--space-3);border-bottom:1px solid va
 .sig-item b{font-variant-numeric:tabular-nums;color:var(--ink)}
 .arrow{color:var(--sub)}
 .it-badge{font-weight:800;border-radius:var(--radius-pill);padding:1px var(--space-2);white-space:nowrap}
-.it-badge.it-strong,.it-badge.it-confirm{background:var(--down-soft);color:var(--down)}
+/* 庄家意图五档统一色阶: 两端实底(强确认/弃赛), 中间三档浅底(确认/中性/警惕) */
+.it-badge.it-strong{background:var(--down);color:var(--surface)}
+.it-badge.it-confirm{background:var(--down-soft);color:var(--down)}
 .it-badge.it-neutral{background:var(--surface-3);color:var(--sub)}
 .it-badge.it-caution{background:var(--warn-soft);color:var(--warn)}
-.it-badge.it-fade{background:var(--up-soft);color:var(--up)}
+.it-badge.it-fade{background:var(--up);color:var(--surface)}
 .sig-move{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sig-move.neg{color:var(--up)}.sig-move.pos{color:var(--down)}
 .sig-note{color:var(--sub);line-height:1.5}
@@ -328,7 +330,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         blocks.push('<div class="sig-block"><span class="sig-title">初赔</span>'+parts.join('')+(m.marketGlSource?'<span class="mini">'+esc(m.marketGlSource)+'</span>':'')+'</div>');
     }
     if(it&&it.tier){
-      var tier=String(it.tier),cls='it-'+tier.replace(/[^a-z_]/g,'');
+      var TIER={'strong_confirm':'it-strong','confirm':'it-confirm','neutral':'it-neutral','caution':'it-caution','fade':'it-fade'};
+      var tier=String(it.tier),cls=TIER[tier]||'it-neutral';
       var mv=(it.model_move_rel_pct==null?null:Number(it.model_move_rel_pct));
       blocks.push('<div class="sig-block"><span class="sig-title">庄家意图</span>'+
         '<span class="it-badge '+cls+'">'+esc(it.tier_label||tier)+'</span>'+
