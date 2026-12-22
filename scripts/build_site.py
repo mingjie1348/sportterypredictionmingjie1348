@@ -171,7 +171,8 @@ button.btn:hover{border-color:var(--brand);color:var(--brand)}
 .bt-strip .cell .k{font-size:var(--fs-2xs);color:var(--sub);margin-top:2px}
 .mini-bar{height:3px;background:var(--surface-3);border-radius:var(--radius-pill);margin-top:6px;overflow:hidden}
 .mini-bar i{display:block;height:100%;border-radius:var(--radius-pill);background:var(--brand)}
-.mini-bar i.up{background:var(--up)}.mini-bar i.down{background:var(--down)}
+.mini-bar i.up,.mini-bar i.red{background:var(--up)}.mini-bar i.down,.mini-bar i.green{background:var(--down)}
+.mini-bar i.blue{background:var(--brand)}
 .bt-empty{padding:var(--space-3) var(--space-5);font-size:var(--fs-xs);color:var(--sub);border-bottom:1px solid var(--line);background:var(--surface-2)}
 .tbl-wrap{overflow-x:auto;flex:1}
 table{width:100%;border-collapse:collapse;font-size:var(--fs-xs);min-width:0;font-variant-numeric:tabular-nums}
