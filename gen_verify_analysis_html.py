@@ -309,6 +309,8 @@ h1{font-size:20px;font-weight:800;letter-spacing:.4px}
 .note{font-size:12px;color:#475569;line-height:1.65;margin-top:10px;padding:9px 11px;
   background:#f8fafc;border-left:3px solid #cbd5e1;border-radius:6px}
 .note.warn{background:#fffbeb;border-left-color:#f59e0b;color:#78350f}
+.note.good{background:#f0fdf4;border-left-color:#16a34a;color:#166534}
+.note.bad{background:#fef2f2;border-left-color:#dc2626;color:#991b1b}
 .note b{color:#0f172a}
 .roi-dual{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:520px){.roi-dual{grid-template-columns:1fr}}
