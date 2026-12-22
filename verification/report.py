@@ -78,6 +78,7 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .callout.warning { background: rgba(255,217,61,0.06); border-left-color: var(--yellow); }
 .callout strong { color: var(--ink); }
+.meta { color: var(--muted); font-size: 0.85rem; line-height: 1.65; margin: 0.5rem 0 1rem; }
 .lessons { counter-reset: lesson; }
 .lessons li {
   list-style: none; position: relative; padding-left: 2.5rem;

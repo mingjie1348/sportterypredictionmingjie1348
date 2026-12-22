@@ -365,6 +365,7 @@ h1{{font-size:21px;font-weight:800}}
 .tk-single{{border-color:#86efac;background:#f0fdf4}}
 .tk-main{{border-color:#93c5fd;background:#f0f9ff}}
 .tk-coverage{{border-color:#c4b5fd;background:#faf5ff}}
+.tk-special{{border-color:#f59e0b;background:#fffbeb}}
 .tk-head{{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}}
 .tk-name{{font-size:14.5px;font-weight:800}}
 .tk-share{{font-size:11.5px;color:#475569;background:#eef2f7;border-radius:6px;padding:2px 7px}}
