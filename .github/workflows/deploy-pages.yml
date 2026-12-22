@@ -131,8 +131,12 @@ jobs:
           # 体彩官方接口由 Tencent EdgeOne WAF 保护: 必须带合法 Referer + 浏览器
           # User-Agent, 否则直接返回 567 (与出口 IP 无关)。无论有无代理都做同源诊断。
           python -c "
+          import re
           import requests
           from datetime import datetime, timedelta
+          def _reason(exc):
+              # 脱敏: 不打印代理地址/凭据, 仅保留错误类别(如 Tunnel connection failed: 404)
+              return re.sub(r'(https?|socks5)://[^\s"\']+', '<PROXY>', str(exc))[-220:]
           H_CALC = {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
                             '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -150,7 +154,7 @@ jobs:
                                headers=H_CALC, timeout=8)
               print('sporttery calculator API check: HTTP', r.status_code)
           except Exception as e:
-              print('sporttery calculator API check failed:', type(e).__name__, '(pipeline continues with --soft)')
+              print('sporttery calculator API check failed:', type(e).__name__, _reason(e), '(pipeline continues with --soft)')
           today = datetime.utcnow() + timedelta(hours=8)
           try:
               r = requests.get('https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry',
@@ -161,7 +165,7 @@ jobs:
                                headers=H_RESULT, timeout=8)
               print('sporttery result API check: HTTP', r.status_code)
           except Exception as e:
-              print('sporttery result API check failed:', type(e).__name__, '(pipeline continues with --soft)')
+              print('sporttery result API check failed:', type(e).__name__, _reason(e), '(pipeline continues with --soft)')
           " || true
           python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
 
