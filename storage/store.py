@@ -64,6 +64,28 @@ def _top3(value):
     return [seg.split(':')[0] for seg in s.split() if seg][:3]
 
 
+def _json_or_none(value):
+    if not value:
+        return None
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_or_none(value):
+    if not value:
+        return None
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _load_json(path):
     if not path.is_file():
         return None
@@ -269,6 +291,9 @@ class PortalStore:
                 if mdate:
                     dates.add(mdate)
                 n_for_batch += 1
+                initial = res.get('initial') if isinstance(res.get('initial'), dict) else None
+                intent = (res.get('bookmaker_intent')
+                          if isinstance(res.get('bookmaker_intent'), dict) else None)
                 match_rows.append((
                     m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
                     _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
@@ -283,6 +308,9 @@ class PortalStore:
                     _num((kelly.get('HAD') or {}).get('ev'), 2),
                     _num(res.get('model_agreement'), 3), _num(res.get('difficulty'), 1),
                     _text(dq.get('quality'), 8),
+                    json.dumps(initial, ensure_ascii=False) if initial else None,
+                    json.dumps(intent, ensure_ascii=False) if intent else None,
+                    _text(res.get('market_gl_source'), 48),
                 ))
             mdates = sorted(dates)
             batch_rows.append((
@@ -296,8 +324,9 @@ class PortalStore:
         conn.executemany(
             'INSERT OR REPLACE INTO matches(batch_id,no,league,home,away,match_time,'
             'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,'
-            'top3,wdl,main_dir,total_expected,ou,kelly_ev,agreement,difficulty,dq) '
-            'VALUES(' + ','.join(['?'] * 23) + ')', match_rows)
+            'top3,wdl,main_dir,total_expected,ou,kelly_ev,agreement,difficulty,dq,'
+            'initial,intent,market_gl_source) '
+            'VALUES(' + ','.join(['?'] * 26) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_verify_detail(self, conn):
@@ -461,6 +490,7 @@ class PortalStore:
                         top3 = json.loads(m['top3']) if m['top3'] else []
                     except (ValueError, TypeError):
                         top3 = []
+                    cols = m.keys()
                     ms.append({
                         'no': m['no'], 'league': m['league'], 'home': m['home'],
                         'away': m['away'], 'time': m['match_time'], 'date': m['match_date'],
@@ -471,7 +501,12 @@ class PortalStore:
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
                         'ou': m['ou'], 'kellyEv': m['kelly_ev'],
                         'agreement': m['agreement'], 'difficulty': m['difficulty'],
-                        'dq': m['dq'], 'verify': verify,
+                        'dq': m['dq'],
+                        'initial': _json_or_none(m['initial'] if 'initial' in cols else None),
+                        'intent': _json_or_none(m['intent'] if 'intent' in cols else None),
+                        'marketGlSource': (m['market_gl_source']
+                                           if 'market_gl_source' in cols else None),
+                        'verify': verify,
                     })
                 vms = [x['verify'] for x in ms if x['verify']]
 

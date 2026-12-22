@@ -81,12 +81,12 @@ def test_migrate_applies_portal_migrations_with_ledger(tmp_path):
     db = tmp_path / 'portal.db'
     conn = sqlite3.connect(str(db))
     done = migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
-    assert done == [1, 2, 3]
+    assert done == [1, 2, 3, 4]
     rows = conn.execute(
         'SELECT domain,version,name,checksum FROM schema_migrations ORDER BY version').fetchall()
-    assert [r[1] for r in rows] == [1, 2, 3]
+    assert [r[1] for r in rows] == [1, 2, 3, 4]
     assert all(r[0] == 'portal' for r in rows)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
     for t in PORTAL_TABLES:
         assert conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0] == 0
     # 幂等: 二次应用无新增
@@ -237,3 +237,63 @@ def test_export_snapshots_merges_existing_rows_on_empty_ci_db(tmp_path):
     assert vd[0]['vd'] == '261201'         # 历史明细保留
     vs = json.loads(lay.verify_stats_snapshot.read_text(encoding='utf-8'))['rows']
     assert [r['date'] for r in vs] == ['261223', '261202', '261201']
+
+
+def test_portal_build_ingests_initial_odds_and_intent(tmp_path):
+    """v4: 预测文件里的初赔信号/庄家意图/数据源应入库并可在页面 payload 读取。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/pred_20261223_周二.json', {
+        'saved_at': '2026-12-22 15:28:15',
+        'meta': {'周二001': {'home': '布拉加', 'away': '维塞乌', 'league': '葡超',
+                             'match_date': '2026-12-23'}},
+        'results': {'周二001': {
+            'HAD': {'dir': '胜', 'odds': 1.32, 'p': '70%/21%/8%', 'conf': '★★★'},
+            'HHAD': {'dir': '让平', 'handicap': -1.0, 'p': '32%/33%/35%'},
+            'initial': {'ouzhi_init': '1.36/4.53/6.95', 'ouzhi_now': '1.40/4.70/6.15',
+                        'ouzhi_n': 2, 'yazhi_init': '-1.25', 'yazhi_now': '-1.25',
+                        'dx_init': '-2.75', 'dx_now': '-3.00'},
+            'bookmaker_intent': {'tier': 'fade', 'tier_label': '弃赛',
+                                 'model_move_rel_pct': -3.9, 'note': '资金相背'},
+            'market_gl_source': '500.com初赔(2家)',
+        }},
+    })
+    st = s.portal.build(export=False)
+    assert st['matches'] == 1
+    p = s.portal.read_payload()
+    m = p['batches'][0]['matches'][0]
+    assert m['initial']['ouzhi_init'] == '1.36/4.53/6.95'
+    assert m['initial']['dx_now'] == '-3.00'
+    assert m['intent']['tier'] == 'fade' and m['intent']['tier_label'] == '弃赛'
+    assert m['marketGlSource'] == '500.com初赔(2家)'
+
+
+def test_portal_build_ingests_initial_odds_and_intent(tmp_path):
+    """v4: 预测文件里的初赔信号/庄家意图/数据源应入库并可在页面 payload 读取。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/pred_20261223_周二.json', {
+        'saved_at': '2026-12-22 15:28:15',
+        'meta': {'周二001': {'home': '布拉加', 'away': '维塞乌', 'league': '葡超',
+                             'match_date': '2026-12-23'}},
+        'results': {'周二001': {
+            'HAD': {'dir': '胜', 'odds': 1.32, 'p': '70%/21%/8%', 'conf': '★★★'},
+            'HHAD': {'dir': '让平', 'handicap': -1.0, 'p': '32%/33%/35%'},
+            'initial': {'ouzhi_init': '1.36/4.53/6.95', 'ouzhi_now': '1.40/4.70/6.15',
+                        'ouzhi_n': 2, 'yazhi_init': '-1.25', 'yazhi_now': '-1.25',
+                        'dx_init': '-2.75', 'dx_now': '-3.00'},
+            'bookmaker_intent': {'tier': 'fade', 'tier_label': '弃赛',
+                                 'model_move_rel_pct': -3.9, 'note': '资金相背'},
+            'market_gl_source': '500.com初赔(2家)',
+        }},
+    })
+    st = s.portal.build(export=False)
+    assert st['matches'] == 1
+    p = s.portal.read_payload()
+    m = p['batches'][0]['matches'][0]
+    assert m['initial']['ouzhi_init'] == '1.36/4.53/6.95'
+    assert m['initial']['dx_now'] == '-3.00'
+    assert m['intent']['tier'] == 'fade' and m['intent']['tier_label'] == '弃赛'
+    assert m['marketGlSource'] == '500.com初赔(2家)'

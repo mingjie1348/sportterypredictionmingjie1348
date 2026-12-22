@@ -196,6 +196,23 @@ tbody tr.verified-row td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 .score-real{font-weight:800;color:var(--ink)}
 .bcard-foot{padding:var(--space-3) var(--space-5);font-size:var(--fs-2xs);color:var(--muted);border-top:1px solid var(--line-2);display:flex;gap:var(--space-4);flex-wrap:wrap;background:var(--surface-2)}
 .bcard-foot b{color:var(--ink-2)}
+/* 初赔信号 + 庄家意图 副行 */
+tr.sig-row td{padding:0 var(--space-3) var(--space-3);border-bottom:1px solid var(--line-2);background:var(--surface-2)}
+.sig-wrap{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-5);align-items:flex-start;padding:var(--space-2) var(--space-3);border:1px dashed var(--line);border-radius:var(--radius-md);background:var(--surface);font-size:var(--fs-2xs);color:var(--ink-2)}
+.sig-block{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
+.sig-title{font-weight:800;color:var(--brand);background:var(--brand-soft);border-radius:var(--radius-pill);padding:1px var(--space-2);white-space:nowrap}
+.sig-item{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.sig-k{color:var(--muted)}
+.sig-item b{font-variant-numeric:tabular-nums;color:var(--ink)}
+.arrow{color:var(--sub)}
+.it-badge{font-weight:800;border-radius:var(--radius-pill);padding:1px var(--space-2);white-space:nowrap}
+.it-badge.it-strong,.it-badge.it-confirm{background:var(--down-soft);color:var(--down)}
+.it-badge.it-neutral{background:var(--surface-3);color:var(--sub)}
+.it-badge.it-caution{background:var(--warn-soft);color:var(--warn)}
+.it-badge.it-fade{background:var(--up-soft);color:var(--up)}
+.sig-move{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sig-move.neg{color:var(--up)}.sig-move.pos{color:var(--down)}
+.sig-note{color:var(--sub);line-height:1.5}
 
 /* ---------- Panels & charts ---------- */
 .bt-grid,.an-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-3);margin-bottom:var(--space-4)}
@@ -291,6 +308,35 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   function pct(v){return Math.max(0,Math.min(100,Number(v)||0))}
   var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','大小球',
             '实际赛果','HAD','HHAD','比分','ROI'];
+  function sigNum(v,d){return v==null?'-':String(Number(Number(v).toFixed(d==null?2:d)))}
+  function goalLine(v){return v==null?'-':sigNum(Math.abs(Number(v)),2)}
+  function hcap(v){if(v==null)return '-';var n=Number(v);if(!isFinite(n))return '-';if(n===0)return '平手';return n<0?'主让'+sigNum(-n,2):'主受让'+sigNum(n,2)}
+  function intentRow(m){
+    var ini=(m.initial&&typeof m.initial==='object')?m.initial:null;
+    var it=(m.intent&&typeof m.intent==='object')?m.intent:null;
+    if(!ini&&!(it&&it.tier))return '';
+    var blocks=[];
+    if(ini){
+      var parts=[];
+      if(ini.ouzhi_init||ini.ouzhi_now)
+        parts.push('<span class="sig-item"><span class="sig-k">欧赔</span><b>'+esc(ini.ouzhi_init||'-')+'</b><span class="arrow">→</span><b>'+esc(ini.ouzhi_now||'-')+'</b>'+(ini.ouzhi_n?'<span class="mini">('+esc(ini.ouzhi_n)+'家)</span>':'')+'</span>');
+      if(ini.yazhi_init!=null||ini.yazhi_now!=null)
+        parts.push('<span class="sig-item"><span class="sig-k">亚盘</span><b>'+esc(hcap(ini.yazhi_init))+'</b><span class="arrow">→</span><b>'+esc(hcap(ini.yazhi_now))+'</b></span>');
+      if(ini.dx_init!=null||ini.dx_now!=null)
+        parts.push('<span class="sig-item"><span class="sig-k">大小球</span><b>'+esc(goalLine(ini.dx_init))+'</b><span class="arrow">→</span><b>'+esc(goalLine(ini.dx_now))+'</b></span>');
+      if(parts.length)
+        blocks.push('<div class="sig-block"><span class="sig-title">初赔</span>'+parts.join('')+(m.marketGlSource?'<span class="mini">'+esc(m.marketGlSource)+'</span>':'')+'</div>');
+    }
+    if(it&&it.tier){
+      var tier=String(it.tier),cls='it-'+tier.replace(/[^a-z_]/g,'');
+      var mv=(it.model_move_rel_pct==null?null:Number(it.model_move_rel_pct));
+      blocks.push('<div class="sig-block"><span class="sig-title">庄家意图</span>'+
+        '<span class="it-badge '+cls+'">'+esc(it.tier_label||tier)+'</span>'+
+        ((mv==null||!isFinite(mv))?'':'<span class="sig-move '+(mv<0?'neg':(mv>0?'pos':''))+'">'+(mv>0?'+':'')+num(mv,1)+'%</span>')+
+        (it.note?'<span class="sig-note">'+esc(it.note)+'</span>':'')+'</div>');
+    }
+    return '<tr class="sig-row"><td colspan="15"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
+  }
   function matchRows(list,batchId){
     var head='<thead><tr class="th-group"><th colspan="10" class="grp-pred" scope="colgroup">预测结果 · 10 列</th>'+
       '<th colspan="5" class="grp-verify" scope="colgroup">回测验证 · 5 列</th></tr><tr>'+
@@ -298,7 +344,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var body=list.map(function(m){
       var v=m.verify||{};
       var real=(v.hs!=null&&v.as!=null)?'<span class="score-real">'+num(v.hs,0)+' : '+num(v.as,0)+'</span> <span class="mini">'+esc(v.hadResult||'')+'</span>':'<span class="na">—</span>';
-      return '<tr'+(m.verify?' class="verified-row"':'')+'>'+
+      var row='<tr'+(m.verify?' class="verified-row"':'')+'>'+
         '<td>'+esc(m.no)+'</td><td>'+esc(m.league)+'</td><td><b>'+esc(m.home)+'</b> vs '+esc(m.away)+'</td>'+
         '<td><span class="dir '+dirCls(m.hadDir)+'">'+esc(m.hadDir||'-')+'</span></td>'+
         '<td>'+esc(m.hadOdds==null?'-':m.hadOdds)+'</td><td>'+stars(m.conf)+'</td>'+
@@ -309,7 +355,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         '<td class="bt-col"><span class="mark '+(v.hadHit==null?'na':(v.hadHit>=1?'hit':'miss'))+'">'+(v.hadHit==null?'—':(v.hadHit>=1?'✓':'✗'))+'</span></td>'+
         '<td class="bt-col"><span class="mark '+(v.hhadHit==null?'na':(v.hhadHit>=1?'hit':'miss'))+'">'+(v.hhadHit==null?'—':(v.hhadHit>=1?'✓':'✗'))+'</span></td>'+
         '<td class="bt-col"><span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span></td>'+
-        '<td class="bt-col">'+(v.roi==null?'<span class="na">—</span>':'<span class="'+(v.roi>=0?'hit':'miss')+'">'+num(v.roi,1)+'</span>')+'</td></tr>'
+        '<td class="bt-col">'+(v.roi==null?'<span class="na">—</span>':'<span class="'+(v.roi>=0?'hit':'miss')+'">'+num(v.roi,1)+'</span>')+'</td></tr>';
+      return row+intentRow(m)
     }).join('');
     return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 15 列</caption>'+
       head+'<tbody>'+body+'</tbody></table>'
@@ -341,6 +388,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '<div class="bcard-meta"><span>预测文件 '+esc(b.file)+'</span>'+(b.savedAt?'<span>生成 '+esc(b.savedAt)+'</span>':'')+
       (done?'<span>命中 '+bt.hits+' 场</span>':'')+'</div></div>';
     var foot='<div class="bcard-foot"><span>每场含 <b>胜平负/让球/比分/大小球</b> 预测</span>'+
+      '<span>信号行: <b>初赔(欧赔/亚盘/大小球) → 即时 · 庄家意图档位</b></span>'+
       '<span>回测列: <b>实际赛果 · HAD/HHAD/比分命中 · ROI</b></span></div>';
     return '<div class="bcard">'+head+btStrip(bt)+
       '<div class="tbl-wrap" tabindex="0" role="region" aria-label="'+esc(b.id)+' 逐场预测与回测明细, 可横向滚动">'+
