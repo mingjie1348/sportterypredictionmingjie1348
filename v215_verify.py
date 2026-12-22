@@ -1808,7 +1808,9 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
         v = verify_prediction(predictions[key], result)
         v['key'] = key
         v['source'] = result.get('source', 'sporttery')
-        v['match_date'] = result.get('match_date')
+        v['match_date'] = (result.get('match_date')
+                           or ((predictions.get(key) or {}).get('meta') or {}).get('match_date')
+                           or '')
         # 预测降级归因 (degraded 语义): 仅在有明确降级证据时写入, 否则 NULL
         v['pred_degraded'] = _pred_degraded_from_meta(
             (predictions.get(key) or {}).get('meta') or {})
@@ -2227,7 +2229,16 @@ def main():
     input_date_match = re.match(r'(\d{4}-\d{2}-\d{2})', INPUT)
     if input_date_match:
         date_str = input_date_match.group(1)
+    elif re.fullmatch(r'\d{6}', str(INPUT).strip()):
+        # 流水线传入 6 位编号日期 (YYMMDD, 如 261221) 即开盘日;
+        # 不能再回退到 date_range[0] (开盘日前 3 天的抓取窗口起点) 造成日期错位。
+        try:
+            date_str = datetime.strptime(str(INPUT).strip(), '%y%m%d').strftime('%Y-%m-%d')
+        except ValueError:
+            date_str = None
     else:
+        date_str = None
+    if not date_str:
         match_dates = sorted(set(r.get('matchDate', '') for r in target_results.values() if r.get('matchDate')))
         date_str = match_dates[0] if match_dates else (date_range[0] if date_range else time.strftime('%Y-%m-%d'))
     for v in verified_matches:
