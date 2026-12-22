@@ -20,9 +20,6 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from prediction_v2.dataset import build_dataset  # noqa: E402
-from prediction_v2.model import (  # noqa: E402
-    SELECTION_POLICIES, ModelConfig, summarize, walk_forward,
-)
 from prediction_v2.report import render_report  # noqa: E402
 from storage.json_store import atomic_write_json, atomic_write_text  # noqa: E402
 
@@ -48,6 +45,11 @@ def main():
     if not os.path.isfile(DB_PATH):
         print(f'[v2_backtest] 历史赔率库不存在, 保留现有回测快照并跳过: {DB_PATH}')
         return 0
+
+    # numpy/scipy 仅在实际回测时需要; 无历史库时不要求安装
+    from prediction_v2.model import (  # noqa: E402
+        SELECTION_POLICIES, ModelConfig, summarize, walk_forward,
+    )
 
     dataset = build_dataset(DB_PATH)
     config = ModelConfig()

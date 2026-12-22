@@ -225,7 +225,18 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
         result['error'] = ('未注入 PUSH_REPO_URL 密文变量: 请在 Gitee 仓库「设置 → 变量设置」'
                            '配置后, 在流水线 YAML 中以 ${PUSH_REPO_URL} 引用')
         return result
+    if push_url and '://' not in push_url:
+        # 兼容只填私人令牌或省略 scheme 的配置
+        if 'gitee.com' in push_url:
+            push_url = 'https://' + push_url.lstrip('/')
+        else:
+            push_url = ('https://oauth2:' + push_url.strip()
+                        + '@gitee.com/mingjie1348/sportterypredictionmingjie1348.git')
     if IN_CI and push_url:
+        from urllib.parse import urlparse
+        u = urlparse(push_url)
+        print(f'[publish] 推送目标形态: scheme={u.scheme} host={u.hostname} '
+              f'path={u.path} auth={"yes" if u.username else "no"}', flush=True)
         _git(['remote', 'set-url', 'origin', push_url])
 
     try:

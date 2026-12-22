@@ -165,7 +165,10 @@ def main():
     args = ap.parse_args()
 
     if not os.path.isfile(DB_PATH):
-        print(f'历史赔率库不存在, 保留现有实测结果并跳过: {DB_PATH}', file=sys.stderr)
+        if args.json:
+            print(json.dumps({'n': 0, 'skipped': True, 'reason': 'no historical odds db'}))
+        else:
+            print(f'历史赔率库不存在, 保留现有实测结果并跳过: {DB_PATH}')
         return 0
     conn = sqlite3.connect(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro', uri=True)
     try:
@@ -173,7 +176,10 @@ def main():
     finally:
         conn.close()
     if not rows:
-        print('无可用的 HHAD 终盘+赛果行, 保留现有实测结果并跳过', file=sys.stderr)
+        if args.json:
+            print(json.dumps({'n': 0, 'skipped': True, 'reason': 'no odds_change_history rows'}))
+        else:
+            print('无可用的 HHAD 终盘+赛果行, 保留现有实测结果并跳过')
         return 0
     if args.write:
         payload = _write_payload(rows, args.min_n, args.out)
