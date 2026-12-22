@@ -226,17 +226,24 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
                            '配置后, 在流水线 YAML 中以 ${PUSH_REPO_URL} 引用')
         return result
     if push_url and '://' not in push_url:
-        # 兼容只填私人令牌或省略 scheme 的配置
+        # 兼容只填私人令牌、user:token 或省略 scheme 的配置
         if 'gitee.com' in push_url:
             push_url = 'https://' + push_url.lstrip('/')
+        elif ':' in push_url:
+            push_url = ('https://' + push_url.strip()
+                        + '@gitee.com/mingjie1348/sportterypredictionmingjie1348.git')
         else:
             push_url = ('https://oauth2:' + push_url.strip()
                         + '@gitee.com/mingjie1348/sportterypredictionmingjie1348.git')
     if IN_CI and push_url:
         from urllib.parse import urlparse
+        import hashlib
         u = urlparse(push_url)
+        tok = u.password or ''
+        fp = hashlib.sha256(tok.encode()).hexdigest()[:8] if tok else '-'
         print(f'[publish] 推送目标形态: scheme={u.scheme} host={u.hostname} '
-              f'path={u.path} auth={"yes" if u.username else "no"}', flush=True)
+              f'path={u.path} auth={"yes" if u.username else "no"} '
+              f'token_len={len(tok)} token_sha={fp}', flush=True)
         _git(['remote', 'set-url', 'origin', push_url])
 
     try:

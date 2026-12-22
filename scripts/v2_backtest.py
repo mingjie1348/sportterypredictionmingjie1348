@@ -45,6 +45,15 @@ def main():
     if not os.path.isfile(DB_PATH):
         print(f'[v2_backtest] 历史赔率库不存在, 保留现有回测快照并跳过: {DB_PATH}')
         return 0
+    import sqlite3
+    try:
+        with sqlite3.connect(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro', uri=True) as con:
+            n_hist = con.execute('SELECT COUNT(*) FROM historical_matches').fetchone()[0]
+    except sqlite3.Error:
+        n_hist = 0
+    if n_hist < 1000:
+        print(f'[v2_backtest] 历史样本不足 (n={n_hist}), 保留现有回测快照并跳过')
+        return 0
 
     # numpy/scipy 仅在实际回测时需要; 无历史库时不要求安装
     from prediction_v2.model import (  # noqa: E402

@@ -98,6 +98,8 @@ def summarize(steps):
     td = trap.get('data')
     if not trap.get('ok') or not td:
         lines.append('[陷阱实测] 失败: ' + (trap.get('stderr_tail') or '无输出'))
+    elif isinstance(td, dict):
+        lines.append('[陷阱实测] 跳过: ' + (td.get('reason') or '无历史样本'))
     else:
         all_row = next((r for r in td if r.get('label') == 'all'), td[0])
         lines.append(f"[陷阱实测] n={all_row.get('n')} "
