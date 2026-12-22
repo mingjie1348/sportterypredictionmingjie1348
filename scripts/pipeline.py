@@ -10,8 +10,9 @@
   forecast  赛前: discover → predict → portal → analytics → build → publish
   review    赛后: verify → recheck → v2_backtest → portal → analytics → build → publish
   full      全量: forecast + review 的完整步骤 (耗时较长, 手动触发用)
-  cloud     云端: discover → predict → portal → analytics → build (GitHub Actions
-            定时流水线, 不含 publish; --soft 容错中国境内数据源与可选分析层)
+  cloud     云端: discover → predict → verify → recheck → v2_backtest → portal →
+            analytics → build (GitHub Actions 每天北京时间 17:00 定时流水线,
+            同时覆盖预测与回测, 不含 publish; --soft 容错中国境内数据源与可选分析层)
 
 每步记录: 命令、起止时间、退出码、日志尾部。整体状态写入
   outputs/scheduler/runs/<run_id>.json   (结构化结果)
@@ -48,9 +49,11 @@ STAGES = {
                'build', 'publish'],
     'full': ['discover', 'predict', 'verify', 'recheck',
              'v2_backtest', 'portal', 'analytics', 'build', 'publish'],
-    # 云端定时流水线: 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
+    # 云端定时流水线(每天北京 17:00): 预测 + 回测验证一起跑, 结果汇入 portal.db。
+    # 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
     # 数据回写由工作流用 GITHUB_TOKEN 单独完成。
-    'cloud': ['discover', 'predict', 'portal', 'analytics', 'build'],
+    'cloud': ['discover', 'predict', 'verify', 'recheck', 'v2_backtest',
+              'portal', 'analytics', 'build'],
 }
 
 STEP_LABELS = {
@@ -75,8 +78,8 @@ STEP_TIMEOUT = {
 # 云端(--soft)专用较短超时: 境外 runner 访问中国境内数据源多半不可达,
 # 让取数类步骤快速失败, 不拖垮定时任务; build 为纯标准库, 保持充足。
 CLOUD_TIMEOUT = {
-    'discover': 90, 'predict': 600, 'portal': 120, 'analytics': 120,
-    'build': 180,
+    'discover': 90, 'predict': 600, 'verify': 240, 'recheck': 120,
+    'v2_backtest': 240, 'portal': 120, 'analytics': 120, 'build': 180,
 }
 
 # --soft 容错模式下必须成功的关键步骤 (缺了就没有可部署的站点产物)。
