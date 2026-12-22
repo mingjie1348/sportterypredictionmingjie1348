@@ -101,19 +101,46 @@ jobs:
       - name: Install deps
         # duckdb 为可选 OLAP 分析层依赖 (requirements-dev.txt 亦已声明)。
         # 云端装上后 analytics 步骤产出多维聚合; 安装/运行失败时该步骤优雅降级。
-        run: pip install -r requirements.txt "duckdb>=1.1,<2"
+        # requests[socks]: 代理为 socks5:// 时 requests 需要 PySocks; HTTP 代理无额外开销。
+        run: pip install -r requirements.txt "duckdb>=1.1,<2" "requests[socks]"
 
       - name: Run auto pipeline
         # cloud 阶段: discover → predict → verify → recheck → v2_backtest →
         # portal(建库) → analytics(可选聚合) → build, --soft 容错。
         # 回测类步骤在境外 runner 取不到赛果时短超时失败仅告警, 不阻断门户部署;
         # 已回写的回测快照仍会被 portal 汇入主库并展示。
-        # SKIP_NOWSCORE/QIUMIWU: 境外 runner 跳过中国境内辅助数据源, 避免长时间挂起。
+        # 代理仅在本步骤生效(pip/checkout/deploy 仍走 runner 直连), 通过仓库 Secrets 配置:
+        #   HTTP_PROXY / HTTPS_PROXY: 国内代理地址, 如 http://host:port 或 http://user:pass@host:port
+        #                            (也支持 socks5://host:port); 未配置则维持境外直连容错模式。
+        #   NO_PROXY:               可选, 不走代理的域名白名单。
+        #   SKIP_NOWSCORE/SKIP_QIUMIWU: 可选覆盖值('0' 开启境内辅助源); 配了代理默认开启。
         env:
-          SKIP_NOWSCORE: '1'
-          SKIP_QIUMIWU: '1'
+          HTTP_PROXY: ${{ secrets.HTTP_PROXY }}
+          HTTPS_PROXY: ${{ secrets.HTTPS_PROXY }}
+          ALL_PROXY: ${{ secrets.ALL_PROXY }}
+          NO_PROXY: ${{ secrets.NO_PROXY }}
+          SKIP_NOWSCORE_OVERRIDE: ${{ secrets.SKIP_NOWSCORE }}
+          SKIP_QIUMIWU_OVERRIDE: ${{ secrets.SKIP_QIUMIWU }}
           PYTHONIOENCODING: utf-8
-        run: python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
+        run: |
+          if [ -n "${HTTPS_PROXY:-}" ] || [ -n "${ALL_PROXY:-}" ]; then
+            echo "CN proxy: configured (address masked)"
+            export SKIP_NOWSCORE="${SKIP_NOWSCORE_OVERRIDE:-0}"
+            export SKIP_QIUMIWU="${SKIP_QIUMIWU_OVERRIDE:-0}"
+            python -c "
+          import requests
+          try:
+              r = requests.get('https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry',
+                               params={'pageNo': 1, 'pageSize': 1}, timeout=8)
+              print('sporttery API check: HTTP', r.status_code)
+          except Exception as e:
+              print('sporttery API check failed:', type(e).__name__, '(pipeline continues with --soft)')
+          " || true
+          else
+            echo "CN proxy: not configured; skipping CN auxiliary sources"
+            export SKIP_NOWSCORE=1 SKIP_QIUMIWU=1
+          fi
+          python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
 
       - name: Build static portal
         # 独立于流水线再构建一次(读统一库, 纯标准库, 幂等), 确保产物一定存在
