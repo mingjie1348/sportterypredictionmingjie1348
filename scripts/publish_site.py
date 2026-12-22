@@ -208,7 +208,7 @@ def publish(message=DEFAULT_MESSAGE, retries=3, dry_run=False):
         return result
 
     # Gitee Go 密文变量: 用带令牌的 URL 替换 origin, 不打印凭据
-    push_url = os.environ.get('GITEE_PUSH_URL', '').strip()
+    push_url = os.environ.get('PUSH_REPO_URL', '').strip()
     if IN_CI and push_url:
         _git(['remote', 'set-url', 'origin', push_url])
 
