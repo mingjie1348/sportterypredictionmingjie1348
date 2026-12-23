@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T16:35:18+00:00",
+  "generated_at": "2026-12-23T10:39:19+00:00",
   "source": "regression.db.verify_history",
   "rows": [
     {
@@ -5245,6 +5245,63 @@
       "primaryHit": 1.0,
       "goalLine": "1.0",
       "tg": 7.0
+    },
+    {
+      "pf": "pred_20261223_周二.json",
+      "mk": "周二001",
+      "vd": "2026-12-22",
+      "md": "2026-12-23",
+      "hadResult": "胜",
+      "hhadResult": "让平",
+      "hs": 3.0,
+      "as": 2.0,
+      "hadHit": 1.0,
+      "hhadHit": 1.0,
+      "scoreHit": 0.0,
+      "roi": 0.32,
+      "rps": 0.0462,
+      "guideHit": 1.0,
+      "primaryHit": 1.0,
+      "goalLine": "-1.0",
+      "tg": 5.0
+    },
+    {
+      "pf": "pred_20261223_周二.json",
+      "mk": "周二002",
+      "vd": "2026-12-22",
+      "md": "2026-12-23",
+      "hadResult": "负",
+      "hhadResult": "让负",
+      "hs": 1.0,
+      "as": 2.0,
+      "hadHit": 0.0,
+      "hhadHit": 1.0,
+      "scoreHit": 0.0,
+      "roi": -1.0,
+      "rps": 0.4447,
+      "guideHit": 0.0,
+      "primaryHit": 0.0,
+      "goalLine": "-1.0",
+      "tg": 3.0
+    },
+    {
+      "pf": "pred_20261223_周二.json",
+      "mk": "周二003",
+      "vd": "2026-12-22",
+      "md": "2026-12-23",
+      "hadResult": "胜",
+      "hhadResult": "让平",
+      "hs": 3.0,
+      "as": 1.0,
+      "hadHit": null,
+      "hhadHit": 0.0,
+      "scoreHit": 0.0,
+      "roi": null,
+      "rps": null,
+      "guideHit": 0.0,
+      "primaryHit": 0.0,
+      "goalLine": "-2.0",
+      "tg": 4.0
     }
   ]
 }

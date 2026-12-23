@@ -2,27 +2,27 @@
   "available": true,
   "engine": "duckdb 1.5.6",
   "source": "portal.db",
-  "generated_at": "2026-12-22T16:35:21+00:00",
+  "generated_at": "2026-12-23T10:39:21+00:00",
   "tables": {
     "batches": 46,
     "matches": 560,
-    "verify_detail": 276,
-    "verify_stats": 21,
+    "verify_detail": 279,
+    "verify_stats": 22,
     "v2_backtest": 2,
     "recheck": 4
   },
   "totals": {
     "batches": 46,
     "matches": 560,
-    "verify_detail": 276
+    "verify_detail": 279
   },
   "overview": {
-    "n": 272,
-    "had_rate": 56.8,
-    "hhad_rate": 41.2,
-    "score_rate": 30.1,
+    "n": 275,
+    "had_rate": 56.7,
+    "hhad_rate": 41.5,
+    "score_rate": 29.8,
     "avg_roi": -0.08,
-    "avg_rps": 0.2022
+    "avg_rps": 0.2025
   },
   "dimensions": {
     "by_league": {
@@ -102,6 +102,15 @@
           "avg_rps": 0.319
         },
         {
+          "dim": "葡超",
+          "n": 10,
+          "had_rate": 62.5,
+          "hhad_rate": 40.0,
+          "score_rate": 20.0,
+          "avg_roi": -0.07,
+          "avg_rps": 0.1662
+        },
+        {
           "dim": "欧罗巴",
           "n": 9,
           "had_rate": 75.0,
@@ -127,15 +136,6 @@
           "score_rate": 37.5,
           "avg_roi": -0.37,
           "avg_rps": 0.2908
-        },
-        {
-          "dim": "葡超",
-          "n": 8,
-          "had_rate": 57.1,
-          "hhad_rate": 37.5,
-          "score_rate": 25.0,
-          "avg_roi": -0.13,
-          "avg_rps": 0.1834
         },
         {
           "dim": "国际赛",
@@ -217,12 +217,12 @@
       "rows": [
         {
           "dim": "胜",
-          "n": 160,
-          "had_rate": 57.5,
-          "hhad_rate": 39.4,
-          "score_rate": 32.5,
+          "n": 162,
+          "had_rate": 57.4,
+          "hhad_rate": 40.1,
+          "score_rate": 32.1,
           "avg_roi": -0.09,
-          "avg_rps": 0.1935
+          "avg_rps": 0.1941
         },
         {
           "dim": "负",
@@ -235,10 +235,10 @@
         },
         {
           "dim": "未开盘",
-          "n": 13,
+          "n": 14,
           "had_rate": null,
-          "hhad_rate": 30.8,
-          "score_rate": 30.8,
+          "hhad_rate": 28.6,
+          "score_rate": 28.6,
           "avg_roi": null,
           "avg_rps": null
         }
@@ -250,12 +250,12 @@
       "rows": [
         {
           "dim": "高 (>=0.7)",
-          "n": 272,
-          "had_rate": 56.8,
-          "hhad_rate": 41.2,
-          "score_rate": 30.1,
+          "n": 275,
+          "had_rate": 56.7,
+          "hhad_rate": 41.5,
+          "score_rate": 29.8,
           "avg_roi": -0.08,
-          "avg_rps": 0.2022
+          "avg_rps": 0.2025
         }
       ]
     },
@@ -274,26 +274,35 @@
         },
         {
           "dim": "低",
-          "n": 47,
+          "n": 48,
           "had_rate": 56.5,
-          "hhad_rate": 51.1,
-          "score_rate": 36.2,
+          "hhad_rate": 50.0,
+          "score_rate": 35.4,
           "avg_roi": -0.08,
           "avg_rps": 0.1889
         },
         {
           "dim": "中",
-          "n": 23,
-          "had_rate": 66.7,
-          "hhad_rate": 26.1,
-          "score_rate": 26.1,
-          "avg_roi": 0.11,
-          "avg_rps": 0.1818
+          "n": 25,
+          "had_rate": 64.7,
+          "hhad_rate": 32.0,
+          "score_rate": 24.0,
+          "avg_roi": 0.05,
+          "avg_rps": 0.1893
         }
       ]
     }
   },
   "trend": [
+    {
+      "date": "2026-12-22",
+      "n": 3,
+      "had_rate": 50.0,
+      "hhad_rate": 66.7,
+      "score_rate": 0.0,
+      "avg_roi": -0.34,
+      "avg_rps": 0.2455
+    },
     {
       "date": "2026-12-21",
       "n": 5,
@@ -487,12 +496,21 @@
   "calibration": [
     {
       "dim": "高 (>=0.7)",
-      "n": 272,
-      "had_rate": 54.0,
-      "avg_agreement": 0.898
+      "n": 275,
+      "had_rate": 53.8,
+      "avg_agreement": 0.899
     }
   ],
   "stats_trend": [
+    {
+      "date": "2026-12-22",
+      "has_pred": 3,
+      "had_rate": 50.0,
+      "hhad_rate": 66.7,
+      "roi": -34.0,
+      "rps": 0.2454,
+      "brier": 0.5446
+    },
     {
       "date": "2026-12-21",
       "has_pred": 5,

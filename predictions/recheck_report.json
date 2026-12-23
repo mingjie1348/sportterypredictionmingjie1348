@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-22 16:35:18",
+ "generated_at": "2026-12-23 10:39:19",
  "min_n": 50,
  "steps": {
   "trap_stats": {
@@ -12,51 +12,51 @@
    },
    "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.1
+   "elapsed_s": 0.0
   },
   "shadow_ab": {
    "ok": true,
    "exit_code": 0,
    "data": {
     "guide_vs_primary": {
-     "n": 5,
-     "a_hits": 3,
-     "b_hits": 3,
-     "a_rate": 0.6,
-     "b_rate": 0.6,
+     "n": 3,
+     "a_hits": 1,
+     "b_hits": 1,
+     "a_rate": 0.3333,
+     "b_rate": 0.3333,
      "a_only": 0,
      "b_only": 0,
      "mcnemar_p": null,
      "a_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "b_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "by_level": {
       "single": {
-       "n": 5,
-       "a_hits": 3,
-       "b_hits": 3,
-       "a_rate": 0.6,
-       "b_rate": 0.6,
+       "n": 3,
+       "a_hits": 1,
+       "b_hits": 1,
+       "a_rate": 0.3333,
+       "b_rate": 0.3333,
        "a_only": 0,
        "b_only": 0,
        "mcnemar_p": null,
        "a_ci": [
-        0.2307,
-        0.8824
+        0.0615,
+        0.7923
        ],
        "b_ci": [
-        0.2307,
-        0.8824
+        0.0615,
+        0.7923
        ]
       }
      }
     },
-    "guide_verdict": "样本不足 n=5<50: 只记录, 不上线",
+    "guide_verdict": "样本不足 n=3<50: 只记录, 不上线",
     "hhad_vs_nopull": {
      "n": 0,
      "a_hits": 0,
@@ -76,8 +76,7 @@
      "a_only": 0,
      "b_only": 0,
      "mcnemar_p": null
-    },
-    "hhad_nopull_verdict": "样本不足 n=0<50: 只记录, 不上线"
+    }
    },
    "stderr_tail": "",
    "stdout_tail": "",
@@ -87,40 +86,34 @@
    "ok": true,
    "exit_code": 0,
    "data": {
-    "matches": 5,
+    "matches": 3,
     "stored_primary": {
-     "n": 5,
-     "hits": 3,
-     "hit_rate": 0.6,
-     "net": -0.18,
-     "roi": -0.036,
-     "roi_ci": [
-      -1.0,
-      0.205
-     ],
-     "n_days": 2,
-     "saved_pb_n": 5,
-     "saved_pb_roi": -0.036,
+     "n": 3,
+     "hits": 1,
+     "hit_rate": 0.3333,
+     "net": -1.68,
+     "roi": -0.56,
+     "roi_ci": null,
+     "n_days": 1,
+     "saved_pb_n": 3,
+     "saved_pb_roi": -0.56,
      "saved_pb_hit_mismatches": 0,
      "by_market": {
       "HAD": {
-       "n": 4,
-       "hits": 2,
+       "n": 2,
+       "hits": 1,
        "hit_rate": 0.5,
-       "net": -0.88,
-       "roi": -0.22,
-       "roi_ci": [
-        -1.0,
-        0.04
-       ],
-       "n_days": 2
+       "net": -0.68,
+       "roi": -0.34,
+       "roi_ci": null,
+       "n_days": 1
       },
       "HHAD": {
        "n": 1,
-       "hits": 1,
-       "hit_rate": 1.0,
-       "net": 0.7,
-       "roi": 0.7,
+       "hits": 0,
+       "hit_rate": 0.0,
+       "net": -1.0,
+       "roi": -1.0,
        "roi_ci": null,
        "n_days": 1
       }
@@ -130,79 +123,85 @@
     "ranking_note": "A/B/C 各自完整候选池按比赛日聚合的探索性 top-k 对比; 未预注册, 不直接改变生产排序",
     "roi_note": "平注 1 单位、净回报 odds-1/-1; CI 按比赛日聚类 bootstrap; 候选重放为落盘 JSON 的 HAD post_swot/HHAD pre_swot 混读口径",
     "B": {
-     "n": 5,
-     "a_hits": 3,
-     "b_hits": 3,
+     "n": 3,
+     "a_hits": 1,
+     "b_hits": 1,
      "a_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "b_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "a_only": 0,
      "b_only": 0,
      "mcnemar_p": null,
      "name": "历史命中率",
-     "verdict": "样本不足 n=5<50: 只记录, 不上线",
+     "verdict": "样本不足 n=3<50: 只记录, 不上线",
      "roi": {
-      "n": 5,
-      "a_roi": -0.036,
-      "b_roi": -0.036,
-      "a_roi_ci": [
-       -1.0,
-       0.205
-      ],
-      "b_roi_ci": [
-       -1.0,
-       0.205
-      ],
+      "n": 3,
+      "a_roi": -0.56,
+      "b_roi": -0.56,
+      "a_roi_ci": null,
+      "b_roi_ci": null,
       "delta_roi": 0.0,
       "roi_ci": null,
-      "n_days": 2
+      "n_days": 1
      },
-     "roi_verdict": "样本不足 n=5<50: 只记录, 不改生产"
+     "roi_verdict": "样本不足 n=3<50: 只记录, 不改生产"
     },
     "C": {
-     "n": 5,
-     "a_hits": 3,
-     "b_hits": 3,
+     "n": 3,
+     "a_hits": 1,
+     "b_hits": 1,
      "a_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "b_ci": [
-      0.2307,
-      0.8824
+      0.0615,
+      0.7923
      ],
      "a_only": 0,
      "b_only": 0,
      "mcnemar_p": null,
      "name": "概率",
-     "verdict": "样本不足 n=5<50: 只记录, 不上线",
+     "verdict": "样本不足 n=3<50: 只记录, 不上线",
      "roi": {
-      "n": 5,
-      "a_roi": -0.036,
-      "b_roi": -0.036,
-      "a_roi_ci": [
-       -1.0,
-       0.205
-      ],
-      "b_roi_ci": [
-       -1.0,
-       0.205
-      ],
+      "n": 3,
+      "a_roi": -0.56,
+      "b_roi": -0.56,
+      "a_roi_ci": null,
+      "b_roi_ci": null,
       "delta_roi": 0.0,
       "roi_ci": null,
-      "n_days": 2
+      "n_days": 1
      },
-     "roi_verdict": "样本不足 n=5<50: 只记录, 不改生产"
+     "roi_verdict": "样本不足 n=3<50: 只记录, 不改生产"
     },
     "rankings": {
      "历史命中率": {
       "top1": {
-       "n_days": 2,
+       "n_days": 1,
+       "n_picks": 1,
+       "star_hits": 0,
+       "alt_hits": 1,
+       "star_rate": 0.0,
+       "alt_rate": 1.0,
+       "alt_minus_star": 1.0,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": 1.0,
+       "n_roi_days": 1,
+       "star_roi": -1.0,
+       "alt_roi": 0.32,
+       "roi_delta": 1.32,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top2": {
+       "n_days": 1,
        "n_picks": 2,
        "star_hits": 1,
        "alt_hits": 1,
@@ -212,85 +211,9 @@
        "ci_low": null,
        "ci_high": null,
        "mcnemar_p": null,
-       "n_roi_days": 2,
-       "star_roi": -0.15,
-       "alt_roi": -0.37,
-       "roi_delta": -0.22,
-       "roi_ci_low": -0.44,
-       "roi_ci_high": 0.0
-      },
-      "top2": {
-       "n_days": 1,
-       "n_picks": 2,
-       "star_hits": 2,
-       "alt_hits": 2,
-       "star_rate": 1.0,
-       "alt_rate": 1.0,
-       "alt_minus_star": 0.0,
-       "ci_low": null,
-       "ci_high": null,
-       "mcnemar_p": null,
        "n_roi_days": 1,
-       "star_roi": 0.48,
-       "alt_roi": 0.56,
-       "roi_delta": 0.08,
-       "roi_ci_low": null,
-       "roi_ci_high": null
-      },
-      "top3": {
-       "n_days": 1,
-       "n_picks": 3,
-       "star_hits": 2,
-       "alt_hits": 3,
-       "star_rate": 0.6667,
-       "alt_rate": 1.0,
-       "alt_minus_star": 0.3333,
-       "ci_low": null,
-       "ci_high": null,
-       "mcnemar_p": null,
-       "n_roi_days": 1,
-       "star_roi": -0.0133,
-       "alt_roi": 0.6067,
-       "roi_delta": 0.62,
-       "roi_ci_low": null,
-       "roi_ci_high": null
-      },
-      "verdict": "样本不足 n_days=2<50: 只记录, 不改生产排序",
-      "roi_verdict": "ROI 样本不足 n_days=2<50: 只记录, 不改生产排序"
-     },
-     "概率": {
-      "top1": {
-       "n_days": 2,
-       "n_picks": 2,
-       "star_hits": 1,
-       "alt_hits": 1,
-       "star_rate": 0.5,
-       "alt_rate": 0.5,
-       "alt_minus_star": 0.0,
-       "ci_low": null,
-       "ci_high": null,
-       "mcnemar_p": null,
-       "n_roi_days": 2,
-       "star_roi": -0.15,
-       "alt_roi": -0.37,
-       "roi_delta": -0.22,
-       "roi_ci_low": -0.44,
-       "roi_ci_high": 0.0
-      },
-      "top2": {
-       "n_days": 1,
-       "n_picks": 2,
-       "star_hits": 2,
-       "alt_hits": 2,
-       "star_rate": 1.0,
-       "alt_rate": 1.0,
-       "alt_minus_star": 0.0,
-       "ci_low": null,
-       "ci_high": null,
-       "mcnemar_p": null,
-       "n_roi_days": 1,
-       "star_roi": 0.48,
-       "alt_roi": 0.48,
+       "star_roi": -0.34,
+       "alt_roi": -0.34,
        "roi_delta": 0.0,
        "roi_ci_low": null,
        "roi_ci_high": null
@@ -298,23 +221,81 @@
       "top3": {
        "n_days": 1,
        "n_picks": 3,
-       "star_hits": 2,
-       "alt_hits": 3,
-       "star_rate": 0.6667,
-       "alt_rate": 1.0,
-       "alt_minus_star": 0.3333,
+       "star_hits": 1,
+       "alt_hits": 1,
+       "star_rate": 0.3333,
+       "alt_rate": 0.3333,
+       "alt_minus_star": 0.0,
        "ci_low": null,
        "ci_high": null,
        "mcnemar_p": null,
        "n_roi_days": 1,
-       "star_roi": -0.0133,
-       "alt_roi": 0.6067,
-       "roi_delta": 0.62,
+       "star_roi": -0.56,
+       "alt_roi": -0.56,
+       "roi_delta": 0.0,
        "roi_ci_low": null,
        "roi_ci_high": null
       },
-      "verdict": "样本不足 n_days=2<50: 只记录, 不改生产排序",
-      "roi_verdict": "ROI 样本不足 n_days=2<50: 只记录, 不改生产排序"
+      "verdict": "样本不足 n_days=1<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=1<50: 只记录, 不改生产排序"
+     },
+     "概率": {
+      "top1": {
+       "n_days": 1,
+       "n_picks": 1,
+       "star_hits": 0,
+       "alt_hits": 1,
+       "star_rate": 0.0,
+       "alt_rate": 1.0,
+       "alt_minus_star": 1.0,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": 1.0,
+       "n_roi_days": 1,
+       "star_roi": -1.0,
+       "alt_roi": 0.32,
+       "roi_delta": 1.32,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top2": {
+       "n_days": 1,
+       "n_picks": 2,
+       "star_hits": 1,
+       "alt_hits": 1,
+       "star_rate": 0.5,
+       "alt_rate": 0.5,
+       "alt_minus_star": 0.0,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 1,
+       "star_roi": -0.34,
+       "alt_roi": -0.34,
+       "roi_delta": 0.0,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "top3": {
+       "n_days": 1,
+       "n_picks": 3,
+       "star_hits": 1,
+       "alt_hits": 1,
+       "star_rate": 0.3333,
+       "alt_rate": 0.3333,
+       "alt_minus_star": 0.0,
+       "ci_low": null,
+       "ci_high": null,
+       "mcnemar_p": null,
+       "n_roi_days": 1,
+       "star_roi": -0.56,
+       "alt_roi": -0.56,
+       "roi_delta": 0.0,
+       "roi_ci_low": null,
+       "roi_ci_high": null
+      },
+      "verdict": "样本不足 n_days=1<50: 只记录, 不改生产排序",
+      "roi_verdict": "ROI 样本不足 n_days=1<50: 只记录, 不改生产排序"
      }
     }
    },
@@ -328,9 +309,9 @@
    "data": [
     {
      "market": "had",
-     "n_rows": 4,
-     "dates_total": 2,
-     "dates_train_only": 2,
+     "n_rows": 2,
+     "dates_total": 1,
+     "dates_train_only": 1,
      "oos_dates": [],
      "fitted_dates": [],
      "methods": {
@@ -393,9 +374,9 @@
     },
     {
      "market": "hhad",
-     "n_rows": 5,
-     "dates_total": 2,
-     "dates_train_only": 2,
+     "n_rows": 3,
+     "dates_total": 1,
+     "dates_train_only": 1,
      "oos_dates": [],
      "fitted_dates": [],
      "methods": {
