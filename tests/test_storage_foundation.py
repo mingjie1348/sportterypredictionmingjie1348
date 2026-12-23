@@ -325,3 +325,32 @@ def test_read_payload_falls_back_to_same_match_verification(tmp_path):
     assert m['verify'] is not None
     assert m['verify']['hs'] == 2 and m['verify']['hadHit'] == 1
     assert m['verify']['hadResult'] == '胜'
+
+
+def test_build_site_responsive_assets(tmp_path):
+    """站点应输出手机端自适应样式与逐场卡片化明细, 且保留桌面 15 列表格。"""
+    from scripts.build_site import render_index, write_assets
+
+    write_assets(tmp_path)
+    css = (tmp_path / 'assets' / 'style.css').read_text(encoding='utf-8')
+    js = (tmp_path / 'assets' / 'app.js').read_text(encoding='utf-8')
+    assert css.count('{') == css.count('}')
+    for token in ('max-width:760px', 'max-width:680px',
+                  '.match-body', '.m-head', 'attr(data-label)',
+                  'minmax(0,1fr)', 'font-size:16px', 'touch-action:manipulation',
+                  'env(safe-area-inset-bottom'):
+        assert token in css, token
+    for token in ('<tbody class="match-body">', 'class="m-head"',
+                  'data-label="', "'it-strong'", "'it-fade'"):
+        assert token in js, token
+
+    payload = {
+        'siteName': '测试中心', 'generatedAt': '2026-12-23 00:00 UTC',
+        'batches': [], 'backtest': {'available': False},
+        'analytics': {'available': False},
+        'db': {'name': 'portal.db', 'schema_version': 4, 'tables': {}},
+    }
+    render_index(tmp_path, payload)
+    doc = (tmp_path / 'index.html').read_text(encoding='utf-8')
+    assert 'name="viewport" content="width=device-width,initial-scale=1"' in doc
+    assert 'assets/style.css' in doc and 'assets/app.js' in doc
