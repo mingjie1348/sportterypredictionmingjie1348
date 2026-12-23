@@ -1,7 +1,8 @@
 name: deploy-pages
 
 # 全自动执行 + 上线 Page 合一的云端链路 (无需本地开机常驻, 纯数据库设计):
-#   定时(每天北京 17:00, 由 cron-job.org 触发 repository_dispatch) / 数据推送 /
+#   定时(每天北京 17:00, 主入口 cron-job.org 触发 repository_dispatch;
+#        兜底为 GitHub 原生 schedule, 北京 17:20 触发) / 数据推送 /
 #   手动 → 云端跑流水线(发现→预测→赛果验证→定期复查→V2 回测→建库→
 #   DuckDB 多维聚合→构建) → 结构化快照回写 main → 构建静态门户(只读 portal.db)
 #   → 部署 GitHub Pages。
@@ -19,11 +20,14 @@ name: deploy-pages
 # 双保险, 因此不会自我无限触发。
 
 on:
-  # 每日定时唯一入口: cron-job.org 每天北京时间 17:00 (UTC 09:00) 调用
+  # 每日定时主入口: cron-job.org 每天北京时间 17:00 (UTC 09:00) 调用
   #   POST https://api.github.com/repos/mingjie1348/sportterypredictionmingjie1348/dispatches
   #   {"event_type":"daily-pipeline"}
-  # GitHub 内置 schedule 已移除(历史 scheduled runs = 0 且整点排队易延迟),
-  # 避免与 cron-job.org 重复执行两次。
+  # 兜底入口: GitHub 原生 schedule 每天 UTC 09:20 (北京 17:20) 触发, 晚 20 分钟
+  # 错开主入口避免重复执行; cron-job.org 未触发/失效时仍能完成当日预测+验证。
+  # 注意: GitHub schedule 在整点排队可能延迟, 不作为准点保证, 仅兜底。
+  schedule:
+    - cron: '20 9 * * *'
   push:
     branches: [main]
     paths:
@@ -50,7 +54,7 @@ on:
         default: 'cloud'
         type: choice
         options: [cloud, forecast, review, full]
-  # 每日定时唯一入口: cron-job.org 每天北京时间 17:00 精准触发本事件。
+  # 每日定时主入口: cron-job.org 每天北京时间 17:00 精准触发本事件。
   repository_dispatch:
     types: [daily-pipeline]
 
