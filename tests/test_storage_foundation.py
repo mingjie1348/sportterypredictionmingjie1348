@@ -297,3 +297,31 @@ def test_portal_build_ingests_initial_odds_and_intent(tmp_path):
     assert m['initial']['dx_now'] == '-3.00'
     assert m['intent']['tier'] == 'fade' and m['intent']['tier_label'] == '弃赛'
     assert m['marketGlSource'] == '500.com初赔(2家)'
+
+def test_read_payload_falls_back_to_same_match_verification(tmp_path):
+    """重复预测批次未单独入库验证时, 按同场次编号+日期复用已验证详情。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/pred_20261113_周五.json', {
+        'saved_at': '2026-11-13 18:00:00',
+        'meta': {'周五002': {'home': '甲队', 'away': '乙队', 'league': '测试联',
+                             'match_date': '2026-11-14'}},
+        'results': {'周五002': {
+            'HAD': {'dir': '胜', 'odds': 1.8, 'p': '50%/25%/25%', 'conf': '★★'},
+        }},
+    })
+    s.write_json('predictions/verify_details_snapshot.json', {'rows': [
+        {'pf': 'pred_20261114_周五.json', 'mk': '周五002', 'vd': '2026-11-13',
+         'md': '2026-11-14', 'hadResult': '胜', 'hhadResult': '让胜',
+         'hs': 2, 'as': 1, 'hadHit': 1, 'hhadHit': 1, 'scoreHit': 0,
+         'roi': 0.5, 'rps': 0.2, 'guideHit': 1, 'primaryHit': 1,
+         'goalLine': '-1', 'tg': 3},
+    ]})
+    s.write_json('predictions/verify_stats_snapshot.json', {'rows': []})
+    s.portal.build(export=False)
+    p = s.portal.read_payload()
+    m = p['batches'][0]['matches'][0]
+    assert m['verify'] is not None
+    assert m['verify']['hs'] == 2 and m['verify']['hadHit'] == 1
+    assert m['verify']['hadResult'] == '胜'

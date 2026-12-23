@@ -36,6 +36,40 @@ _RECHECK_LABELS = {'trap_stats': '陷阱实测', 'shadow_ab': '影子评估',
                    'selection': '选场口径', 'calibration': '概率校准'}
 
 
+def _parse_day(value):
+    """解析 YYYY-MM-DD / YYMMDD / YYYYMMDD 为 date, 失败返回 None。"""
+    if not value:
+        return None
+    s = str(value).strip()[:10]
+    for fmt in ('%Y-%m-%d', '%y%m%d', '%Y%m%d'):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _fallback_verify_row(rows, match_date):
+    """重复预测批次复用同日同场验证详情: 匹配场次编号且日期相差不超过 1 天。
+
+    背景: 历史上有多个 pred_*.json 对同一场次各存过一份预测 (如批量重跑),
+    verify_history 按 (verify_date, match_key) 唯一只保留一条, 导致另一批次的
+    卡片显示未验证。这里按比赛日期(开盘日/实际日相差 ≤1 天)兜底复用。
+    """
+    target = _parse_day(match_date)
+    if not target or not rows:
+        return None
+    best, best_diff = None, 2
+    for r in rows:
+        d = _parse_day(r.get('verify_date'))
+        if d is None:
+            continue
+        diff = abs((d - target).days)
+        if diff <= 1 and diff < best_diff:
+            best, best_diff = r, diff
+    return best
+
+
 # ---------------------------------------------------------------------------
 # 值规范化 (原 portal_db.py 的纯函数, 收敛到门面内)
 # ---------------------------------------------------------------------------
@@ -465,8 +499,11 @@ class PortalStore:
         conn = self.store.connect(db_path, read_only=True, row_factory=sqlite3.Row)
         try:
             vd = {}
+            vd_by_key = {}
             for r in conn.execute('SELECT * FROM verify_detail'):
-                vd.setdefault(r['pred_file'], {})[r['match_key']] = dict(r)
+                row = dict(r)
+                vd.setdefault(r['pred_file'], {})[r['match_key']] = row
+                vd_by_key.setdefault(r['match_key'], []).append(row)
 
             batches = []
             for b in conn.execute(
@@ -475,6 +512,8 @@ class PortalStore:
                 for m in conn.execute('SELECT * FROM matches WHERE batch_id=? ORDER BY no',
                                       (b['id'],)):
                     v = vd.get(b['file'], {}).get(m['no'])
+                    if not v:
+                        v = _fallback_verify_row(vd_by_key.get(m['no']), m['match_date'])
                     verify = None
                     if v:
                         verify = {
