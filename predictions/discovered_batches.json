@@ -1,14 +1,30 @@
 {
-  "generated_at": "2026-12-24T16:38:49+00:00",
+  "generated_at": "2026-12-25T16:43:06+00:00",
   "api_ok": true,
   "error": null,
   "source": "500.com",
   "batches": [
     {
-      "num_date": "261226",
-      "weekday": "周六",
+      "num_date": "261227",
+      "weekday": "周日",
       "n_matches": 6,
       "match_keys": [
+        "周日001",
+        "周日002",
+        "周日003",
+        "周日004",
+        "周日005",
+        "周日006"
+      ],
+      "already_predicted": true,
+      "pred_file": "pred_20261220_周一_周六_周日.json"
+    },
+    {
+      "num_date": "261226",
+      "weekday": "周六",
+      "n_matches": 7,
+      "match_keys": [
+        "周六001",
         "周六002",
         "周六005",
         "周六006",
