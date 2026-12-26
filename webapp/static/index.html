@@ -4,40 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>竞彩预测系统 · 控制台</title>
+<script>try{var t=localStorage.getItem('console-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme:dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
+<a class="skip" href="#main-content">跳到主要内容</a>
 <header class="topbar">
   <div class="brand">
-    <div class="logo">⚽</div>
+    <div class="logo" aria-hidden="true">
+      <svg class="ico" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8L8.4 10.1 12 7.5zM12 3v4.5M3.9 9.1l4.5 1M20.1 9.1l-4.5 1M7.5 19.2l2.3-4.9M16.5 19.2l-2.3-4.9"/></svg>
+    </div>
     <div>
       <div class="brand-title">竞彩预测系统</div>
       <div class="brand-sub" id="engine-label">加载中…</div>
     </div>
   </div>
-  <nav class="tabs" id="tabs">
-    <button class="tab active" data-tab="overview">总览</button>
-    <button class="tab" data-tab="auto">自动化</button>
-    <button class="tab" data-tab="jobs">任务中心</button>
-    <button class="tab" data-tab="artifacts">产物</button>
-    <button class="tab" data-tab="data">数据管理</button>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="控制台功能导航">
+    <button class="tab active" id="tab-overview" role="tab" aria-selected="true" aria-controls="view-overview" tabindex="0" data-tab="overview">总览</button>
+    <button class="tab" id="tab-auto" role="tab" aria-selected="false" aria-controls="view-auto" tabindex="-1" data-tab="auto">自动化</button>
+    <button class="tab" id="tab-jobs" role="tab" aria-selected="false" aria-controls="view-jobs" tabindex="-1" data-tab="jobs">任务中心</button>
+    <button class="tab" id="tab-artifacts" role="tab" aria-selected="false" aria-controls="view-artifacts" tabindex="-1" data-tab="artifacts">产物</button>
+    <button class="tab" id="tab-data" role="tab" aria-selected="false" aria-controls="view-data" tabindex="-1" data-tab="data">数据管理</button>
   </nav>
   <div class="top-meta">
-    <span class="dot" id="health-dot"></span>
-    <span id="top-status">连接中</span>
+    <button class="theme-btn" id="theme-toggle" type="button" aria-label="切换到深色主题" aria-pressed="false" title="切换深浅主题">
+      <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      <span class="theme-label">深色</span>
+    </button>
+    <span class="dot" id="health-dot" aria-hidden="true"></span>
+    <span id="top-status" role="status" aria-live="polite">连接中</span>
   </div>
 </header>
 
-<main>
+<main id="main-content">
   <!-- 自动化 -->
-  <section class="view" id="view-auto">
+  <section class="view" id="view-auto" role="tabpanel" aria-labelledby="tab-auto" tabindex="0">
     <div class="sched-hero" id="sched-hero">
       <div>
         <div class="big off" id="sched-state">加载中…</div>
         <div class="hint" id="sched-sub">全自动流水线调度器</div>
       </div>
       <div class="spacer"></div>
-      <button class="sched-toggle" id="sched-toggle">启用全自动</button>
+      <button class="sched-toggle" id="sched-toggle" aria-pressed="false">启用全自动</button>
       <button class="ghost-btn" id="sched-run-new">立即预测</button>
       <button class="ghost-btn" id="sched-run-review">立即回测</button>
       <button class="ghost-btn" id="sched-refresh">刷新</button>
@@ -53,17 +61,17 @@
     </div>
     <div class="panel">
       <div class="panel-head"><h2>运行历史</h2><span class="hint" id="sched-runs-hint"></span></div>
-      <div class="table-wrap"><table class="data-table" id="sched-runs"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="自动化运行历史，可横向滚动"><table class="data-table" id="sched-runs"></table></div>
     </div>
   </section>
 
   <!-- 总览 -->
-  <section class="view active" id="view-overview">
+  <section class="view active" id="view-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
     <div class="cards" id="ov-cards"></div>
     <div class="grid-2">
       <div class="panel">
         <div class="panel-head"><h2>最近预测</h2><button class="link-btn" data-goto="artifacts">全部产物 →</button></div>
-        <div class="table-wrap"><table class="data-table" id="ov-preds"></table></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="最近预测列表，可横向滚动"><table class="data-table" id="ov-preds"></table></div>
         <div class="hint mt6" id="ov-preds-hint"></div>
       </div>
       <div class="panel">
@@ -85,7 +93,7 @@
   </section>
 
   <!-- 任务中心 -->
-  <section class="view" id="view-jobs">
+  <section class="view" id="view-jobs" role="tabpanel" aria-labelledby="tab-jobs" tabindex="0">
     <div class="jobs-layout">
       <div class="panel action-list-panel">
         <div class="panel-head"><h2>可用操作</h2></div>
@@ -103,9 +111,9 @@
           <button class="ghost-btn" id="jobs-refresh">刷新</button>
         </div>
       </div>
-      <div class="table-wrap"><table class="data-table" id="jobs-table"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="任务列表，可横向滚动"><table class="data-table" id="jobs-table"></table></div>
     </div>
-    <div class="panel" id="log-panel" hidden>
+    <div class="panel" id="log-panel" role="region" aria-label="运行日志" hidden>
       <div class="panel-head">
         <h2 id="log-title">运行日志</h2>
         <div class="head-tools">
@@ -119,24 +127,24 @@
   </section>
 
   <!-- 产物 -->
-  <section class="view" id="view-artifacts">
+  <section class="view" id="view-artifacts" role="tabpanel" aria-labelledby="tab-artifacts" tabindex="0">
     <div class="panel">
       <div class="panel-head">
         <h2>产物浏览</h2>
         <div class="chips" id="kind-chips">
-          <button class="chip active" data-kind="pred_pdf">预测 PDF</button>
-          <button class="chip" data-kind="verify">验证报告</button>
-          <button class="chip" data-kind="bet_guide">投注指南</button>
-          <button class="chip" data-kind="v2">V2 影子报告</button>
-          <button class="chip" data-kind="pred_json">预测 JSON</button>
+          <button class="chip active" data-kind="pred_pdf" aria-pressed="true">预测 PDF</button>
+          <button class="chip" data-kind="verify" aria-pressed="false">验证报告</button>
+          <button class="chip" data-kind="bet_guide" aria-pressed="false">投注指南</button>
+          <button class="chip" data-kind="v2" aria-pressed="false">V2 影子报告</button>
+          <button class="chip" data-kind="pred_json" aria-pressed="false">预测 JSON</button>
         </div>
       </div>
-      <div class="table-wrap"><table class="data-table" id="art-table"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="产物列表，可横向滚动"><table class="data-table" id="art-table"></table></div>
     </div>
   </section>
 
   <!-- 数据管理 -->
-  <section class="view" id="view-data">
+  <section class="view" id="view-data" role="tabpanel" aria-labelledby="tab-data" tabindex="0">
     <div class="grid-2">
       <div class="panel">
         <div class="panel-head"><h2>数据库</h2><button class="primary-btn small" id="db-backup">手动备份回归库</button></div>
@@ -155,7 +163,7 @@
     </div>
     <div class="panel">
       <div class="panel-head"><h2>标定 / 状态文件</h2><span class="hint">点击文件名预览 JSON</span></div>
-      <div class="table-wrap"><table class="data-table" id="data-files"></table></div>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="标定与状态文件列表，可横向滚动"><table class="data-table" id="data-files"></table></div>
     </div>
     <div class="panel">
       <div class="panel-head"><h2>操作日志</h2><span class="hint">展示当前页面的操作结果</span></div>
@@ -169,20 +177,21 @@
   <span id="footer-time"></span>
 </footer>
 
-<div class="modal-mask" id="modal" hidden>
-  <div class="modal">
+<div class="modal-mask" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-body" hidden>
+  <div class="modal" tabindex="-1">
     <div class="modal-head">
       <h3 id="modal-title">预览</h3>
       <div class="head-tools">
-        <button class="ghost-btn" id="modal-download">下载</button>
+        <button class="ghost-btn" id="modal-download" hidden>下载</button>
         <button class="ghost-btn" id="modal-close">关闭</button>
       </div>
     </div>
-    <pre class="modal-body" id="modal-body"></pre>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot" hidden></div>
   </div>
 </div>
 
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="/static/app.js"></script>
 </body>

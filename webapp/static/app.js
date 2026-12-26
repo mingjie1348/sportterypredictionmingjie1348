@@ -16,6 +16,8 @@ const state = {
   busy: false,
   readinessLoading: false,
   sched: null,
+  modalReturnFocus: null,
+  modalResolve: null,
 };
 
 const KIND_LABEL = { pred_pdf: '预测 PDF', verify: '验证报告', bet_guide: '投注指南', v2: 'V2 影子报告' };
@@ -45,6 +47,10 @@ function el(tag, attrs, children) {
 }
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+function cell(label, content, className) {
+  return el('td', { class: className || null, 'data-label': label }, content);
+}
 
 function fmtBytes(n) {
   if (n === null || n === undefined) return '—';
@@ -90,9 +96,13 @@ function viewHref(relPath) {
 let toastTimer = null;
 function toast(message, isError) {
   const node = $('toast');
+  node.setAttribute('role', isError ? 'alert' : 'status');
+  node.setAttribute('aria-live', isError ? 'assertive' : 'polite');
+  node.hidden = false;
+  node.textContent = '';
+  void node.offsetWidth;
   node.textContent = message;
   node.classList.toggle('error', !!isError);
-  node.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { node.hidden = true; }, 3600);
 }
@@ -126,9 +136,11 @@ async function apiRaw(path, options, retry) {
   let data = null;
   try { data = await response.json(); } catch (e) { data = null; }
   if (response.status === 401 && retry) {
-    const supplied = window.prompt('该服务已启用访问口令，请输入启动时设置的 token：');
-    if (supplied && supplied.trim()) {
-      localStorage.setItem('st_web_token', supplied.trim());
+    const supplied = await promptDialog('访问口令', '该服务已启用访问口令，请输入启动时设置的 token：', {
+      type: 'password', label: '访问 token', placeholder: '输入 token',
+    });
+    if (supplied) {
+      localStorage.setItem('st_web_token', supplied);
       return apiRaw(path, options, false);
     }
   }
@@ -147,7 +159,10 @@ function api(path, options) { return apiRaw(path, options || {}, true); }
 
 function showTab(name) {
   document.querySelectorAll('.tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === name);
+    const active = btn.dataset.tab === name;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
   });
   document.querySelectorAll('.view').forEach((view) => {
     view.classList.toggle('active', view.id === `view-${name}`);
@@ -161,6 +176,21 @@ function showTab(name) {
 
 document.querySelectorAll('.tab').forEach((btn) => {
   btn.addEventListener('click', () => showTab(btn.dataset.tab));
+});
+$('tabs').addEventListener('keydown', (event) => {
+  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  if (!keys.includes(event.key)) return;
+  const tabs = Array.from(document.querySelectorAll('.tab'));
+  const current = tabs.indexOf(document.activeElement);
+  if (current < 0) return;
+  event.preventDefault();
+  let next = current;
+  if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+  else if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = tabs.length - 1;
+  tabs[next].focus();
+  showTab(tabs[next].dataset.tab);
 });
 document.querySelectorAll('[data-goto]').forEach((btn) => {
   btn.addEventListener('click', () => showTab(btn.dataset.goto));
@@ -270,14 +300,14 @@ function renderPredictionTable(table, items) {
       }, '下载'),
     ]);
     tbody.append(el('tr', {}, [
-      el('td', { class: 'mono' }, item.file),
-      el('td', {}, [
+      cell('文件', item.file, 'mono'),
+      cell('场次', [
         el('span', { class: 'tag' }, `${item.n_matches} 场`),
         item.stale ? el('span', { class: 'tag warn', title: '预测生成后引擎代码有更新，建议重跑' }, '引擎已更新') : null,
         item.weekdays && item.weekdays.length ? el('span', { class: 'hint' }, ' ' + item.weekdays.join(' ')) : null,
       ]),
-      el('td', { class: 'hint' }, item.saved_at || item.mtime || '—'),
-      el('td', {}, actions),
+      cell('保存时间', item.saved_at || item.mtime || '—', 'hint'),
+      cell('操作', actions),
     ]));
   }
   table.append(tbody);
@@ -372,6 +402,7 @@ function renderActionList() {
     for (const action of group.items) {
       box.append(el('button', {
         class: `action-item${state.selectedAction === action.id ? ' active' : ''}`,
+        'aria-pressed': state.selectedAction === action.id ? 'true' : 'false',
         onclick: () => selectAction(action.id),
       }, [el('strong', {}, action.label), el('span', {}, action.desc || '')]));
     }
@@ -525,12 +556,12 @@ function renderJobs() {
       }, '停止'));
     }
     const row = el('tr', {}, [
-      el('td', { class: 'hint' }, job.started_at || job.created_at || '—'),
-      el('td', {}, [el('div', { class: 'mono' }, job.title), el('div', { class: 'hint mono' }, `#${job.id}`)]),
-      el('td', {}, statusBadge(job.status)),
-      el('td', { class: 'hint' }, jobDuration(job)),
-      el('td', { class: 'mono' }, job.exit_code === null || job.exit_code === undefined ? '—' : job.exit_code),
-      el('td', {}, tools),
+      cell('开始时间', job.started_at || job.created_at || '—', 'hint'),
+      cell('任务', [el('div', { class: 'mono' }, job.title), el('div', { class: 'hint mono' }, `#${job.id}`)]),
+      cell('状态', statusBadge(job.status)),
+      cell('耗时', jobDuration(job), 'hint'),
+      cell('退出码', job.exit_code === null || job.exit_code === undefined ? '—' : job.exit_code, 'mono'),
+      cell('操作', tools),
     ]);
     if (state.selectedJob === job.id) row.className = 'row-selected';
     tbody.append(row);
@@ -539,7 +570,7 @@ function renderJobs() {
 }
 
 async function stopJob(jobId) {
-  if (!window.confirm('确认停止该任务？已产生的输出会保留。')) return;
+  if (!await confirmDialog('停止任务', '确认停止该任务？已产生的输出会保留。', '停止任务', true)) return;
   try {
     await api(`/api/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
     toast('已发送停止信号，最多 5 秒后强制结束');
@@ -604,6 +635,7 @@ document.querySelectorAll('#kind-chips .chip').forEach((chip) => {
     state.kind = chip.dataset.kind;
     document.querySelectorAll('#kind-chips .chip').forEach((item) => {
       item.classList.toggle('active', item === chip);
+      item.setAttribute('aria-pressed', String(item === chip));
     });
     loadArtifacts();
   });
@@ -657,13 +689,13 @@ function renderArtifactRows(table, items, mapper) {
     }
     tools.append(el('a', { class: 'ghost-btn', href: view.download }, '下载'));
     tbody.append(el('tr', {}, [
-      el('td', {}, [
+      cell('文件', [
         el('div', { class: 'mono' }, view.name),
         view.note ? el('div', { class: 'hint' }, view.note) : null,
       ]),
-      el('td', { class: 'hint' }, fmtBytes(view.size)),
-      el('td', { class: 'hint' }, view.mtime || '—'),
-      el('td', {}, tools),
+      cell('大小', fmtBytes(view.size), 'hint'),
+      cell('修改时间', view.mtime || '—', 'hint'),
+      cell('操作', tools),
     ]));
   }
   table.append(tbody);
@@ -692,15 +724,15 @@ function renderDataFiles(items) {
     tbody.append(el('tr', {}, el('td', { colspan: 4 }, el('div', { class: 'empty' }, '暂无标定文件'))));
   }
   for (const item of items) {
-    tbody.append(el('tr', {}, [
-      el('td', { class: 'mono' }, item.name),
-      el('td', { class: 'hint' }, fmtBytes(item.size)),
-      el('td', { class: 'hint' }, item.mtime || '—'),
-      el('td', {}, el('div', { class: 'head-tools' }, [
-        el('button', { class: 'ghost-btn', onclick: () => previewDataFile(item.name) }, '预览'),
-        el('a', { class: 'ghost-btn', href: downloadHref(`predictions/${item.name}`) }, '下载'),
-      ])),
-    ]));
+      tbody.append(el('tr', {}, [
+        cell('文件名', item.name, 'mono'),
+        cell('大小', fmtBytes(item.size), 'hint'),
+        cell('修改时间', item.mtime || '—', 'hint'),
+        cell('操作', el('div', { class: 'head-tools' }, [
+          el('button', { class: 'ghost-btn', onclick: () => previewDataFile(item.name) }, '预览'),
+          el('a', { class: 'ghost-btn', href: downloadHref(`predictions/${item.name}`) }, '下载'),
+        ])),
+      ]));
   }
   table.append(tbody);
 }
@@ -749,23 +781,134 @@ function addEvent(text) {
 
 /* ---------------- 预览弹窗 ---------------- */
 
-function showModal(title, text, download) {
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function showModalShell(title) {
+  const mask = $('modal');
+  if (mask.hidden) state.modalReturnFocus = document.activeElement;
   $('modal-title').textContent = title;
-  $('modal-body').textContent = text;
+  mask.hidden = false;
+}
+
+function showModal(title, text, download) {
+  state.modalResolve = null;
+  const body = $('modal-body');
+  clear(body);
+  body.append(el('pre', { class: 'modal-code' }, text));
   const link = $('modal-download');
   link.onclick = download ? () => { window.location.href = download; } : null;
   link.hidden = !download;
-  $('modal').hidden = false;
+  $('modal-foot').hidden = true;
+  showModalShell(title);
+  $('modal-close').focus();
 }
 
-function closeModal() { $('modal').hidden = true; }
+function finishModal(value) {
+  const resolve = state.modalResolve;
+  state.modalResolve = null;
+  closeModal();
+  if (resolve) resolve(value);
+}
+
+function closeModal() {
+  const mask = $('modal');
+  if (mask.hidden) return;
+  const resolve = state.modalResolve;
+  state.modalResolve = null;
+  mask.hidden = true;
+  const back = state.modalReturnFocus;
+  state.modalReturnFocus = null;
+  if (back && typeof back.focus === 'function' && document.contains(back)) back.focus();
+  if (resolve) resolve(null);
+}
+
+/* 统一 Dialog: 替换原生 prompt / confirm */
+function openDialog({ title, message, input, confirmText = '确认', cancelText = '取消', danger = false }) {
+  const body = $('modal-body');
+  clear(body);
+  body.append(el('p', { class: 'dialog-msg' }, message));
+  let field = null;
+  if (input) {
+    field = el('input', {
+      class: 'dialog-input',
+      type: input.type || 'text',
+      placeholder: input.placeholder || '',
+      value: input.value || '',
+      'aria-label': input.label || title,
+    });
+    body.append(field);
+  }
+  const foot = $('modal-foot');
+  clear(foot);
+  const cancel = el('button', {
+    class: 'ghost-btn', type: 'button', onclick: () => closeModal(),
+  }, cancelText);
+  const confirmBtn = el('button', {
+    class: 'primary-btn small' + (danger ? ' danger' : ''), type: 'button',
+    onclick: () => finishModal(field ? field.value.trim() : true),
+  }, confirmText);
+  foot.append(cancel, confirmBtn);
+  foot.hidden = false;
+  const link = $('modal-download');
+  link.hidden = true;
+  link.onclick = null;
+  showModalShell(title);
+  if (field) {
+    field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        finishModal(field.value.trim());
+      }
+    });
+  }
+  return new Promise((resolve) => {
+    state.modalResolve = resolve;
+    (field || (danger ? cancel : confirmBtn)).focus();
+  });
+}
+
+function confirmDialog(title, message, confirmText, danger) {
+  return openDialog({ title, message, confirmText, danger: !!danger })
+    .then((value) => value === true);
+}
+
+function promptDialog(title, message, input) {
+  return openDialog({ title, message, input, confirmText: '验证' });
+}
 
 $('modal-close').addEventListener('click', closeModal);
 $('modal').addEventListener('click', (event) => {
   if (event.target === $('modal')) closeModal();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeModal();
+  const mask = $('modal');
+  if (mask.hidden) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeModal();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const items = Array.from(mask.querySelectorAll(FOCUSABLE)).filter(
+    (node) => !node.hidden && !node.closest('[hidden]')
+  );
+  if (!items.length) {
+    event.preventDefault();
+    mask.querySelector('.modal').focus();
+    return;
+  }
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  } else if (!mask.contains(document.activeElement)) {
+    event.preventDefault();
+    first.focus();
+  }
 });
 
 function prettyJson(text) {
@@ -834,6 +977,7 @@ function renderScheduler(st) {
   stateEl.className = 'big ' + (on ? 'on' : 'off');
   const toggle = $('sched-toggle');
   toggle.classList.toggle('on', on);
+  toggle.setAttribute('aria-pressed', String(on));
   toggle.textContent = on ? '关闭全自动' : '启用全自动';
 
   const running = !!st.running;
@@ -948,29 +1092,30 @@ async function renderSchedulerRuns() {
   const table = $('sched-runs');
   clear(table);
   $('sched-runs-hint').textContent = `共 ${runs.length} 条`;
-  if (!runs.length) {
-    table.append(el('tr', {}, el('td', { colspan: '5', class: 'empty' }, '暂无运行记录')));
-    return;
-  }
-  table.append(el('tr', {}, [
+  const thead = el('thead', {}, el('tr', {}, [
     el('th', { text: '运行ID' }), el('th', { text: '阶段' }),
     el('th', { text: '状态' }), el('th', { text: '开始时间' }),
     el('th', { text: '步骤' }),
   ]));
+  const tbody = el('tbody', {});
+  if (!runs.length) {
+    tbody.append(el('tr', {}, el('td', { colspan: '5', class: 'empty' }, '暂无运行记录')));
+  }
   for (const run of runs) {
     const steps = (run.steps || []).map((s) =>
       `${s.label}:${s.status === 'done' ? '✓' : '✗'}`).join(' ');
-    table.append(el('tr', {}, [
-      el('td', { class: 'mono', text: run.run_id || '—' }),
-      el('td', { text: run.stage || '—' }),
-      el('td', {}, el('span', {
+    tbody.append(el('tr', {}, [
+      cell('运行ID', run.run_id || '—', 'mono'),
+      cell('阶段', run.stage || '—'),
+      cell('状态', el('span', {
         class: 'run-badge run-' + (run.status || 'failed'),
         text: run.status === 'done' ? '成功' : run.status === 'failed' ? '失败' : run.status,
       })),
-      el('td', { text: run.started_at || '—' }),
-      el('td', { class: 'run-steps', text: steps || '—' }),
+      cell('开始时间', run.started_at || '—'),
+      cell('步骤', steps || '—', 'run-steps'),
     ]));
   }
+  table.append(thead, tbody);
 }
 
 $('sched-toggle').addEventListener('click', async () => {
@@ -1000,6 +1145,27 @@ $('sched-run-review').addEventListener('click', async () => {
   } catch (e) { handleError(e); }
 });
 $('sched-refresh').addEventListener('click', loadScheduler);
+
+/* ---------------- 主题切换 ---------------- */
+const THEME_ICONS = {
+  dark: '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
+  light: '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>',
+};
+function setConsoleTheme(theme) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const btn = $('theme-toggle');
+  if (btn) {
+    btn.innerHTML = THEME_ICONS[dark ? 'light' : 'dark'] + `<span class="theme-label">${dark ? '浅色' : '深色'}</span>`;
+    btn.setAttribute('aria-label', dark ? '切换到浅色主题' : '切换到深色主题');
+    btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+  }
+  try { localStorage.setItem('console-theme', dark ? 'dark' : 'light'); } catch (e) {}
+}
+setConsoleTheme(document.documentElement.dataset.theme || 'light');
+$('theme-toggle').addEventListener('click', () => {
+  setConsoleTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
 
 /* ---------------- 启动 ---------------- */
 loadOverview();

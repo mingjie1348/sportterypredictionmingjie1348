@@ -47,6 +47,10 @@ def write_assets(out_dir):
   --up:#c81e4a;--down:#0b7a45;--warn:#a64806;--info:#3152d6;
   --up-soft:rgba(200,30,74,.11);--down-soft:rgba(11,122,69,.11);
   --warn-soft:rgba(180,83,9,.11);--info-soft:rgba(49,82,214,.10);
+  --intent-strong:#1d4ed8;--intent-strong-ink:#fff;
+  --intent-confirm:#0b647a;--intent-confirm-soft:rgba(14,116,144,.12);
+  --intent-neutral:#4b5d85;--intent-caution:#a64806;--intent-caution-soft:rgba(180,83,9,.12);
+  --intent-fade:#7f1d1d;--intent-fade-ink:#fff;
   --hero-1:#12245e;--hero-2:#2543b4;--hero-3:#0c6fb8;
   --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;
   --space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;--space-16:64px;
@@ -68,6 +72,10 @@ def write_assets(out_dir):
   --up:#fb7185;--down:#34d399;--warn:#fbbf24;--info:#89a6ff;
   --up-soft:rgba(251,113,133,.14);--down-soft:rgba(52,211,153,.14);
   --warn-soft:rgba(251,191,36,.14);--info-soft:rgba(137,166,255,.14);
+  --intent-strong:#93c5fd;--intent-strong-ink:#0b1120;
+  --intent-confirm:#67e8f9;--intent-confirm-soft:rgba(103,232,249,.16);
+  --intent-neutral:#9cadcf;--intent-caution:#fbbf24;--intent-caution-soft:rgba(251,191,36,.16);
+  --intent-fade:#fca5a5;--intent-fade-ink:#0b1120;
   --hero-1:#0a1433;--hero-2:#172c78;--hero-3:#0b4f86;
   --shadow-xs:0 1px 2px rgba(0,0,0,.25);
   --shadow-sm:0 2px 8px rgba(0,0,0,.28);
@@ -130,11 +138,12 @@ main{padding:var(--space-8) 0 var(--space-16)}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-4) var(--space-3);box-shadow:var(--shadow-sm);position:relative;overflow:hidden;transition:transform var(--t-normal),box-shadow var(--t-normal)}
 .kpi:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
 .kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--brand);opacity:.65}
-.kpi:nth-child(4):before,.kpi:nth-child(6):before{background:var(--up)}
+.kpi.kpi-pos:before{background:var(--up)}.kpi.kpi-neg:before{background:var(--down)}
 .kpi .k{font-size:var(--fs-xs);color:var(--sub);font-weight:600}
 .kpi .v{font-size:var(--fs-2xl);font-weight:800;color:var(--ink);line-height:1.2;margin-top:var(--space-1);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .kpi .v.red{color:var(--up)}.kpi .v.green{color:var(--down)}
 .kpi .hint-k{font-size:var(--fs-2xs);color:var(--muted);margin-top:2px}
+.roi-pos{color:var(--up)}.roi-neg{color:var(--down)}
 
 /* ---------- Section ---------- */
 .sec{font-size:var(--fs-xl);font-weight:800;margin:var(--space-12) 0 var(--space-4);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
@@ -210,12 +219,13 @@ tr.sig-row td{padding:0 var(--space-3) var(--space-3);border-bottom:1px solid va
 .sig-item b{font-variant-numeric:tabular-nums;color:var(--ink)}
 .arrow{color:var(--sub)}
 .it-badge{font-weight:800;border-radius:var(--radius-pill);padding:1px var(--space-2);white-space:nowrap}
-/* 庄家意图五档统一色阶: 两端实底(强确认/弃赛), 中间三档浅底(确认/中性/警惕) */
-.it-badge.it-strong{background:var(--down);color:var(--surface)}
-.it-badge.it-confirm{background:var(--down-soft);color:var(--down)}
-.it-badge.it-neutral{background:var(--surface-3);color:var(--sub)}
-.it-badge.it-caution{background:var(--warn-soft);color:var(--warn)}
-.it-badge.it-fade{background:var(--up);color:var(--surface)}
+/* 庄家意图五档独立风险色阶 (蓝→青→灰→琥珀→红棕), 与涨跌红绿解耦, 并配几何符号双编码 */
+.it-badge.it-strong{background:var(--intent-strong);color:var(--intent-strong-ink)}
+.it-badge.it-confirm{background:var(--intent-confirm-soft);color:var(--intent-confirm)}
+.it-badge.it-neutral{background:var(--surface-3);color:var(--intent-neutral)}
+.it-badge.it-caution{background:var(--intent-caution-soft);color:var(--intent-caution)}
+.it-badge.it-fade{background:var(--intent-fade);color:var(--intent-fade-ink)}
+.it-badge .it-icon{margin-right:4px;font-size:10px}
 .sig-move{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sig-move.neg{color:var(--up)}.sig-move.pos{color:var(--down)}
 .sig-note{color:var(--sub);line-height:1.5}
@@ -390,12 +400,31 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   .bcard table .sig-item,.bcard table .sig-note,.bcard table .sig-wrap .mini{white-space:normal}
 }
 @media(max-width:480px){h1{font-size:var(--fs-xl)}.hero-score{flex-wrap:wrap}.kpi .v{font-size:var(--fs-lg)}.bt-strip .cell .v{font-size:var(--fs-base)}}
+/* 内联 SVG 图标系统 */
+.icon-sprite{position:absolute;width:0;height:0;overflow:hidden}
+.ico{width:1em;height:1em;display:inline-block;vertical-align:-.16em;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ico-ball{width:1.15em;height:1.15em;vertical-align:-.18em}
+.theme-btn{display:inline-flex;align-items:center;gap:6px}
+/* 异步数据加载骨架屏 */
+.load-state{display:grid;place-items:center;min-height:56vh;padding:var(--space-8) 0}
+.load-state[hidden]{display:none}
+.load-card{width:100%;max-width:760px;text-align:center}
+.load-spin{width:34px;height:34px;margin:0 auto var(--space-3);border:3px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.load-title{font-size:var(--fs-lg);font-weight:700;color:var(--ink)}
+.load-sub{font-size:var(--fs-xs);color:var(--muted);margin-top:var(--space-1)}
+.load-skel{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-3);margin-top:var(--space-5)}
+.load-skel span{height:104px;border-radius:var(--radius-md);background:linear-gradient(90deg,var(--surface-3) 25%,var(--surface-2) 50%,var(--surface-3) 75%);background-size:200% 100%;animation:shimmer 1.4s ease-in-out infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+.load-fail{padding:var(--space-6);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface)}
+.load-fail p{font-size:var(--fs-sm);color:var(--muted);margin:var(--space-2) 0 var(--space-4)}
+@media(max-width:640px){.load-skel{grid-template-columns:repeat(2,1fr)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 '''
     (assets / 'style.css').write_text(css, encoding='utf-8')
 
     js = r'''(function(){
-  var DATA=JSON.parse(document.getElementById('site-data').textContent);
+  function boot(DATA){
   var batches=DATA.batches||[];
   var PAGE=8,shownCount=PAGE;
   var LATEST_ID='',LATEST_TS='';
@@ -431,11 +460,14 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         blocks.push('<div class="sig-block"><span class="sig-title">初赔</span>'+parts.join('')+(m.marketGlSource?'<span class="mini">'+esc(m.marketGlSource)+'</span>':'')+'</div>');
     }
     if(it&&it.tier){
-      var TIER={'strong_confirm':'it-strong','confirm':'it-confirm','neutral':'it-neutral','caution':'it-caution','fade':'it-fade'};
-      var tier=String(it.tier),cls=TIER[tier]||'it-neutral';
+      var TIER={
+        'strong_confirm':['it-strong','◆'],'confirm':['it-confirm','●'],
+        'neutral':['it-neutral','○'],'caution':['it-caution','▲'],'fade':['it-fade','⊘']
+      };
+      var tier=String(it.tier),pair=TIER[tier]||['it-neutral','○'],cls=pair[0],icon=pair[1];
       var mv=(it.model_move_rel_pct==null?null:Number(it.model_move_rel_pct));
       blocks.push('<div class="sig-block"><span class="sig-title">庄家意图</span>'+
-        '<span class="it-badge '+cls+'">'+esc(it.tier_label||tier)+'</span>'+
+        '<span class="it-badge '+cls+'"><span class="it-icon" aria-hidden="true">'+icon+'</span>'+esc(it.tier_label||tier)+'</span>'+
         ((mv==null||!isFinite(mv))?'':'<span class="sig-move '+(mv<0?'neg':(mv>0?'pos':''))+'">'+(mv>0?'+':'')+num(mv,1)+'%</span>')+
         (it.note?'<span class="sig-note">'+esc(it.note)+'</span>':'')+'</div>');
     }
@@ -742,7 +774,12 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
 
   /* 主题切换 */
   var root=document.documentElement,tbtn=document.getElementById('theme');
-  function setTheme(t){root.dataset.theme=t;if(tbtn)tbtn.textContent=t==='dark'?'☀ 浅色':'☾ 深色';
+  function setTheme(t){root.dataset.theme=t;
+    if(tbtn){
+      tbtn.innerHTML='<svg class="ico" aria-hidden="true"><use href="#i-'+(t==='dark'?'sun':'moon')+'"></use></svg><span>'+(t==='dark'?'浅色':'深色')+'</span>';
+      tbtn.setAttribute('aria-label',t==='dark'?'切换到浅色主题':'切换到深色主题');
+      tbtn.setAttribute('aria-pressed',t==='dark'?'true':'false');
+    }
     try{localStorage.setItem('portal-theme',t)}catch(e){}}
   setTheme(root.dataset.theme||'light');
   if(tbtn)tbtn.addEventListener('click',function(){setTheme(root.dataset.theme==='dark'?'light':'dark')});
@@ -775,15 +812,39 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   renderDb(DATA.db);
   apply(true);
   document.getElementById('gen-time').textContent=DATA.generatedAt||'';
+  if(loadBox)loadBox.hidden=true;
+  }
+  var loadBox=document.getElementById('load-state');
+  function fail(msg){
+    if(!loadBox)return;
+    loadBox.hidden=false;
+    loadBox.innerHTML='<div class="load-card load-fail"><div class="load-title">数据加载失败</div><p>'+msg+'</p><button type="button" class="btn" onclick="location.reload()">重新加载</button></div>';
+  }
+  function fallback(){
+    var s=document.createElement('script');s.src='assets/data.js';
+    s.onload=function(){if(window.__SITE_DATA__)boot(window.__SITE_DATA__);else fail('未找到本地数据文件，请重新生成站点。')};
+    s.onerror=function(){fail('无法读取 assets/data.json，请检查站点文件完整性。')};
+    document.head.appendChild(s);
+  }
+  if(location.protocol==='file:'){fallback()}
+  else{
+    fetch('assets/data.json',{cache:'no-cache'})
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
+      .then(boot)
+      .catch(fallback);
+  }
 })();
 '''
     (assets / 'app.js').write_text(js, encoding='utf-8')
 
 
 def render_index(out_dir, payload):
-    """渲染首页, 数据以转义后的内联 JSON 提供 (兼容 file:// 预览)。"""
+    """渲染首页, 数据拆为异步 assets/data.json (file:// 下回退 data.js)。"""
     raw = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
-    raw = raw.replace('<', '\\u003c')  # 防止 </script> 提前闭合内联脚本块
+    (out_dir / 'assets' / 'data.json').write_text(raw, encoding='utf-8')
+    # file:// 协议下 fetch 受 CORS 限制, 提供脚本形式兜底, 仅按需加载
+    (out_dir / 'assets' / 'data.js').write_text(
+        'window.__SITE_DATA__=' + raw.replace('<', '\\u003c') + ';', encoding='utf-8')
     total_matches = sum(b['stats']['count'] for b in payload['batches'])
     total_leagues = len({m['league'] for b in payload['batches'] for m in b['matches'] if m['league']})
     verified_batches = sum(1 for b in payload['batches'] if b['backtest']['verified'] > 0)
@@ -793,10 +854,11 @@ def render_index(out_dir, payload):
     avg_roi = vs.get('avg_roi')
     analytics = payload.get('analytics') or {}
     ov = analytics.get('overview') or {}
-    hero_rate = ov.get('had_rate') if ov.get('had_rate') is not None else avg_rate
-    hero_rate = float(hero_rate or 0)
+    # 全站统一命中率口径: 优先 verify_summary.avg_rate (与平均 ROI 同源), 否则回退 analytics.overview.had_rate
+    had_rate = float(avg_rate if avg_rate is not None else (ov.get('had_rate') or 0))
+    rate_text = f'{had_rate:.1f}%' if had_rate else '-'
     circ = 2 * 3.14159265 * 36
-    dash = circ * min(100, max(0, hero_rate)) / 100
+    dash = circ * min(100, max(0, had_rate)) / 100
 
     doc = f'''<!DOCTYPE html>
 <html lang="zh-CN" data-theme="light">
@@ -809,12 +871,18 @@ def render_index(out_dir, payload):
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
+<svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8L8.4 10.1 12 7.5zM12 3v4.5M3.9 9.1l4.5 1M20.1 9.1l-4.5 1M7.5 19.2l2.3-4.9M16.5 19.2l-2.3-4.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+</svg>
 <a class="skip" href="#main">跳到主要内容</a>
 <header class="hero"><div class="wrap">
   <div class="hero-in">
     <div>
       <div class="hero-eyebrow"><span class="dot"></span>AUTOMATED DATA PORTAL · 每日 17:00 自动更新</div>
-      <h1>⚽ {html.escape(payload['siteName'])}<span class="badge">SQLITE + DUCKDB OLAP</span></h1>
+      <h1><svg class="ico ico-ball" aria-hidden="true"><use href="#i-ball"></use></svg> {html.escape(payload['siteName'])}<span class="badge">SQLITE + DUCKDB OLAP</span></h1>
       <div class="sub">统一存储基础层驱动（portal.db 正式主库 + DuckDB 可选分析层）。每个批次卡片自包含全量预测结果与逐场回测验证，由 GitHub Actions 全自动生成发布。</div>
       <div class="hero-chips">
         <span class="hero-chip">● 数据链路 <b>全自动</b></span>
@@ -824,18 +892,18 @@ def render_index(out_dir, payload):
       </div>
     </div>
     <div class="hero-card" aria-label="数据健康度总览">
-      <div class="hc-t">数据健康度 · HAD 命中率</div>
+      <div class="hc-t">数据健康度 · 平均 HAD 命中率</div>
       <div class="hero-score">
-        <svg class="ring" viewBox="0 0 92 92" role="img" aria-label="平均 HAD 命中率 {hero_rate:.1f}%">
+        <svg class="ring" viewBox="0 0 92 92" role="img" aria-label="平均 HAD 命中率 {rate_text}">
           <circle class="track" cx="46" cy="46" r="36"/>
           <circle class="fill" cx="46" cy="46" r="36" stroke-dasharray="{dash:.1f} {circ:.1f}"/>
-          <text class="pct" x="46" y="43">{hero_rate:.0f}%</text>
+          <text class="pct" x="46" y="43">{rate_text}</text>
           <text class="lbl" x="46" y="63">HAD</text>
         </svg>
         <div>
           <div class="hs-v">{len(payload['batches'])} <span style="font-size:13px;font-weight:600">批次</span></div>
           <div class="hs-k">累计 {total_matches} 场预测 · {verified_matches} 场逐场验证</div>
-          <div class="hs-k" style="margin-top:4px">平均 ROI {(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</div>
+          <div class="hs-k" style="margin-top:4px">平均 ROI <span class="{'roi-pos' if (avg_roi or 0) >= 0 else 'roi-neg'}">{(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</span></div>
         </div>
       </div>
       <div class="hero-mini">
@@ -847,23 +915,31 @@ def render_index(out_dir, payload):
   </div>
 </div></header>
 <nav class="topnav" aria-label="页面导航"><div class="wrap nav-in">
-  <a class="nav-brand" href="#main">⚽ 竞彩预测数据中心</a>
+  <a class="nav-brand" href="#main"><svg class="ico" aria-hidden="true"><use href="#i-ball"></use></svg> 竞彩预测数据中心</a>
   <div class="nav-links">
     <a href="#batches-sec">批次卡片</a>
     <a href="#backtest-sec">全局回测</a>
     <a href="#analytics-sec">多维分析</a>
     <a href="#db-sec">数据库档案</a>
   </div>
-  <button class="icon-btn" id="theme" type="button" aria-label="切换深浅主题">☾ 深色</button>
+  <button class="icon-btn theme-btn" id="theme" type="button" aria-label="切换到深色主题" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-moon"></use></svg><span>深色</span></button>
 </div></nav>
 <main class="wrap" id="main">
+  <div class="load-state" id="load-state" role="status" aria-live="polite" aria-label="正在加载预测数据">
+    <div class="load-card">
+      <div class="load-spin" aria-hidden="true"></div>
+      <div class="load-title">正在加载预测数据…</div>
+      <div class="load-sub">读取 {len(payload['batches'])} 个批次的预测与回测结果</div>
+      <div class="load-skel" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+  </div>
   <div class="kpis">
     <div class="kpi"><div class="k">预测批次</div><div class="v">{len(payload['batches'])}</div><div class="hint-k">每批次含全量预测与回测</div></div>
     <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
     <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 大小球</div></div>
-    <div class="kpi"><div class="k">已回测批次</div><div class="v red">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
+    <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
     <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分 / ROI</div></div>
-    <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v {'red' if (avg_roi or 0) >= 0 else 'green'}">{(f'{avg_rate}%' if avg_rate is not None else '-')}</div><div class="hint-k">平均 ROI {(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</div></div>
+    <div class="kpi{' kpi-pos' if (avg_roi or 0) >= 0 else ' kpi-neg'}"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 ROI <span class="{'roi-pos' if (avg_roi or 0) >= 0 else 'roi-neg'}">{(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</span></div></div>
   </div>
 
   <div class="sec" id="batches-sec"><span class="sec-no">01</span>批次卡片 <small>预测结果 + 回测验证，逐场对照</small><span class="sec-rule"></span></div>
@@ -886,10 +962,9 @@ def render_index(out_dir, payload):
   <div class="sec" id="db-sec"><span class="sec-no">04</span>统一数据库档案 <small>portal.db 表结构 · 存储分层</small><span class="sec-rule"></span></div>
   <div id="dbinfo"></div>
 </main>
-<button class="totop" id="totop" type="button" aria-label="回到顶部">↑</button>
+<button class="totop" id="totop" type="button" aria-label="回到顶部"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"></use></svg></button>
 <footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 统一存储基础 · portal.db 正式主库 + DuckDB OLAP</footer>
-<script type="application/json" id="site-data">{raw}</script>
-<script src="assets/app.js"></script>
+<script src="assets/app.js" defer></script>
 </body>
 </html>
 '''

@@ -346,14 +346,14 @@ h1{{font-size:21px;font-weight:800}}
 .mc.single{{border-left-color:#16a34a}} .mc.avoid{{border-left-color:#d1d5db;background:#fafafa}}
 .mc-top{{display:flex;align-items:center;gap:8px;flex-wrap:wrap}}
 .mc-no{{font-weight:800;color:#334155;background:#eef2f7;border-radius:6px;padding:2px 8px;font-size:12px}}
-.mc-time{{color:#0ea5e9;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}}
-.mc-lg{{color:#94a3b8;font-size:11px}}
+.mc-time{{color:#0369a1;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}}
+.mc-lg{{color:#64748b;font-size:11px}}
 .mc-teams{{font-size:14px;flex:1}}
 .mc-tag{{font-size:12px;font-weight:700;border-radius:6px;padding:3px 8px}}
-.mc-tag.single{{background:#dcfce7;color:#15803d}} .mc-tag.avoid{{background:#f1f5f9;color:#64748b}}
+.mc-tag.single{{background:#dcfce7;color:#15803d}} .mc-tag.avoid{{background:#f1f5f9;color:#475569}}
 .mc-rec{{font-size:16px;font-weight:800;color:#0f172a;margin:9px 0 4px}}
-.mc.avoid .mc-rec{{color:#9ca3af}}
-.mc-meta{{font-size:11px;color:#94a3b8}}
+.mc.avoid .mc-rec{{color:#64748b}}
+.mc-meta{{font-size:11px;color:#64748b}}
 .mc-risk{{display:inline-block;font-size:11px;border-radius:5px;padding:2px 6px;margin:4px 6px 0 0;line-height:1.4}}
 .mc-risk.warn{{background:#fef3c7;color:#92400e}} .mc-risk.info{{background:#dbeafe;color:#1e40af}}
 .mc-risk.alt{{background:#f5f3ff;color:#6d28d9;display:block}}
@@ -389,8 +389,8 @@ h1{{font-size:21px;font-weight:800}}
 .tk-sum{{font-size:12.5px;color:#0f172a;margin-top:6px;padding:7px 9px;background:#fff;border-radius:8px;border:1px dashed #cbd5e1}}
 .tk-note{{font-size:11.5px;color:#64748b;margin-top:5px;line-height:1.5}}
 .tk-note.neg{{color:#b91c1c;font-weight:700}}
-.tk-empty{{font-size:12.5px;color:#94a3b8;padding:6px 2px}}
-.foot{{text-align:center;color:#94a3b8;font-size:11px;margin:18px 0}}
+.tk-empty{{font-size:12.5px;color:#64748b;padding:6px 2px}}
+.foot{{text-align:center;color:#475569;font-size:11px;margin:18px 0}}
 </style></head><body>
 <h1>🎯 投注指南（方案 B · 星级口径）</h1>
 <div class="sub">{base} · {len(res)} 场 · 本页注单与「模拟投注」完全同一套（场次/方向/赔率/串数一致）</div>
@@ -410,7 +410,7 @@ EV/ROI 是固定 1 单位/注的无量纲模型估计（EV 单位数 / ROI %）�
 </div>
 
 <div class="card"><div class="sec" style="margin-top:0">📏 口径规则</div>
-<div class="ins" style="border-color:#94a3b8;background:#f8fafc">
+<div class="ins" style="border-color:#64748b;background:#f8fafc">
 <b>选场</b>：横向比较预测文件里的 primary_bet 与 HHAD 方向，置信度高者入选；primary_bet 需概率 ≥30% 且置信度不低于 HHAD 半星；最低 ★★，否则不入注。当前仍是跨市场星级比较，HAD=post_swot、HHAD=pre_swot，页面用“更优未选”暴露差异，真正改选场需影子 A/B 通过。<br>
 <b>星级口径</b>：本页置信度取预测文件字段——HAD.conf 为 SWOT 融合后（post_swot，原值见 conf_old），HHAD.conf 为 SWOT 融合前（pre_swot）；pred_snapshots.stars 落库口径为 SWOT 前（pre_swot）。两种口径不混读、不互换。<br>
 <b>票单来源口径</b>：本页票单由预测文件的 HAD.conf（post_swot）+ HHAD.conf（pre_swot）共同选出，归档口径记为 mixed；生产归档（Phase 5 前）为 pre_swot。两者口径不同，票单成员/串型不可直接对比。<br>
