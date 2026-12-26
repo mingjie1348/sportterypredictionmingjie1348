@@ -280,7 +280,22 @@ def _shin_probs(odds):
     return [x / s for x in probs]
 
 
-def mcnemar_vs_market(verified_matches, odds_db_path=None):
+def _load_market_hist(odds_db_path, lake=None):
+    """读取体彩 HAD 赔率历史; lake 非空时走 Parquet 湖仓, 默认仍走 SQLite。
+
+    `lake` 可为 True (自建 LakeReader) 或已有 LakeReader 实例 (便于复用连接)。
+    两种后端共用 MARKET_HIST_SQL 与显式排序, 保证模糊匹配同分择优顺序一致。
+    """
+    from storage.lake.datasets import MARKET_HIST_SQL, load_market_hist
+
+    if lake is not None and lake is not False:
+        return load_market_hist(None if lake is True else lake, db_path=odds_db_path)
+    with closing(sqlite3.connect(f'file:{odds_db_path}?mode=ro', uri=True)) as conn:
+        conn.row_factory = sqlite3.Row
+        return [dict(r) for r in conn.execute(MARKET_HIST_SQL)]
+
+
+def mcnemar_vs_market(verified_matches, odds_db_path=None, *, lake=None):
     """E. 配对 McNemar 检验 vs 市场 (Ultra 14.0)
 
     对同一批比赛比较"模型 argmax 是否正确"与"市场 Shin argmax 是否正确",
@@ -288,25 +303,24 @@ def mcnemar_vs_market(verified_matches, odds_db_path=None):
 
     匹配策略: 同日期 + 队名模糊(difflib) + 赛果一致性校验(不一致即丢弃),
     仅保留高置信匹配, 避免错配污染检验。
+
+    `lake=True`、传入 LakeReader 或设置环境变量 SPORTTERY_LAKE=1 时从 Parquet
+    湖仓读取赔率历史; 默认 SQLite 不变。
     """
-    import os
     import difflib
+    if lake is None:
+        lake = os.environ.get('SPORTTERY_LAKE', '').strip().lower() in ('1', 'true', 'yes', 'on')
     if odds_db_path is None:
         # 锚定项目根 (拆分前 __file__ 位于根目录), 而非本模块所在 verification/
         odds_db_path = os.path.join(_PROJECT_ROOT, 'predictions', 'historical_odds.db')
-    if not os.path.exists(odds_db_path):
+    if not lake and not os.path.exists(odds_db_path):
         return {'available': False, 'note': f'未找到 {odds_db_path}'}
     try:
-        conn = sqlite3.connect(f'file:{odds_db_path}?mode=ro', uri=True)
-        conn.row_factory = sqlite3.Row
-        cur = conn.cursor()
-        cur.execute("""SELECT match_date, home_team, away_team, result,
-                              sp_had_h h, sp_had_d d, sp_had_a a
-                       FROM historical_matches
-                       WHERE sp_had_h>1 AND sp_had_d>1 AND sp_had_a>1""")
-        hist = [dict(r) for r in cur.fetchall()]
-        conn.close()
+        hist = _load_market_hist(odds_db_path, lake=lake)
     except Exception as e:
+        from storage.lake.query import LakeError
+        if isinstance(e, LakeError):
+            raise  # 湖仓过期/校验失败需显式暴露, 不静默降级为"无赔率数据"
         return {'available': False, 'note': f'读取赔率库失败: {e}'}
 
     R2C = {'H': '胜', 'D': '平', 'A': '负'}
