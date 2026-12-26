@@ -2,7 +2,7 @@
  "_meta": {
   "canonical": "sporttery",
   "version": 1,
-  "updated": "2026-12-21 17:24:52"
+  "updated": "2026-12-26 18:22:55"
  },
  "teams": {
   "金泉尚武": {
@@ -5649,6 +5649,16 @@
    "sources": {
     "qiumiwu": [
      "贝西克塔斯"
+    ]
+   }
+  },
+  "伍尔弗": {
+   "aliases": [
+    "狼队"
+   ],
+   "sources": {
+    "qiumiwu": [
+     "狼队"
     ]
    }
   }

@@ -99,16 +99,62 @@ def _log_line(text, log_fh=None):
         log_fh.flush()
 
 
-def _newest_pending_batch():
-    """读取发现结果, 返回最新待预测批次号; 无则返回 None。"""
+def _pending_batches():
+    """读取发现结果, 返回待预测批次列表 (按日期升序, 先到期的先预测)。"""
     if not DISCOVER_FILE.is_file():
-        return None
+        return []
     try:
         data = json.loads(DISCOVER_FILE.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return None
-    pending = data.get('pending') or []
+        return []
+    return sorted(str(x) for x in (data.get('pending') or []) if x)
+
+
+def _newest_pending_batch():
+    """兼容旧助手: 返回最早到期的待预测批次号; 无则返回 None。"""
+    pending = _pending_batches()
     return pending[0] if pending else None
+
+
+def _latest_pred_batch():
+    """无待预测批次时的兜底: 取最新预测文件的 6 位编号日期。"""
+    import re
+    preds = sorted((ROOT / 'predictions').glob('pred_*.json'),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    for pred in preds:
+        m = re.match(r'pred_(\d{6})_', pred.name)
+        if m:
+            return m.group(1)
+    return datetime.now().strftime('%y%m%d')
+
+
+def _predict_commands(ctx, dry_run):
+    """生成预测命令列表: 待预测批次可能不止一个 (周末周六+周日同时在售),
+    逐个批次各跑一次预测, 否则只会出最新一个批次。"""
+    from webapp import actions  # 延迟导入, 保证 scripts 目录可独立运行
+
+    params = dict(ctx.get('params') or {})
+    if params.get('input'):
+        batches = [str(params['input'])]
+    elif ctx.get('batches'):
+        batches = list(ctx['batches'])
+    else:
+        batches = [_latest_pred_batch()]
+    cmds = []
+    for batch in batches:
+        p = dict(params)
+        p['input'] = batch
+        p['mode'] = p.get('mode', 'predict')
+        cmd, _ = actions.build_command('predict', p)
+        cmds.append((batch, cmd))
+    return cmds
+
+
+def _commands_for(step, ctx, dry_run):
+    """返回该步骤要执行的 [(tag, cmd)]。单步多批次时返回多条。"""
+    if step == 'predict':
+        return _predict_commands(ctx, dry_run)
+    return [(None, _command_for(step, ctx, dry_run))]
 
 
 def _command_for(step, ctx, dry_run):
@@ -123,27 +169,6 @@ def _command_for(step, ctx, dry_run):
         # 可选分析层: duckdb 未安装 / 主库缺失时脚本自身优雅降级返回 0,
         # 不会打断 --soft 云端流水线。
         return _python('scripts/analytics.py') + ['--export']
-    if step == 'predict':
-        params = dict(ctx.get('params') or {})
-        batch = ctx.get('batch')
-        if batch and not params.get('input'):
-            params['input'] = batch
-        if not params.get('input'):
-            # 未发现新批次: 用最新预测批次的 6 位编号日期做更新, 保持流水线有产出。
-            # 注意 actions.INPUT_RE 不允许下划线, 只能用纯数字(YYMMDD), 不能用文件 stem。
-            import re
-            preds = sorted((ROOT / 'predictions').glob('pred_*.json'),
-                           key=lambda p: p.stat().st_mtime, reverse=True)
-            fallback = datetime.now().strftime('%y%m%d')
-            for pred in preds:
-                m = re.match(r'pred_(\d{6})_', pred.name)
-                if m:
-                    fallback = m.group(1)
-                    break
-            params['input'] = fallback
-        params['mode'] = params.get('mode', 'predict')
-        cmd, _ = actions.build_command('predict', params)
-        return cmd
     if step == 'verify':
         params = dict(ctx.get('params') or {})
         if not params.get('input'):
@@ -190,82 +215,95 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
         'status': 'running', 'started_at': datetime.now().isoformat(timespec='seconds'),
         'finished_at': None, 'steps': [],
     }
-    ctx = {'batch': None, 'date': date, 'params': {}}
+    ctx = {'batch': None, 'batches': [], 'date': date, 'params': {}}
 
     with open(log_path, 'w', encoding='utf-8') as log_fh:
         _log_line(f'=== 流水线启动 stage={stage} run_id={run_id} dry_run={dry_run} ===', log_fh)
         for step in steps:
-            entry = {
-                'step': step, 'label': STEP_LABELS.get(step, step),
-                'status': 'running', 'exit_code': None,
-                'started_at': datetime.now().isoformat(timespec='seconds'),
-                'finished_at': None, 'log_tail': '',
-            }
-            result['steps'].append(entry)
             try:
-                cmd = _command_for(step, ctx, dry_run)
+                cmds = _commands_for(step, ctx, dry_run)
             except Exception as exc:  # noqa: BLE001
-                entry['status'] = 'failed'
-                entry['log_tail'] = f'命令构建失败: {exc}'
-                entry['finished_at'] = datetime.now().isoformat(timespec='seconds')
+                now = datetime.now().isoformat(timespec='seconds')
+                result['steps'].append({
+                    'step': step, 'label': STEP_LABELS.get(step, step),
+                    'status': 'failed', 'exit_code': None,
+                    'started_at': now, 'finished_at': now,
+                    'log_tail': f'命令构建失败: {exc}',
+                })
                 _log_line(f'[{step}] 命令构建失败: {exc}', log_fh)
                 continue
 
-            _log_line(f'[{step}] $ {" ".join(cmd)}', log_fh)
-            env = os.environ.copy()
-            env.setdefault('PYTHONIOENCODING', 'utf-8')
-            env['PYTHONUNBUFFERED'] = '1'
-            env['SPORTTERY_WEB_JOB'] = '1'
-            timeout = timeouts.get(step, 600 if soft else 1800)
-            t0 = time.monotonic()
-            rc, output = -1, ''
-            # 子进程启动重试: Windows 上并发创建进程偶发 exit=5/资源争用,
-            # 短退避后重试一次, 避免整条流水线因瞬时故障中断。
-            for attempt in range(3):
-                try:
-                    proc = subprocess.run(
-                        cmd, cwd=str(ROOT), capture_output=True, text=True,
-                        encoding='utf-8', errors='replace', timeout=timeout, env=env)
-                    rc = proc.returncode
-                    output = (proc.stdout or '') + ('\n' + proc.stderr if proc.stderr else '')
-                    # exit=5 且无输出 = 进程未能真正启动 (非业务失败)
-                    if rc == 5 and not output.strip() and attempt < 2:
-                        time.sleep(1.5 * (attempt + 1))
-                        continue
-                    break
-                except subprocess.TimeoutExpired as exc:
-                    rc = -9
-                    raw = exc.stdout or b''
-                    output = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
-                    output += f'\n[超时] 超过 {timeout}s'
-                    break
-                except OSError as exc:
-                    rc = -1
-                    output = f'启动失败: {exc}'
-                    if attempt < 2:
-                        time.sleep(1.5 * (attempt + 1))
-                        continue
-                    break
+            for tag, cmd in cmds:
+                label = STEP_LABELS.get(step, step)
+                step_tag = step
+                if tag:
+                    label = f'{label} {tag}'
+                    step_tag = f'{step}:{tag}'
+                entry = {
+                    'step': step, 'label': label,
+                    'status': 'running', 'exit_code': None,
+                    'started_at': datetime.now().isoformat(timespec='seconds'),
+                    'finished_at': None, 'log_tail': '',
+                }
+                result['steps'].append(entry)
 
-            tail = output[-6000:]
-            entry['exit_code'] = rc
-            entry['finished_at'] = datetime.now().isoformat(timespec='seconds')
-            entry['elapsed_s'] = round(time.monotonic() - t0, 1)
-            entry['log_tail'] = tail
-            entry['status'] = 'done' if rc == 0 else 'failed'
-            _log_line(f'[{step}] {"完成" if rc == 0 else "失败"} '
-                      f'(exit={rc}, {entry["elapsed_s"]}s)', log_fh)
-            if rc != 0 and tail.strip():
-                # 云端 --soft 失败步骤仅告警, 把错误尾部直接打到控制台便于诊断
-                print(f'[{step}] 失败输出: {tail.strip()[-800:]}', flush=True)
-            if tail.strip():
-                log_fh.write(tail + '\n')
-                log_fh.flush()
+                _log_line(f'[{step_tag}] $ {" ".join(cmd)}', log_fh)
+                env = os.environ.copy()
+                env.setdefault('PYTHONIOENCODING', 'utf-8')
+                env['PYTHONUNBUFFERED'] = '1'
+                env['SPORTTERY_WEB_JOB'] = '1'
+                timeout = timeouts.get(step, 600 if soft else 1800)
+                t0 = time.monotonic()
+                rc, output = -1, ''
+                # 子进程启动重试: Windows 上并发创建进程偶发 exit=5/资源争用,
+                # 短退避后重试一次, 避免整条流水线因瞬时故障中断。
+                for attempt in range(3):
+                    try:
+                        proc = subprocess.run(
+                            cmd, cwd=str(ROOT), capture_output=True, text=True,
+                            encoding='utf-8', errors='replace', timeout=timeout, env=env)
+                        rc = proc.returncode
+                        output = (proc.stdout or '') + ('\n' + proc.stderr if proc.stderr else '')
+                        # exit=5 且无输出 = 进程未能真正启动 (非业务失败)
+                        if rc == 5 and not output.strip() and attempt < 2:
+                            time.sleep(1.5 * (attempt + 1))
+                            continue
+                        break
+                    except subprocess.TimeoutExpired as exc:
+                        rc = -9
+                        raw = exc.stdout or b''
+                        output = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
+                        output += f'\n[超时] 超过 {timeout}s'
+                        break
+                    except OSError as exc:
+                        rc = -1
+                        output = f'启动失败: {exc}'
+                        if attempt < 2:
+                            time.sleep(1.5 * (attempt + 1))
+                            continue
+                        break
 
-            # 上下文传递: discover 后读取新批次, 供 predict 使用
-            if step == 'discover' and rc == 0:
-                ctx['batch'] = _newest_pending_batch()
-                _log_line(f'[{step}] 待预测批次: {ctx["batch"] or "无"}', log_fh)
+                tail = output[-6000:]
+                entry['exit_code'] = rc
+                entry['finished_at'] = datetime.now().isoformat(timespec='seconds')
+                entry['elapsed_s'] = round(time.monotonic() - t0, 1)
+                entry['log_tail'] = tail
+                entry['status'] = 'done' if rc == 0 else 'failed'
+                _log_line(f'[{step_tag}] {"完成" if rc == 0 else "失败"} '
+                          f'(exit={rc}, {entry["elapsed_s"]}s)', log_fh)
+                if rc != 0 and tail.strip():
+                    # 云端 --soft 失败步骤仅告警, 把错误尾部直接打到控制台便于诊断
+                    print(f'[{step_tag}] 失败输出: {tail.strip()[-800:]}', flush=True)
+                if tail.strip():
+                    log_fh.write(tail + '\n')
+                    log_fh.flush()
+
+                # 上下文传递: discover 后读取全部待预测批次, 供 predict 逐批使用
+                if step == 'discover' and rc == 0:
+                    ctx['batches'] = _pending_batches()
+                    ctx['batch'] = ctx['batches'][0] if ctx['batches'] else None
+                    _log_line(f'[discover] 待预测批次: {", ".join(ctx["batches"]) or "无"}',
+                              log_fh)
 
         if soft:
             critical_failed = [s['step'] for s in result['steps']

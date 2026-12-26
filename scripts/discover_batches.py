@@ -29,7 +29,7 @@ import json
 import re
 import sys
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,14 +74,33 @@ def _fetch():
     return None, last_err or '未知错误'
 
 
+def _batch_allowed_dates(num_date):
+    """编号日期 YYMMDD → 该批次允许的比赛日期 (开盘日当天 + 次日凌晨)。"""
+    try:
+        day = datetime.strptime('20' + num_date, '%Y%m%d').date()
+    except (TypeError, ValueError):
+        return set()
+    return {day.isoformat(), (day + timedelta(days=1)).isoformat()}
+
+
+def _entry_date(entry, fallback):
+    """取 meta 场次的比赛日期; 缺失时退回文件名的日期。"""
+    if isinstance(entry, dict):
+        md = str(entry.get('match_date') or '').strip()
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}', md):
+            return md
+    return fallback
+
+
 def _predicted_dates(grouped=None):
     """扫描已有预测文件, 返回 {编号日期: 文件名}。
 
     兼容两种命名:
       - pred_YYMMDD_*.json (销售编号日期)
-      - pred_YYYYMMDD_周X.json (比赛日期): 比赛日常比销售编号晚一天,
-        用文件 meta 的场次编号与在售批次 match_keys 求交集反查编号日期;
-        场次编号(周几+序号)会跨周重复, 故按交集数与生成时间取最匹配的一份。
+      - pred_YYYYMMDD_周X.json (比赛日期): 用文件 meta 的场次编号与在售批次
+        match_keys 求交集反查编号日期。场次编号(周几+序号)每周都会重复复用,
+        因此必须同时校验 match_date 落在该编号日期的 [开盘日, 次日] 区间,
+        否则上周/上月的同名编号文件会被误判为"已预测"(导致流水线不再产出)。
     """
     found = {}
     candidates = defaultdict(list)
@@ -102,14 +121,27 @@ def _predicted_dates(grouped=None):
             saved_at = str(doc.get('saved_at') or '')
         except (OSError, ValueError):
             continue
-        pred_keys = set(meta)
-        if not pred_keys:
+        if not isinstance(meta, dict) or not meta:
             continue
+        fallback_date = f'{token[:4]}-{token[4:6]}-{token[6:8]}'
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', fallback_date):
+            fallback_date = saved_at[:10]
+        pred_keys = set(meta)
         for num_date, bucket in grouped.items():
             keys = set(bucket['keys'])
-            overlap = len(pred_keys & keys)
-            if overlap >= min(2, len(keys)):
-                candidates[num_date].append((overlap, saved_at, path.name))
+            matched = pred_keys & keys
+            if len(matched) < min(2, len(keys)):
+                continue
+            allowed = _batch_allowed_dates(num_date)
+            if not allowed:
+                continue
+            dated = sum(
+                1 for k in matched
+                if _entry_date(meta.get(k), fallback_date) in allowed
+            )
+            if dated == 0:
+                continue
+            candidates[num_date].append((len(matched), saved_at, path.name))
     for num_date, hits in candidates.items():
         if num_date not in found:
             hits.sort(reverse=True)
