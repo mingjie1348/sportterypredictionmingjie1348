@@ -314,7 +314,7 @@ def _dc_ipf_fit(games, iters=30):
     played = {t: 0.0 for t in teams}
     for home, away, hs, as_, w in games:
         team_games[home].append((1, away, hs, as_, w))
-        team_games[away].append((0, home, hs, as_, w))
+        team_games[away].append((0, home, as_, hs, w))  # 客队视角: 进球=as_, 失球=hs
         played[home] += w
         played[away] += w
 

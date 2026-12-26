@@ -1,5 +1,5 @@
 {
- "saved_at": "2026-12-26 18:28:10",
+ "saved_at": "2026-12-26 19:50:55",
  "mode": "predict",
  "update_count": 0,
  "meta": {
@@ -37,23 +37,6 @@
    "away_rank": "[葡超6]",
    "had_trend": "→→→"
   },
-  "周一004": {
-   "home": "波尔图",
-   "away": "葡国民",
-   "match_date": "2026-12-29",
-   "match_time": "04:45",
-   "weekday": "周一",
-   "league": "葡超",
-   "fid": 1438269,
-   "data_source": "500.com",
-   "fallback_reason": "nowscore无数据",
-   "primary_source": "nowscore",
-   "primary_source_available": false,
-   "betting_single": false,
-   "home_rank": "[葡超1]",
-   "away_rank": "[葡超11]",
-   "had_trend": ""
-  },
   "周一003": {
    "home": "吉维森特",
    "away": "阿罗卡",
@@ -70,6 +53,23 @@
    "home_rank": "[葡超5]",
    "away_rank": "[葡超7]",
    "had_trend": "→→→"
+  },
+  "周一004": {
+   "home": "波尔图",
+   "away": "葡国民",
+   "match_date": "2026-12-29",
+   "match_time": "04:45",
+   "weekday": "周一",
+   "league": "葡超",
+   "fid": 1438269,
+   "data_source": "500.com",
+   "fallback_reason": "nowscore无数据",
+   "primary_source": "nowscore",
+   "primary_source_available": false,
+   "betting_single": false,
+   "home_rank": "[葡超1]",
+   "away_rank": "[葡超11]",
+   "had_trend": ""
   }
  },
  "results": {
@@ -208,7 +208,6 @@
     "H2H(衰减): 0.8W-0.0D-0.9L(原始2场, 主胜率49%)",
     "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
     "模型校准未应用(45-55%): 缺少总样本数, 无法校验门槛",
-    "排名差+2(主2vs客4) 第?轮 (<6轮/轮次未知, 乘子禁用)",
     "主队1人伤停(λ_h×0.97); 客队3人伤停(λ_a×0.91)",
     "总λ低估修正(Ultra13.7): λ总3.12→3.47(+0.35球, 128场标定)",
     "P-D总进球偏差修正: λ总 3.47→3.42 (在线偏差-0.04球)",
@@ -811,8 +810,8 @@
     "dir": "负",
     "odds": 1.47,
     "conf": "★★★½",
-    "conf_hit_rate": 56.7,
-    "p": "20%/23%/57%",
+    "conf_hit_rate": 65.2,
+    "p": "12%/23%/65%",
     "draw_odds": 3.75,
     "had_open": true,
     "draw_override": false,
@@ -820,19 +819,19 @@
      "enabled": true,
      "lambda_model": 0.5,
      "policies": [
-      "市场锚λ=0.5(dq基础0.5,分歧17.8pp)"
+      "市场锚λ=0.5(dq基础0.4,分歧3.9pp)"
      ],
      "fav_dir": "负",
      "model_probs_pre": [
-      0.2701,
-      0.252,
-      0.4779
+      0.1017,
+      0.2508,
+      0.6475
      ],
-     "lambda_base": 0.5,
-     "divergence_pp": 17.8
+     "lambda_base": 0.4,
+     "divergence_pp": 3.9
     },
     "prob_argmax_dir": "负",
-    "prob_argmax_prob": 56.7,
+    "prob_argmax_prob": 65.2,
     "dir_matches_prob_argmax": true,
     "dir_reason": null
    },
@@ -841,9 +840,9 @@
     "handicap": 1.0,
     "odds": 2.6,
     "conf": "★★",
-    "conf_hit_rate": 35.1,
+    "conf_hit_rate": 35.4,
     "p": "33%/30%/37%",
-    "poisson": "42.7/26.5/30.8",
+    "poisson": "35.9/24.6/39.5",
     "argmax_dir": "受让负",
     "argmax_idx": 2,
     "draw_coverage": false
@@ -853,41 +852,41 @@
    "kelly": {
     "HAD": {
      "stake_pct": 0.0,
-     "ev": -4.2,
+     "ev": -1.0,
      "value": false,
      "pool_margin": 0.122227
     },
     "HHAD": {
      "stake_pct": 0.0,
-     "ev": -1.0,
+     "ev": -0.8,
      "value": false,
      "pool_margin": 0.12134
     }
    },
    "data_quality": {
-    "score": 79,
+    "score": 64,
     "quality": "中",
-    "details": "HAD✓ HHAD✓ 欧指✓ 近况△统计△ 大小✓ 初赔三盘✓"
+    "details": "HAD✓ HHAD✓ 欧指✗ 近况△统计△ 大小✓ 初赔三盘✓"
    },
-   "difficulty": 76.9,
+   "difficulty": 75.2,
    "model_agreement": 1.0,
-   "js_agreement": 0.996,
+   "js_agreement": 0.99,
    "score": {
-    "top3": "0-1:14.5 0-2:12.5 1-1:12.0",
-    "high_top3": "0-1:14.5 0-2:12.5 1-1:12.0",
-    "wdl": "17.1/25.6/57.3",
-    "main_dir": "小",
+    "top3": "0-1:12.6 0-2:12.1 1-2:11.2",
+    "high_top3": "0-1:12.6 0-2:12.1 1-2:11.2",
+    "wdl": "14.9/21.0/64.1",
+    "main_dir": "大",
     "high_dir": "小",
     "market_gl_str": "2.5",
-    "over_main": 42.7,
-    "over_low": 42.7,
-    "over_high": 22.3,
+    "over_main": 55.8,
+    "over_low": 55.8,
+    "over_high": 33.8,
     "judge_basis": "probability_gt_50",
     "judge_line": 2.5,
     "crs_market_used": true,
-    "judge_basis_note": "概率口径: P(总进球>盘口线2.5)=42.7%, >50%判小; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
+    "judge_basis_note": "概率口径: P(总进球>盘口线2.5)=55.8%, >50%判大; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
    },
-   "lam": "0.8/1.6",
+   "lam": "0.9/2.0",
    "lam_calibration": {
     "recalibrated": false,
     "original": null,
@@ -895,35 +894,35 @@
     "reason": "无冲突"
    },
    "goals": {
-    "home_expected": 0.8,
-    "away_expected": 1.6,
+    "home_expected": 0.9,
+    "away_expected": 2.0,
     "home_recent": "1.0/2.2",
     "away_recent": "1.2/1.5",
-    "total_expected": 2.4,
-    "over_under": "小",
+    "total_expected": 2.9,
+    "over_under": "大",
     "over_under_basis": "probability_gt_50",
     "over_under_line": 2.5,
-    "over_under_expected": 2.4,
-    "key_insight": "客队进攻占优(proxy占位符(射门代理，非真实Understat) 1.6), 预期主0.8:客1.6, 总2.4球偏小",
+    "over_under_expected": 2.9,
+    "key_insight": "客队进攻占优(proxy占位符(射门代理，非真实Understat) 1.6), 预期主0.9:客2.0, 总2.9球偏大",
     "home_xg": "1.0/1.9",
     "away_xg": "1.6/1.1",
     "xg_overperformance": "主-0.09/客+0.12",
     "xg_cv_quality": 0.3,
     "xg_source": "shots_proxy",
     "using_xg": false,
-    "over_under_by_expected": "小"
+    "over_under_by_expected": "大"
    },
    "half_full": {
-    "main": "负负(40.8%)",
-    "top3": "负负:40.8 平负:20.1 平平:15.4",
+    "main": "负负(43.8%)",
+    "top3": "负负:43.8 平负:19.9 平平:13.2",
     "recalibrated": false,
     "market_used": true,
     "transition_used": false,
     "ht_ratio_source": "team"
    },
    "total_goals": {
-    "main": "2球(24.7%)",
-    "top3": "2球:24.7% 3球:24.6% 1球:19.4%",
+    "main": "3球(24.6%)",
+    "top3": "3球:24.6% 2球:23.5% 1球:16.4%",
     "market_used": true,
     "team_profile_used": true
    },
@@ -932,32 +931,32 @@
    "ev": [
     "HAD 5.2/3.75/1.47→负@1.47",
     "HHAD 1.0 2.22/3.3/2.6→受让负",
-    "500:5.51/3.85/1.57 Δ↑(0.44)(初5.07/3.72/1.64)",
+    "500:4.70/3.67/1.64 Δ↓(0.70)(初5.40/3.74/1.55)",
     "主:WWDLLL",
     "HAD(负)=HHAD(受让负)一致",
     "校准跳过[H2H]: 交锋样本不足(<2场)",
     "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
-    "模型校准未应用(55-65%): 缺少总样本数, 无法校验门槛",
+    "模型校准未应用(65-75%): 缺少总样本数, 无法校验门槛",
     "主队近况滑坡(severity=1.0), λ_h×0.87",
     "客队近况滑坡(severity=0.7), λ_a×0.91",
     "交锋压制(主胜率35%, n=7), λ_h×0.95 λ_a×1.05",
     "排名差-11(主17vs客6) 第?轮 (<6轮/轮次未知, 乘子禁用)",
     "加权状态: 主-0.19 vs 客2.26(趋势主+0.20/客-0.38), λ_h×0.933 λ_a×1.067",
     "客队2人伤停(λ_a×0.94)",
-    "DCλ混合(市场0.68/1.82 + DC0.68/0.65 → 0.68/1.41)",
-    "总λ低估修正(Ultra13.7): λ总2.09→2.44(+0.35球, 128场标定)",
-    "P-D总进球偏差修正: λ总 2.44→2.39 (在线偏差-0.04球)",
+    "DCλ混合(市场0.68/1.82 + DC1.03/1.84 → 0.80/1.83)",
+    "总λ低估修正(Ultra13.7): λ总2.63→2.98(+0.35球, 128场标定)",
+    "P-D总进球偏差修正: λ总 2.98→2.93 (在线偏差-0.04球)",
     "[回归] 高置信★★★½低赔热门1.47热度惩罚, 封顶★★★",
     "[因子] HAD负+低赔1.47<1.5黄金窗口(100%命中), 置信度+0.5★",
-    "[HHAD门槛] 最大概率37.0%<40%(实测命中28.6%), 置信度封顶★★",
+    "[HHAD门槛] 最大概率37.3%<40%(实测命中28.6%), 置信度封顶★★",
     "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
     "矛盾信号: HAD自信度更高(>5pp) (HAD准确率62.3%, HHAD可靠度36%)",
     "[xG] λ使用proxy占位符(射门代理，非真实Understat)(质量0.30)"
    ],
    "initial": {
-    "ouzhi_init": "5.07/3.72/1.64",
-    "ouzhi_now": "5.51/3.85/1.57",
-    "ouzhi_n": 30,
+    "ouzhi_init": "5.40/3.74/1.55",
+    "ouzhi_now": "4.70/3.67/1.64",
+    "ouzhi_n": 2,
     "yazhi_init": "+1.00",
     "yazhi_now": "+0.75",
     "dx_init": "-2.50",
@@ -976,9 +975,9 @@
       2.6
      ],
      "hhad_probs": [
-      0.33040958147332333,
-      0.2995970183303728,
-      0.36999340019630395
+      0.32819172076633396,
+      0.2989474440400885,
+      0.3728608351935776
      ],
      "margins": {
       "HAD": 0.1222268154884939,
@@ -990,33 +989,33 @@
      {
       "opt": "HAD平负双选",
       "mkt": "HAD双选",
-      "prob": 79.9,
-      "odds": 2.13,
-      "ev": -14.8
+      "prob": 88.3,
+      "odds": 2.07,
+      "ev": -8.7
      },
      {
       "opt": "HAD胜负双选",
       "mkt": "HAD双选",
-      "prob": 76.8,
-      "odds": 2.45,
-      "ev": -6.1
+      "prob": 76.9,
+      "odds": 2.04,
+      "ev": -21.7
      },
      {
       "opt": "HHAD受让胜受让负双选",
       "mkt": "HHAD双选",
-      "prob": 70.0,
+      "prob": 70.1,
       "odds": 2.42,
-      "ev": -15.2
+      "ev": -15.1
      }
     ],
     "primary_bet": {
      "market": "HAD",
      "option": "HAD负",
-     "prob": 56.7,
+     "prob": 65.2,
      "odds": 1.47,
      "bets": 1,
      "cost": 2,
-     "ev_pct": -16.6,
+     "ev_pct": -4.2,
      "kelly_pct": 0.0,
      "value": false,
      "selection_type": "真单选",
@@ -1026,11 +1025,11 @@
     "hhad_primary_bet": {
      "market": "HHAD",
      "option": "HHAD受让负",
-     "prob": 37.0,
+     "prob": 37.3,
      "odds": 2.6,
      "bets": 1,
      "cost": 2,
-     "ev_pct": -3.8,
+     "ev_pct": -3.1,
      "kelly_pct": 0.0,
      "value": false,
      "selection_type": "真单选",
@@ -1043,21 +1042,21 @@
      {
       "market": "HAD",
       "option": "HAD负",
-      "prob": 56.7
+      "prob": 65.2
      },
      {
       "market": "HHAD",
       "option": "HHAD受让负",
-      "prob": 37.0
+      "prob": 37.3
      }
     ],
     "let_draw_rec": {
      "market": "HHAD",
      "option": "HHAD受让平",
-     "prob": 30.0,
+     "prob": 29.9,
      "odds": 3.3,
      "odds_detail": "3.3",
-     "ev_pct": -1.1,
+     "ev_pct": -1.3,
      "let_draw_direct": true,
      "direction": "让平",
      "desc": "让平直推: 模型对让平(恰好1球差)给出独立推荐"
@@ -1067,12 +1066,12 @@
     "double_recommend": {
      "market": "HAD双选",
      "option": "HAD平负双选",
-     "prob": 79.9,
-     "odds": 2.13,
+     "prob": 88.3,
+     "odds": 2.07,
      "odds_detail": "1.47/3.75",
      "bets": 2,
      "cost": 4,
-     "ev_pct": -14.8,
+     "ev_pct": -8.7,
      "kelly_pct": 0.0,
      "let_draw_cover": true,
      "direction": "平负",
@@ -1082,11 +1081,11 @@
     "pure_direction_bet": {
      "market": "HAD",
      "option": "HAD负",
-     "prob": 56.7,
+     "prob": 65.2,
      "odds": 1.47,
      "bets": 1,
      "cost": 2,
-     "ev_pct": -16.6,
+     "ev_pct": -4.2,
      "kelly_pct": 0.0,
      "value": false,
      "selection_type": "真单选",
@@ -1095,18 +1094,18 @@
     },
     "primary_mode": "prob",
     "pass_risk": {
-     "prob": 26.2,
-     "level": "高",
-     "desc": "主队输恰好1球概率26%，穿盘风险高，让平值得考虑",
+     "prob": 24.3,
+     "level": "中",
+     "desc": "主队输恰好1球概率24%，穿盘风险中等",
      "let_draw_hotspot": true
     },
     "margin_dist": {
-     "win_2plus": 5.3,
-     "win_1": 12.6,
-     "draw": 24.7,
-     "lose": 57.4
+     "win_2plus": 4.9,
+     "win_1": 10.6,
+     "draw": 20.4,
+     "lose": 64.0
     },
-    "insight": "[命中优先]主推HAD负@1.47(P=56.7%,EV=-16.6%)。HHAD主推HHAD受让负@2.6(P=37.0%,EV=-3.8%)。双选保险HAD平负双选@2.13(P=79.9%,EV=-14.8%)。⚠️ HHAD陷阱: 受让+1.0需净负2+球,历史该侧EV-17.1%(n=5384),陷阱风险。EV参考: HAD胜(EV=4.5%)比主推高21%, 命中率优先选概率最高。主推赔率1.47偏低, 建议小注。主队输恰好1球概率26%，穿盘风险高，受让平值得考虑。受让平EV=-1.1%@3.3,穿盘高风险。受让平高发窗口(受让平率高达44%,受让/中难度),建议覆盖受让平@3.3。受让平覆盖双选HAD平负双选@2.13(P=80%,ROI=-15%,主队受让,受让平=主队恰好输1球=HAD负,平负双选兜住受让平+平局)。受让平直推@3.3(P=30%,EV=-1%,历史受让平率≈25%;P=30%≥28%强信号;受让平高发窗口)。赢1球(13%)>赢2+球(5%),小胜概率大。客队不败:HAD平负双选高43% 主队不败:HAD胜平双选高10%"
+    "insight": "[命中优先]主推HAD负@1.47(P=65.2%,EV=-4.2%)。HHAD主推HHAD受让负@2.6(P=37.3%,EV=-3.1%)。双选保险HAD平负双选@2.07(P=88.3%,EV=-8.7%)。⚠️ HHAD陷阱: 受让+1.0需净负2+球,历史该侧EV-17.1%(n=5384),陷阱风险。主推赔率1.47偏低, 建议小注。主队输恰好1球概率24%，穿盘风险中等。受让平高发窗口(受让平率高达44%,受让/中难度),建议覆盖受让平@3.3。受让平覆盖双选HAD平负双选@2.07(P=88%,ROI=-9%,主队受让,受让平=主队恰好输1球=HAD负,平负双选兜住受让平+平局)。受让平直推@3.3(P=30%,EV=-1%,历史受让平率≈25%;P=30%≥28%强信号;受让平高发窗口)。赢1球(11%)>赢2+球(5%),小胜概率大。客队不败:HAD平负双选高51% 主队不败:HAD胜平双选高2%"
    },
    "historical_feedback": {
     "overall_rate": 55.1,
@@ -1128,13 +1127,6 @@
    "sporttery_pools": {
     "ttg": [
      {
-      "option": "2球",
-      "odds": 3.55,
-      "prob": 24.7,
-      "ev_pct": -12.4,
-      "margin": 20.2
-     },
-     {
       "option": "3球",
       "odds": 3.45,
       "prob": 24.6,
@@ -1142,10 +1134,17 @@
       "margin": 20.2
      },
      {
+      "option": "2球",
+      "odds": 3.55,
+      "prob": 23.5,
+      "ev_pct": -16.4,
+      "margin": 20.2
+     },
+     {
       "option": "1球",
       "odds": 4.7,
-      "prob": 19.4,
-      "ev_pct": -8.9,
+      "prob": 16.4,
+      "ev_pct": -22.8,
       "margin": 20.2
      }
     ],
@@ -1153,22 +1152,22 @@
      {
       "option": "负负",
       "odds": 2.05,
-      "prob": 40.8,
-      "ev_pct": -16.4,
+      "prob": 43.8,
+      "ev_pct": -10.2,
       "margin": 20.2
      },
      {
       "option": "平负",
       "odds": 4.2,
-      "prob": 20.1,
-      "ev_pct": -15.5,
+      "prob": 19.9,
+      "ev_pct": -16.3,
       "margin": 20.2
      },
      {
       "option": "平平",
       "odds": 6.0,
-      "prob": 15.4,
-      "ev_pct": -7.6,
+      "prob": 13.2,
+      "ev_pct": -20.6,
       "margin": 20.2
      }
     ],
@@ -1176,22 +1175,22 @@
      {
       "option": "0-1",
       "odds": 5.8,
-      "prob": 14.5,
-      "ev_pct": -15.9,
+      "prob": 12.6,
+      "ev_pct": -26.9,
       "margin": 30.3
      },
      {
       "option": "0-2",
       "odds": 6.2,
-      "prob": 12.5,
-      "ev_pct": -22.5,
+      "prob": 12.1,
+      "ev_pct": -25.0,
       "margin": 30.3
      },
      {
-      "option": "1-1",
+      "option": "1-2",
       "odds": 6.5,
-      "prob": 12.0,
-      "ev_pct": -22.0,
+      "prob": 11.2,
+      "ev_pct": -27.2,
       "margin": 30.3
      }
     ]
@@ -1205,32 +1204,15 @@
     "qiumiwu_injury": true,
     "dc_lambda_blend": true,
     "ttg_bias_adj": true,
-    "market_first": true,
-    "market_divergence": true
+    "market_first": true
    },
-   "market_divergence": {
-    "flagged": true,
-    "model_dir": "负",
-    "model_prob": 47.8,
-    "market_dir": "负",
-    "market_prob": 65.6,
-    "dir_conflict": false,
-    "max_diff_pp": 17.8,
-    "max_diff_dir": "负",
-    "diff_wdl_pp": [
-     13.8,
-     4.0,
-     -17.8
-    ],
-    "market_source": "体彩HAD即时",
-    "note": "模型负48% vs 市场负66%(体彩HAD即时), 最大分歧18pp(负方向) — 方向一致但模型低估18pp, 市场资金更看好, 信号偏正面"
-   },
+   "market_divergence": null,
    "bookmaker_intent": {
     "tier": "neutral",
     "tier_label": "中性",
     "conf_delta": 0.0,
     "tier_delta": 0,
-    "market_div_pp": 3.0,
+    "market_div_pp": 5.5,
     "market_penalty": 0.0,
     "model_dir": "负",
     "fav_dir": "负",
@@ -1290,9 +1272,9 @@
     "match_num": "周一002",
     "had": {
      "model_pre_anchor": [
-      0.270128,
-      0.251998,
-      0.477874
+      0.101747,
+      0.250769,
+      0.647484
      ],
      "market_anchor": [
       0.131865,
@@ -1302,27 +1284,27 @@
      "anchor_lambda_model": 0.5,
      "anchor_fav_dir": "负",
      "final": [
-      0.200997,
-      0.231893,
-      0.56711
+      0.116806,
+      0.231279,
+      0.651915
      ],
      "final_argmax_dir": "负",
      "decided_dir": "负",
      "draw_calib_in": [
-      0.266279,
-      0.262656,
-      0.471065
+      0.100467,
+      0.260198,
+      0.639335
      ],
      "draw_calib_out": [
-      0.270128,
-      0.251998,
-      0.477874
+      0.101747,
+      0.250769,
+      0.647484
      ],
      "sources": {
       "market": [
-       0.230933,
-       0.276952,
-       0.492115
+       0.144877,
+       0.22977,
+       0.625353
       ],
       "power": [
        0.200895,
@@ -1330,9 +1312,9 @@
        0.539678
       ],
       "poisson": [
-       0.171,
-       0.256,
-       0.573
+       0.147307,
+       0.218974,
+       0.633719
       ],
       "elo": [
        0.238467,
@@ -1341,27 +1323,27 @@
       ]
      },
      "weights_raw": [
-      2.9,
+      2.994,
       2.1,
       0.18,
-      0.507
+      0.491
      ],
      "posterior_ci": {
       "ci_95": [
        [
-        0.1988,
-        0.2377
+        0.1432,
+        0.1993
        ],
        [
-        0.2461,
-        0.2878
+        0.2103,
+        0.2741
        ],
        [
-        0.4913,
-        0.5384
+        0.5499,
+        0.6233
        ]
       ],
-      "n_eff": 1727.55,
+      "n_eff": 690.48,
       "method": "dirichlet_from_4_sources"
      }
     },
@@ -1379,26 +1361,26 @@
     ],
     "hhad": {
      "matrix_probs": [
-      0.427,
-      0.265,
-      0.308
+      0.359,
+      0.246,
+      0.395
      ],
-     "matrix_argmax_dir": "让胜",
+     "matrix_argmax_dir": "让负",
      "post_draw_calib_probs": [
-      0.40661,
-      0.261497,
-      0.331893
+      0.404392,
+      0.260847,
+      0.334761
      ],
      "final_probs": [
-      0.33041,
-      0.299597,
-      0.369993
+      0.328192,
+      0.298947,
+      0.372861
      ],
      "final_argmax_dir": "让负",
      "final_probs_no_pull": [
-      0.40661,
-      0.261497,
-      0.331893
+      0.404392,
+      0.260847,
+      0.334761
      ],
      "final_argmax_dir_no_pull": "让胜",
      "matrix_sources": {
@@ -1413,116 +1395,116 @@
        0.337678
       ],
       "poisson": [
-       0.427,
-       0.265,
-       0.308
+       0.359,
+       0.246,
+       0.395
       ]
      }
     },
     "plays": {
      "score": {
       "wdl": [
-       0.171,
-       0.256,
-       0.573
+       0.149,
+       0.21,
+       0.641
       ],
       "wdl_argmax_dir": "负",
-      "main_dir": "小",
+      "main_dir": "大",
       "high_dir": "小",
       "judge_basis": "probability_gt_50",
       "judge_line": 2.5,
-      "over_main_pct": 42.7,
+      "over_main_pct": 55.8,
       "top3": [
        [
         "0-1",
-        14.5
+        12.6
        ],
        [
         "0-2",
-        12.5
+        12.1
        ],
        [
-        "1-1",
-        12.0
+        "1-2",
+        11.2
        ]
       ],
       "probs": {
-       "0-1": 0.14527,
-       "0-2": 0.124749,
-       "1-1": 0.120313,
-       "1-2": 0.108921,
-       "0-0": 0.076752,
-       "0-3": 0.069015,
-       "1-0": 0.064803,
-       "1-3": 0.061243,
-       "2-1": 0.050724,
-       "2-2": 0.041448,
-       "0-4": 0.026706,
-       "2-3": 0.022206,
-       "2-0": 0.021444,
-       "1-4": 0.021427,
-       "3-2": 0.006947,
-       "3-1": 0.006147,
-       "2-4": 0.005024,
-       "0-5": 0.004496,
-       "1-5": 0.003999,
-       "3-0": 0.003518
+       "0-1": 0.125831,
+       "0-2": 0.121155,
+       "1-2": 0.111766,
+       "1-1": 0.111135,
+       "0-3": 0.074984,
+       "1-3": 0.069855,
+       "0-0": 0.056661,
+       "1-0": 0.053428,
+       "2-1": 0.049856,
+       "2-2": 0.045212,
+       "0-4": 0.032985,
+       "1-4": 0.028609,
+       "2-3": 0.027499,
+       "2-0": 0.018563,
+       "2-4": 0.008978,
+       "3-2": 0.008768,
+       "0-5": 0.008089,
+       "1-5": 0.007856,
+       "3-1": 0.006782,
+       "3-3": 0.005038
       }
      },
      "total_goals": {
-      "main": "2球(24.7%)",
-      "top3": "2球:24.7% 3球:24.6% 1球:19.4%",
+      "main": "3球(24.6%)",
+      "top3": "3球:24.6% 2球:23.5% 1球:16.4%",
       "probs_sum_pct": 100.0,
       "fusion_weight": 0.586,
       "probs": {
-       "0球": 0.067754,
-       "1球": 0.193924,
-       "2球": 0.246631,
-       "3球": 0.245658,
-       "4球": 0.145047,
-       "5球": 0.070299,
-       "6球": 0.02331,
-       "7+球": 0.007377
+       "0球": 0.047974,
+       "1球": 0.164165,
+       "2球": 0.235485,
+       "3球": 0.245918,
+       "4球": 0.162946,
+       "5球": 0.089249,
+       "6球": 0.036127,
+       "7+球": 0.018135
       }
      },
      "half_full": {
-      "main": "负负(40.8%)",
-      "top3": "负负:40.8 平负:20.1 平平:15.4",
+      "main": "负负(43.8%)",
+      "top3": "负负:43.8 平负:19.9 平平:13.2",
       "ft_dir": "负",
       "probs_sum_pct": 100.0,
       "probs": {
-       "胜胜": 0.069864,
-       "胜平": 0.026379,
-       "胜负": 0.015683,
-       "平胜": 0.07689,
-       "平平": 0.153928,
-       "平负": 0.201181,
-       "负胜": 0.009514,
-       "负平": 0.038798,
-       "负负": 0.407763
+       "胜胜": 0.065619,
+       "胜平": 0.026085,
+       "胜负": 0.018761,
+       "平胜": 0.069059,
+       "平平": 0.132375,
+       "平负": 0.199383,
+       "负胜": 0.011035,
+       "负平": 0.039565,
+       "负负": 0.438118
       }
      },
      "goals": {
-      "over_under": "小",
+      "over_under": "大",
       "over_under_basis": "probability_gt_50",
       "over_under_line": 2.5,
-      "over_under_expected": 2.4,
-      "over_under_by_expected": "小",
+      "over_under_expected": 2.9,
+      "over_under_by_expected": "大",
       "xg_source": "shots_proxy",
       "using_xg": false
      },
      "lambda_stages": {
       "pre_ttg": [
-       0.6774,
-       1.4115
+       0.7982,
+       1.8278
       ],
       "post_ttg": [
-       0.7909,
-       1.648
+       0.9045,
+       2.0714
       ],
       "after_bias": [
-       0.7764,
-       1.6178
+       0.8909,
+       2.0402
       ],
       "market_goal_line": 2.5
      }
@@ -1541,15 +1523,10 @@
       "HAD_decided": "负",
       "score_wdl": "负",
       "HHAD": "让负",
-      "HHAD_matrix": "让胜",
+      "HHAD_matrix": "让负",
       "half_full_FT": "负"
      },
-     "conflicts": [
-      {
-       "type": "HHAD_final_vs_matrix",
-       "detail": "让球矩阵原始让胜 → 校准/融合后让负"
-      }
-     ],
+     "conflicts": [],
      "rules_applied": 1,
      "plays_recorded": [
       "goals",
@@ -1561,13 +1538,728 @@
      "complete": true
     }
    },
-   "consistency_alerts": [
-    {
-     "type": "HHAD_final_vs_matrix",
-     "severity": "mid",
-     "detail": "让球矩阵原始让胜 → 校准/融合后让负"
+   "consistency_alerts": []
+  },
+  "周一003": {
+   "HAD": {
+    "dir": "胜",
+    "odds": 1.87,
+    "conf": "★★★",
+    "conf_hit_rate": 47.7,
+    "p": "48%/28%/24%",
+    "draw_odds": 3.1,
+    "had_open": true,
+    "draw_override": false,
+    "market_first": {
+     "enabled": true,
+     "lambda_model": 0.5,
+     "policies": [
+      "市场锚λ=0.5(dq基础0.4,分歧4.6pp)"
+     ],
+     "fav_dir": "胜",
+     "model_probs_pre": [
+      0.4544,
+      0.2905,
+      0.255
+     ],
+     "lambda_base": 0.4,
+     "divergence_pp": 4.6
+    },
+    "prob_argmax_dir": "胜",
+    "prob_argmax_prob": 47.7,
+    "dir_matches_prob_argmax": true,
+    "dir_reason": null
+   },
+   "HHAD": {
+    "dir": "让负",
+    "handicap": -1.0,
+    "odds": 1.68,
+    "conf": "★★★½",
+    "conf_hit_rate": 43.9,
+    "p": "26%/30%/44%",
+    "poisson": "25.2/24.7/50.2",
+    "argmax_dir": "让负",
+    "argmax_idx": 2,
+    "draw_coverage": false
+   },
+   "shadow": null,
+   "diagnostics": null,
+   "kelly": {
+    "HAD": {
+     "stake_pct": 0.0,
+     "ev": -2.7,
+     "value": false,
+     "pool_margin": 0.12206
+    },
+    "HHAD": {
+     "stake_pct": 0.0,
+     "ev": -6.5,
+     "value": false,
+     "pool_margin": 0.122311
     }
-   ]
+   },
+   "data_quality": {
+    "score": 64,
+    "quality": "中",
+    "details": "HAD✓ HHAD✓ 欧指✗ 近况△统计△ 大小✓ 初赔三盘✓"
+   },
+   "difficulty": 59.5,
+   "model_agreement": 1.0,
+   "js_agreement": 0.995,
+   "score": {
+    "top3": "1-1:13.5 1-0:13.1 2-1:10.5",
+    "high_top3": "1-1:13.5 1-0:13.1 2-1:10.5",
+    "wdl": "49.8/26.7/23.5",
+    "main_dir": "大",
+    "high_dir": "小",
+    "market_gl_str": "2/2.5",
+    "over_main": 58.6,
+    "over_low": 58.6,
+    "over_high": 35.5,
+    "judge_basis": "probability_gt_50",
+    "judge_line": 2.25,
+    "crs_market_used": true,
+    "judge_basis_note": "概率口径: P(总进球>盘口线2/2.5)=58.6%, >50%判大; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
+   },
+   "lam": "1.5/1.0",
+   "lam_calibration": {
+    "recalibrated": false,
+    "original": null,
+    "calibrated": null,
+    "reason": "无冲突"
+   },
+   "goals": {
+    "home_expected": 1.5,
+    "away_expected": 1.0,
+    "home_recent": "0.8/0.3",
+    "away_recent": "1.0/0.8",
+    "total_expected": 2.5,
+    "over_under": "大",
+    "over_under_basis": "probability_gt_50",
+    "over_under_line": 2.25,
+    "over_under_expected": 2.5,
+    "key_insight": "主队进攻占优(proxy占位符(射门代理，非真实Understat) 1.4), 预期主1.5:客1.0, 总2.5球偏大",
+    "home_xg": "1.4/1.1",
+    "away_xg": "1.2/1.4",
+    "xg_overperformance": "主-0.05/客+0.10",
+    "xg_cv_quality": 0.3,
+    "xg_source": "shots_proxy",
+    "using_xg": false,
+    "over_under_by_expected": "大"
+   },
+   "half_full": {
+    "main": "胜胜(29.5%)",
+    "top3": "胜胜:29.5 平胜:18.6 平平:17.3",
+    "recalibrated": false,
+    "market_used": true,
+    "transition_used": false,
+    "ht_ratio_source": "team"
+   },
+   "total_goals": {
+    "main": "2球(26.8%)",
+    "top3": "2球:26.8% 3球:23.0% 1球:20.6%",
+    "market_used": true,
+    "team_profile_used": true
+   },
+   "market_gl_source": "500.com初赔(2家)",
+   "initial_gl": 2.25,
+   "ev": [
+    "HAD 1.87/3.1/3.55→胜@1.87",
+    "HHAD -1.0 4.0/3.4/1.68→让负",
+    "500:2.04/3.31/3.37 Δ→(0.00)(初2.04/3.19/3.39)",
+    "主:DWWDWL",
+    "HAD(胜)≠HHAD(让负)弱一致(险胜)",
+    "H2H(衰减): 0.0W-0.8D-0.9L(原始2场, 主胜率0%)",
+    "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
+    "模型校准未应用(45-55%): 缺少总样本数, 无法校验门槛",
+    "客队近况滑坡(severity=0.7), λ_a×0.91",
+    "交锋压制(主胜率16%, n=10), λ_h×0.95 λ_a×1.05",
+    "排名差+2(主5vs客7) 第?轮 (<6轮/轮次未知, 乘子禁用)",
+    "DCλ混合(市场1.47/0.93 + DC1.14/0.76 → 1.35/0.87)",
+    "总λ低估修正(Ultra13.7): λ总2.22→2.57(+0.35球, 128场标定)",
+    "P-D总进球偏差修正: λ总 2.57→2.52 (在线偏差-0.04球)",
+    "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
+    "矛盾信号: HHAD自信度更高(<-5pp) (HAD准确率42.3%, HHAD可靠度31%)",
+    "[xG] λ使用proxy占位符(射门代理，非真实Understat)(质量0.30)"
+   ],
+   "initial": {
+    "ouzhi_init": "2.04/3.19/3.39",
+    "ouzhi_now": "2.04/3.31/3.37",
+    "ouzhi_n": 2,
+    "yazhi_init": "-0.25",
+    "yazhi_now": "-0.50",
+    "dx_init": "-2.25",
+    "dx_now": "-2.25"
+   },
+   "cross_market": {
+    "market_inputs": {
+     "had_odds": [
+      1.87,
+      3.1,
+      3.55
+     ],
+     "hhad_odds": [
+      4.0,
+      3.4,
+      1.68
+     ],
+     "hhad_probs": [
+      0.26305903431430133,
+      0.2976082090420373,
+      0.43933275664366145
+     ],
+     "margins": {
+      "HAD": 0.12206010963929947,
+      "HHAD": 0.12231100184388444
+     },
+     "had_open": true
+    },
+    "top3": [
+     {
+      "opt": "HAD胜平双选",
+      "mkt": "HAD双选",
+      "prob": 75.8,
+      "odds": 2.33,
+      "ev": -11.8
+     },
+     {
+      "opt": "HHAD让平让负双选",
+      "mkt": "HHAD双选",
+      "prob": 73.7,
+      "odds": 2.37,
+      "ev": -12.5
+     },
+     {
+      "opt": "HAD胜负双选",
+      "mkt": "HAD双选",
+      "prob": 71.9,
+      "odds": 2.43,
+      "ev": -12.5
+     }
+    ],
+    "primary_bet": {
+     "market": "HAD",
+     "option": "HAD胜",
+     "prob": 47.7,
+     "odds": 1.87,
+     "bets": 1,
+     "cost": 2,
+     "ev_pct": -10.8,
+     "kelly_pct": 0.0,
+     "value": false,
+     "selection_type": "真单选",
+     "coverage": "胜",
+     "cost_advantage": null
+    },
+    "hhad_primary_bet": {
+     "market": "HHAD",
+     "option": "HHAD让负",
+     "prob": 43.9,
+     "odds": 1.68,
+     "bets": 1,
+     "cost": 2,
+     "ev_pct": -26.2,
+     "kelly_pct": 0.0,
+     "value": false,
+     "selection_type": "伪单选",
+     "coverage": "平+负",
+     "cost_advantage": "2元覆盖HAD平负双选(4元), 省一半成本"
+    },
+    "wdl_picks": [
+     {
+      "market": "HAD",
+      "option": "HAD胜",
+      "prob": 47.7
+     },
+     {
+      "market": "HHAD",
+      "option": "HHAD让负",
+      "prob": 43.9
+     }
+    ],
+    "let_draw_rec": {
+     "market": "HHAD",
+     "option": "HHAD让平",
+     "prob": 29.8,
+     "odds": 3.4,
+     "odds_detail": "3.4",
+     "ev_pct": 1.2,
+     "let_draw_direct": true,
+     "direction": "让平",
+     "desc": "让平直推: 模型对让平(恰好1球差)给出独立推荐"
+    },
+    "draw_attention": null,
+    "draw_window_hhad_priority": false,
+    "double_recommend": {
+     "market": "HAD双选",
+     "option": "HAD胜平双选",
+     "prob": 75.8,
+     "odds": 2.33,
+     "odds_detail": "1.87/3.1",
+     "bets": 2,
+     "cost": 4,
+     "ev_pct": -11.8,
+     "kelly_pct": 0.0,
+     "value": false,
+     "direction": "主队不败",
+     "parallel": true
+    },
+    "double_parallel_output": true,
+    "pure_direction_bet": {
+     "market": "HAD",
+     "option": "HAD胜",
+     "prob": 47.7,
+     "odds": 1.87,
+     "bets": 1,
+     "cost": 2,
+     "ev_pct": -10.8,
+     "kelly_pct": 0.0,
+     "value": false,
+     "selection_type": "真单选",
+     "coverage": "胜",
+     "cost_advantage": null
+    },
+    "primary_mode": "prob",
+    "pass_risk": {
+     "prob": 24.3,
+     "level": "中",
+     "desc": "主队赢恰好1球概率24%，穿盘风险中等，让平有可能",
+     "let_draw_hotspot": false
+    },
+    "margin_dist": {
+     "win_2plus": 25.7,
+     "win_1": 24.3,
+     "draw": 25.6,
+     "lose": 24.3
+    },
+    "insight": "[命中优先]主推HAD胜@1.87(P=47.7%,EV=-10.8%)。HHAD主推HHAD让负@1.68(P=43.9%,EV=-26.2%)。双选并列主推HAD胜平双选@2.33(P=75.8%,EV=-11.8%,平局盲区覆盖)。EV参考: HHAD让胜(EV=5.2%)比主推高16%, 命中率优先选概率最高。主队赢恰好1球概率24%，穿盘风险中等，让平有可能。让平直推@3.4(P=30%,EV=+1%,历史让平率≈25%;P=30%≥28%强信号)。客队不败:HAD平负双选高8% 主队不败:HAD胜平双选高50%"
+   },
+   "historical_feedback": {
+    "overall_rate": 55.1,
+    "sample_size": 305,
+    "league_rate": 59.6,
+    "league_samples": 8,
+    "league_ci": "34%-85%",
+    "direction_rate": 55.9,
+    "direction_samples": 195,
+    "direction_ci": "49%-63%",
+    "odds_range_rate": 52.1,
+    "odds_range_samples": 129,
+    "odds_range_ci": "44%-60%",
+    "recommendation": "历史规律正常(贝叶斯)"
+   },
+   "sporttery_pools": {
+    "ttg": [
+     {
+      "option": "2球",
+      "odds": 3.15,
+      "prob": 26.8,
+      "ev_pct": -15.4,
+      "margin": 20.3
+     },
+     {
+      "option": "3球",
+      "odds": 3.65,
+      "prob": 23.0,
+      "ev_pct": -16.1,
+      "margin": 20.3
+     },
+     {
+      "option": "1球",
+      "odds": 4.1,
+      "prob": 20.6,
+      "ev_pct": -15.6,
+      "margin": 20.3
+     }
+    ],
+    "hafu": [
+     {
+      "option": "胜胜",
+      "odds": 3.05,
+      "prob": 29.5,
+      "ev_pct": -10.0,
+      "margin": 20.3
+     },
+     {
+      "option": "平胜",
+      "odds": 4.5,
+      "prob": 18.6,
+      "ev_pct": -16.3,
+      "margin": 20.3
+     },
+     {
+      "option": "平平",
+      "odds": 4.8,
+      "prob": 17.3,
+      "ev_pct": -16.9,
+      "margin": 20.3
+     }
+    ],
+    "crs": [
+     {
+      "option": "1-1",
+      "odds": 5.5,
+      "prob": 13.5,
+      "ev_pct": -25.7,
+      "margin": 30.7
+     },
+     {
+      "option": "1-0",
+      "odds": 5.8,
+      "prob": 13.1,
+      "ev_pct": -24.0,
+      "margin": 30.7
+     },
+     {
+      "option": "2-1",
+      "odds": 6.75,
+      "prob": 10.5,
+      "ev_pct": -29.1,
+      "margin": 30.7
+     }
+    ]
+   },
+   "v611_flags": {
+    "xg_opponent_adjusted": true,
+    "away_slump": true,
+    "h2h_suppression": true,
+    "dc_lambda_blend": true,
+    "ttg_bias_adj": true,
+    "market_first": true
+   },
+   "market_divergence": null,
+   "bookmaker_intent": {
+    "tier": "neutral",
+    "tier_label": "中性",
+    "conf_delta": 0.0,
+    "tier_delta": 0,
+    "market_div_pp": 0.8,
+    "market_penalty": 0.0,
+    "model_dir": "胜",
+    "fav_dir": "胜",
+    "drop_dir": null,
+    "rise_dir": null,
+    "drop_rel_pct": 0.0,
+    "rise_rel_pct": 0.0,
+    "model_move_rel_pct": 0.0,
+    "draw_compressed": false,
+    "draw_drop_pct": 0.0,
+    "note": "三方向变动均<1%, 无有效资金信号"
+   },
+   "cup_leg_penalty": null,
+   "xg_data": {
+    "home": {
+     "avg_xg_for": 1.35,
+     "avg_xg_against": 1.06,
+     "avg_ppda": null,
+     "avg_opp_ppda": null,
+     "pressure_index": null,
+     "ppda_diff_vs_opp": null,
+     "ppda_stability": 0.5,
+     "overperformance": -0.05,
+     "cv_quality": 0.3,
+     "cv_quality_raw": 0.716,
+     "shot_share": 1.0,
+     "n_games": 40,
+     "small_sample": false,
+     "xg_kind": "shots_proxy",
+     "has_xg": false,
+     "is_proxy": true,
+     "league_filtered": true
+    },
+    "away": {
+     "avg_xg_for": 1.25,
+     "avg_xg_against": 1.44,
+     "avg_ppda": null,
+     "avg_opp_ppda": null,
+     "pressure_index": null,
+     "ppda_diff_vs_opp": null,
+     "ppda_stability": 0.5,
+     "overperformance": 0.1,
+     "cv_quality": 0.3,
+     "cv_quality_raw": 0.755,
+     "shot_share": 1.0,
+     "n_games": 40,
+     "small_sample": false,
+     "xg_kind": "shots_proxy",
+     "has_xg": false,
+     "is_proxy": true,
+     "league_filtered": true
+    },
+    "cv_quality_avg": 0.3
+   },
+   "prob_state": {
+    "version": "p1",
+    "match_num": "周一003",
+    "had": {
+     "model_pre_anchor": [
+      0.454441,
+      0.290511,
+      0.255048
+     ],
+     "market_anchor": [
+      0.500002,
+      0.271972,
+      0.228026
+     ],
+     "anchor_lambda_model": 0.5,
+     "anchor_fav_dir": "胜",
+     "final": [
+      0.477221,
+      0.281241,
+      0.241537
+     ],
+     "final_argmax_dir": "胜",
+     "decided_dir": "胜",
+     "draw_calib_in": [
+      0.439336,
+      0.314092,
+      0.246571
+     ],
+     "draw_calib_out": [
+      0.454441,
+      0.290511,
+      0.255048
+     ],
+     "sources": {
+      "market": [
+       0.527316,
+       0.262669,
+       0.210015
+      ],
+      "power": [
+       0.4388,
+       0.295465,
+       0.265734
+      ],
+      "poisson": [
+       0.496931,
+       0.268573,
+       0.234496
+      ],
+      "elo": [
+       0.537476,
+       0.23841,
+       0.224114
+      ]
+     },
+     "weights_raw": [
+      2.994,
+      2.1,
+      0.18,
+      0.491
+     ],
+     "posterior_ci": {
+      "ci_95": [
+       [
+        0.4679,
+        0.5222
+       ],
+       [
+        0.249,
+        0.2974
+       ],
+       [
+        0.2089,
+        0.2547
+       ]
+      ],
+      "n_eff": 1299.85,
+      "method": "dirichlet_from_4_sources"
+     }
+    },
+    "rules": [
+     {
+      "name": "hhad_reliability_pull",
+      "stage": "hhad",
+      "before_idx": 2,
+      "after_idx": 2,
+      "before_dir": "让负",
+      "after_dir": "让负",
+      "reason": "HHAD可靠性0.31<0.5→削弱主项",
+      "extra": null
+     }
+    ],
+    "hhad": {
+     "matrix_probs": [
+      0.252,
+      0.247,
+      0.502
+     ],
+     "matrix_argmax_dir": "让负",
+     "post_draw_calib_probs": [
+      0.221479,
+      0.256028,
+      0.522493
+     ],
+     "final_probs": [
+      0.263059,
+      0.297608,
+      0.439333
+     ],
+     "final_argmax_dir": "让负",
+     "final_probs_no_pull": [
+      0.221479,
+      0.256028,
+      0.522493
+     ],
+     "final_argmax_dir_no_pull": "让负",
+     "matrix_sources": {
+      "shin": [
+       0.193828,
+       0.24125,
+       0.564923
+      ],
+      "power": [
+       0.243529,
+       0.276534,
+       0.479937
+      ],
+      "poisson": [
+       0.248886,
+       0.255318,
+       0.495796
+      ]
+     }
+    },
+    "plays": {
+     "score": {
+      "wdl": [
+       0.498,
+       0.267,
+       0.235
+      ],
+      "wdl_argmax_dir": "胜",
+      "main_dir": "大",
+      "high_dir": "小",
+      "judge_basis": "probability_gt_50",
+      "judge_line": 2.25,
+      "over_main_pct": 58.6,
+      "top3": [
+       [
+        "1-1",
+        13.5
+       ],
+       [
+        "1-0",
+        13.1
+       ],
+       [
+        "2-1",
+        10.5
+       ]
+      ],
+      "probs": {
+       "1-1": 0.135074,
+       "1-0": 0.131453,
+       "2-1": 0.105414,
+       "2-0": 0.09853,
+       "0-1": 0.086912,
+       "0-0": 0.083321,
+       "1-2": 0.066692,
+       "2-2": 0.052077,
+       "3-1": 0.048858,
+       "3-0": 0.045653,
+       "0-2": 0.039102,
+       "3-2": 0.021154,
+       "1-3": 0.01543,
+       "4-1": 0.01149,
+       "4-0": 0.010755,
+       "2-3": 0.010102,
+       "0-3": 0.007863,
+       "4-2": 0.004975,
+       "3-3": 0.004334,
+       "5-1": 0.002807
+      }
+     },
+     "total_goals": {
+      "main": "2球(26.8%)",
+      "top3": "2球:26.8% 3球:23.0% 1球:20.6%",
+      "probs_sum_pct": 100.0,
+      "fusion_weight": 0.586,
+      "probs": {
+       "0球": 0.076132,
+       "1球": 0.205792,
+       "2球": 0.268465,
+       "3球": 0.229958,
+       "4球": 0.131173,
+       "5球": 0.059939,
+       "6球": 0.019844,
+       "7+球": 0.008697
+      }
+     },
+     "half_full": {
+      "main": "胜胜(29.5%)",
+      "top3": "胜胜:29.5 平胜:18.6 平平:17.3",
+      "ft_dir": "胜",
+      "probs_sum_pct": 100.0,
+      "probs": {
+       "胜胜": 0.294963,
+       "胜平": 0.041716,
+       "胜负": 0.009619,
+       "平胜": 0.186004,
+       "平平": 0.173139,
+       "平负": 0.101607,
+       "负胜": 0.018707,
+       "负平": 0.039765,
+       "负负": 0.134481
+      }
+     },
+     "goals": {
+      "over_under": "大",
+      "over_under_basis": "probability_gt_50",
+      "over_under_line": 2.25,
+      "over_under_expected": 2.5,
+      "over_under_by_expected": "大",
+      "xg_source": "shots_proxy",
+      "using_xg": false
+     },
+     "lambda_stages": {
+      "pre_ttg": [
+       1.3519,
+       0.8678
+      ],
+      "post_ttg": [
+       1.5651,
+       1.0047
+      ],
+      "after_bias": [
+       1.5378,
+       0.9872
+      ],
+      "market_goal_line": 2.25
+     }
+    },
+    "self_check": {
+     "prob_sum_pct": {
+      "HAD": 100.0,
+      "HHAD": 100.0,
+      "HHAD_matrix": 100.1,
+      "score_wdl": 100.0,
+      "total_goals": 100.0,
+      "half_full": 100.0
+     },
+     "argmax": {
+      "HAD": "胜",
+      "HAD_decided": "胜",
+      "score_wdl": "胜",
+      "HHAD": "让负",
+      "HHAD_matrix": "让负",
+      "half_full_FT": "胜"
+     },
+     "conflicts": [],
+     "rules_applied": 1,
+     "plays_recorded": [
+      "goals",
+      "half_full",
+      "lambda_stages",
+      "score",
+      "total_goals"
+     ],
+     "complete": true
+    }
+   },
+   "consistency_alerts": []
   },
   "周一004": {
    "HAD": {
@@ -2260,727 +2952,6 @@
     }
    },
    "consistency_alerts": []
-  },
-  "周一003": {
-   "HAD": {
-    "dir": "胜",
-    "odds": 1.87,
-    "conf": "★★★",
-    "conf_hit_rate": 47.4,
-    "p": "47%/29%/24%",
-    "draw_odds": 3.1,
-    "had_open": true,
-    "draw_override": false,
-    "market_first": {
-     "enabled": true,
-     "lambda_model": 0.5,
-     "policies": [
-      "市场锚λ=0.5(dq基础0.4,分歧5.2pp)"
-     ],
-     "fav_dir": "胜",
-     "model_probs_pre": [
-      0.4483,
-      0.2998,
-      0.2519
-     ],
-     "lambda_base": 0.4,
-     "divergence_pp": 5.2
-    },
-    "prob_argmax_dir": "胜",
-    "prob_argmax_prob": 47.4,
-    "dir_matches_prob_argmax": true,
-    "dir_reason": null
-   },
-   "HHAD": {
-    "dir": "让负",
-    "handicap": -1.0,
-    "odds": 1.68,
-    "conf": "★★★½",
-    "conf_hit_rate": 44.1,
-    "p": "26%/30%/44%",
-    "poisson": "18.9/23.2/57.9",
-    "argmax_dir": "让负",
-    "argmax_idx": 2,
-    "draw_coverage": false
-   },
-   "shadow": null,
-   "diagnostics": null,
-   "kelly": {
-    "HAD": {
-     "stake_pct": 0.0,
-     "ev": -2.8,
-     "value": false,
-     "pool_margin": 0.12206
-    },
-    "HHAD": {
-     "stake_pct": 0.0,
-     "ev": -6.5,
-     "value": false,
-     "pool_margin": 0.122311
-    }
-   },
-   "data_quality": {
-    "score": 64,
-    "quality": "中",
-    "details": "HAD✓ HHAD✓ 欧指✗ 近况△统计△ 大小✓ 初赔三盘✓"
-   },
-   "difficulty": 58.8,
-   "model_agreement": 1.0,
-   "js_agreement": 0.991,
-   "score": {
-    "top3": "1-1:14.0 1-0:13.0 2-1:10.1",
-    "high_top3": "1-1:14.0 1-0:13.0 2-1:10.1",
-    "wdl": "42.1/29.0/28.9",
-    "main_dir": "大",
-    "high_dir": "小",
-    "market_gl_str": "2/2.5",
-    "over_main": 55.2,
-    "over_low": 55.2,
-    "over_high": 32.1,
-    "judge_basis": "probability_gt_50",
-    "judge_line": 2.25,
-    "crs_market_used": true,
-    "judge_basis_note": "概率口径: P(总进球>盘口线2/2.5)=55.2%, >50%判大; goals.over_under已统一为本口径(P5), 期望口径见over_under_by_expected"
-   },
-   "lam": "1.3/1.1",
-   "lam_calibration": {
-    "recalibrated": false,
-    "original": null,
-    "calibrated": null,
-    "reason": "无冲突"
-   },
-   "goals": {
-    "home_expected": 1.3,
-    "away_expected": 1.1,
-    "home_recent": "0.8/0.3",
-    "away_recent": "1.0/0.8",
-    "total_expected": 2.4,
-    "over_under": "大",
-    "over_under_basis": "probability_gt_50",
-    "over_under_line": 2.25,
-    "over_under_expected": 2.4,
-    "key_insight": "双方预期进球接近(主1.3:客1.1), 总2.4球偏大",
-    "home_xg": "1.4/1.1",
-    "away_xg": "1.2/1.4",
-    "xg_overperformance": "主-0.05/客+0.10",
-    "xg_cv_quality": 0.3,
-    "xg_source": "shots_proxy",
-    "using_xg": false,
-    "over_under_by_expected": "大"
-   },
-   "half_full": {
-    "main": "胜胜(27.0%)",
-    "top3": "胜胜:27.0 平平:18.1 平胜:17.7",
-    "recalibrated": false,
-    "market_used": true,
-    "transition_used": false,
-    "ht_ratio_source": "team"
-   },
-   "total_goals": {
-    "main": "2球(26.9%)",
-    "top3": "2球:26.9% 3球:23.0% 1球:21.3%",
-    "market_used": true,
-    "team_profile_used": true
-   },
-   "market_gl_source": "500.com初赔(16家)",
-   "initial_gl": 2.25,
-   "ev": [
-    "HAD 1.87/3.1/3.55→胜@1.87",
-    "HHAD -1.0 4.0/3.4/1.68→让负",
-    "500:2.04/3.31/3.37 Δ→(0.00)(初2.04/3.19/3.39)",
-    "主:DWWDWL",
-    "HAD(胜)≠HHAD(让负)弱一致(险胜)",
-    "H2H(衰减): 0.0W-0.8D-0.9L(原始2场, 主胜率0%)",
-    "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
-    "模型校准未应用(45-55%): 缺少总样本数, 无法校验门槛",
-    "客队近况滑坡(severity=0.7), λ_a×0.91",
-    "交锋压制(主胜率16%, n=10), λ_h×0.95 λ_a×1.05",
-    "排名差+2(主5vs客7) 第?轮 (<6轮/轮次未知, 乘子禁用)",
-    "DCλ混合(市场1.47/0.93 + DC0.56/0.91 → 1.15/0.92)",
-    "总λ低估修正(Ultra13.7): λ总2.07→2.42(+0.35球, 128场标定)",
-    "P-D总进球偏差修正: λ总 2.42→2.38 (在线偏差-0.04球)",
-    "初终赔变动校准: 主不变,平不变,客不变 → 主+3.0pp,客+3.0pp",
-    "矛盾信号: HHAD自信度更高(<-5pp) (HAD准确率42.3%, HHAD可靠度31%)",
-    "[xG] λ使用proxy占位符(射门代理，非真实Understat)(质量0.30)"
-   ],
-   "initial": {
-    "ouzhi_init": "2.04/3.19/3.39",
-    "ouzhi_now": "2.04/3.31/3.37",
-    "ouzhi_n": 2,
-    "yazhi_init": "-0.25",
-    "yazhi_now": "-0.50",
-    "dx_init": "-2.25",
-    "dx_now": "-2.25"
-   },
-   "cross_market": {
-    "market_inputs": {
-     "had_odds": [
-      1.87,
-      3.1,
-      3.55
-     ],
-     "hhad_odds": [
-      4.0,
-      3.4,
-      1.68
-     ],
-     "hhad_probs": [
-      0.2609144333487726,
-      0.2980186562190158,
-      0.4410669104322116
-     ],
-     "margins": {
-      "HAD": 0.12206010963929947,
-      "HHAD": 0.12231100184388444
-     },
-     "had_open": true
-    },
-    "top3": [
-     {
-      "opt": "HAD胜平双选",
-      "mkt": "HAD双选",
-      "prob": 76.0,
-      "odds": 2.33,
-      "ev": -11.4
-     },
-     {
-      "opt": "HHAD让平让负双选",
-      "mkt": "HHAD双选",
-      "prob": 73.9,
-      "odds": 2.37,
-      "ev": -12.3
-     },
-     {
-      "opt": "HAD胜负双选",
-      "mkt": "HAD双选",
-      "prob": 71.4,
-      "odds": 2.43,
-      "ev": -13.1
-     }
-    ],
-    "primary_bet": {
-     "market": "HAD",
-     "option": "HAD胜",
-     "prob": 47.4,
-     "odds": 1.87,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -11.3,
-     "kelly_pct": 0.0,
-     "value": false,
-     "selection_type": "真单选",
-     "coverage": "胜",
-     "cost_advantage": null
-    },
-    "hhad_primary_bet": {
-     "market": "HHAD",
-     "option": "HHAD让负",
-     "prob": 44.1,
-     "odds": 1.68,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -25.9,
-     "kelly_pct": 0.0,
-     "value": false,
-     "selection_type": "伪单选",
-     "coverage": "平+负",
-     "cost_advantage": "2元覆盖HAD平负双选(4元), 省一半成本"
-    },
-    "wdl_picks": [
-     {
-      "market": "HAD",
-      "option": "HAD胜",
-      "prob": 47.4
-     },
-     {
-      "market": "HHAD",
-      "option": "HHAD让负",
-      "prob": 44.1
-     }
-    ],
-    "let_draw_rec": {
-     "market": "HHAD",
-     "option": "HHAD让平",
-     "prob": 29.8,
-     "odds": 3.4,
-     "odds_detail": "3.4",
-     "ev_pct": 1.3,
-     "let_draw_direct": true,
-     "direction": "让平",
-     "desc": "让平直推: 模型对让平(恰好1球差)给出独立推荐"
-    },
-    "draw_attention": null,
-    "draw_window_hhad_priority": false,
-    "double_recommend": {
-     "market": "HAD双选",
-     "option": "HAD胜平双选",
-     "prob": 76.0,
-     "odds": 2.33,
-     "odds_detail": "1.87/3.1",
-     "bets": 2,
-     "cost": 4,
-     "ev_pct": -11.4,
-     "kelly_pct": 0.0,
-     "value": false,
-     "direction": "主队不败",
-     "parallel": true
-    },
-    "double_parallel_output": true,
-    "pure_direction_bet": {
-     "market": "HAD",
-     "option": "HAD胜",
-     "prob": 47.4,
-     "odds": 1.87,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -11.3,
-     "kelly_pct": 0.0,
-     "value": false,
-     "selection_type": "真单选",
-     "coverage": "胜",
-     "cost_advantage": null
-    },
-    "primary_mode": "prob",
-    "pass_risk": {
-     "prob": 23.0,
-     "level": "中",
-     "desc": "主队赢恰好1球概率23%，穿盘风险中等，让平有可能",
-     "let_draw_hotspot": false
-    },
-    "margin_dist": {
-     "win_2plus": 19.6,
-     "win_1": 23.0,
-     "draw": 27.5,
-     "lose": 29.8
-    },
-    "insight": "[命中优先]主推HAD胜@1.87(P=47.4%,EV=-11.3%)。HHAD主推HHAD让负@1.68(P=44.1%,EV=-25.9%)。双选并列主推HAD胜平双选@2.33(P=76.0%,EV=-11.4%,平局盲区覆盖)。EV参考: HHAD让胜(EV=4.4%)比主推高16%, 命中率优先选概率最高。主队赢恰好1球概率23%，穿盘风险中等，让平有可能。让平直推@3.4(P=30%,EV=+1%,历史让平率≈25%;P=30%≥28%强信号)。赢1球(23%)>赢2+球(20%),小胜概率大。客队不败:HAD平负双选高8% 主队不败:HAD胜平双选高50%"
-   },
-   "historical_feedback": {
-    "overall_rate": 55.1,
-    "sample_size": 305,
-    "league_rate": 59.6,
-    "league_samples": 8,
-    "league_ci": "34%-85%",
-    "direction_rate": 55.9,
-    "direction_samples": 195,
-    "direction_ci": "49%-63%",
-    "odds_range_rate": 52.1,
-    "odds_range_samples": 129,
-    "odds_range_ci": "44%-60%",
-    "recommendation": "历史规律正常(贝叶斯)"
-   },
-   "sporttery_pools": {
-    "ttg": [
-     {
-      "option": "2球",
-      "odds": 3.15,
-      "prob": 26.9,
-      "ev_pct": -15.4,
-      "margin": 20.3
-     },
-     {
-      "option": "3球",
-      "odds": 3.65,
-      "prob": 23.0,
-      "ev_pct": -15.9,
-      "margin": 20.3
-     },
-     {
-      "option": "1球",
-      "odds": 4.1,
-      "prob": 21.3,
-      "ev_pct": -12.6,
-      "margin": 20.3
-     }
-    ],
-    "hafu": [
-     {
-      "option": "胜胜",
-      "odds": 3.05,
-      "prob": 27.0,
-      "ev_pct": -17.8,
-      "margin": 20.3
-     },
-     {
-      "option": "平平",
-      "odds": 4.8,
-      "prob": 18.1,
-      "ev_pct": -12.9,
-      "margin": 20.3
-     },
-     {
-      "option": "平胜",
-      "odds": 4.5,
-      "prob": 17.7,
-      "ev_pct": -20.2,
-      "margin": 20.3
-     }
-    ],
-    "crs": [
-     {
-      "option": "1-1",
-      "odds": 5.5,
-      "prob": 14.0,
-      "ev_pct": -23.0,
-      "margin": 30.7
-     },
-     {
-      "option": "1-0",
-      "odds": 5.8,
-      "prob": 13.0,
-      "ev_pct": -24.6,
-      "margin": 30.7
-     },
-     {
-      "option": "2-1",
-      "odds": 6.75,
-      "prob": 10.1,
-      "ev_pct": -31.8,
-      "margin": 30.7
-     }
-    ]
-   },
-   "v611_flags": {
-    "xg_opponent_adjusted": true,
-    "away_slump": true,
-    "h2h_suppression": true,
-    "dc_lambda_blend": true,
-    "ttg_bias_adj": true,
-    "market_first": true
-   },
-   "market_divergence": null,
-   "bookmaker_intent": {
-    "tier": "neutral",
-    "tier_label": "中性",
-    "conf_delta": 0.0,
-    "tier_delta": 0,
-    "market_div_pp": 0.5,
-    "market_penalty": 0.0,
-    "model_dir": "胜",
-    "fav_dir": "胜",
-    "drop_dir": null,
-    "rise_dir": null,
-    "drop_rel_pct": 0.0,
-    "rise_rel_pct": 0.0,
-    "model_move_rel_pct": 0.0,
-    "draw_compressed": false,
-    "draw_drop_pct": 0.0,
-    "note": "三方向变动均<1%, 无有效资金信号"
-   },
-   "cup_leg_penalty": null,
-   "xg_data": {
-    "home": {
-     "avg_xg_for": 1.35,
-     "avg_xg_against": 1.06,
-     "avg_ppda": null,
-     "avg_opp_ppda": null,
-     "pressure_index": null,
-     "ppda_diff_vs_opp": null,
-     "ppda_stability": 0.5,
-     "overperformance": -0.05,
-     "cv_quality": 0.3,
-     "cv_quality_raw": 0.716,
-     "shot_share": 1.0,
-     "n_games": 40,
-     "small_sample": false,
-     "xg_kind": "shots_proxy",
-     "has_xg": false,
-     "is_proxy": true,
-     "league_filtered": true
-    },
-    "away": {
-     "avg_xg_for": 1.25,
-     "avg_xg_against": 1.44,
-     "avg_ppda": null,
-     "avg_opp_ppda": null,
-     "pressure_index": null,
-     "ppda_diff_vs_opp": null,
-     "ppda_stability": 0.5,
-     "overperformance": 0.1,
-     "cv_quality": 0.3,
-     "cv_quality_raw": 0.755,
-     "shot_share": 1.0,
-     "n_games": 40,
-     "small_sample": false,
-     "xg_kind": "shots_proxy",
-     "has_xg": false,
-     "is_proxy": true,
-     "league_filtered": true
-    },
-    "cv_quality_avg": 0.3
-   },
-   "prob_state": {
-    "version": "p1",
-    "match_num": "周一003",
-    "had": {
-     "model_pre_anchor": [
-      0.44831,
-      0.299764,
-      0.251927
-     ],
-     "market_anchor": [
-      0.500002,
-      0.271972,
-      0.228026
-     ],
-     "anchor_lambda_model": 0.5,
-     "anchor_fav_dir": "胜",
-     "final": [
-      0.474156,
-      0.285868,
-      0.239976
-     ],
-     "final_argmax_dir": "胜",
-     "decided_dir": "胜",
-     "draw_calib_in": [
-      0.427289,
-      0.332597,
-      0.240114
-     ],
-     "draw_calib_out": [
-      0.44831,
-      0.299764,
-      0.251927
-     ],
-     "sources": {
-      "market": [
-       0.510378,
-       0.286353,
-       0.203269
-      ],
-      "power": [
-       0.4388,
-       0.295465,
-       0.265734
-      ],
-      "poisson": [
-       0.408014,
-       0.311901,
-       0.280085
-      ],
-      "elo": [
-       0.537476,
-       0.23841,
-       0.224114
-      ]
-     },
-     "weights_raw": [
-      2.994,
-      2.1,
-      0.18,
-      0.491
-     ],
-     "posterior_ci": {
-      "ci_95": [
-       [
-        0.4461,
-        0.5214
-       ],
-       [
-        0.253,
-        0.3212
-       ],
-       [
-        0.1975,
-        0.2608
-       ]
-      ],
-      "n_eff": 675.58,
-      "method": "dirichlet_from_4_sources"
-     }
-    },
-    "rules": [
-     {
-      "name": "hhad_reliability_pull",
-      "stage": "hhad",
-      "before_idx": 2,
-      "after_idx": 2,
-      "before_dir": "让负",
-      "after_dir": "让负",
-      "reason": "HHAD可靠性0.31<0.5→削弱主项",
-      "extra": null
-     }
-    ],
-    "hhad": {
-     "matrix_probs": [
-      0.189,
-      0.232,
-      0.579
-     ],
-     "matrix_argmax_dir": "让负",
-     "post_draw_calib_probs": [
-      0.219334,
-      0.256439,
-      0.524227
-     ],
-     "final_probs": [
-      0.260914,
-      0.298019,
-      0.441067
-     ],
-     "final_argmax_dir": "让负",
-     "final_probs_no_pull": [
-      0.219334,
-      0.256439,
-      0.524227
-     ],
-     "final_argmax_dir_no_pull": "让负",
-     "matrix_sources": {
-      "shin": [
-       0.193828,
-       0.24125,
-       0.564923
-      ],
-      "power": [
-       0.243529,
-       0.276534,
-       0.479937
-      ],
-      "poisson": [
-       0.180036,
-       0.268426,
-       0.551538
-      ]
-     }
-    },
-    "plays": {
-     "score": {
-      "wdl": [
-       0.421,
-       0.29,
-       0.289
-      ],
-      "wdl_argmax_dir": "胜",
-      "main_dir": "大",
-      "high_dir": "小",
-      "judge_basis": "probability_gt_50",
-      "judge_line": 2.25,
-      "over_main_pct": 55.2,
-      "top3": [
-       [
-        "1-1",
-        14.0
-       ],
-       [
-        "1-0",
-        13.0
-       ],
-       [
-        "2-1",
-        10.1
-       ]
-      ],
-      "probs": {
-       "1-1": 0.13992,
-       "1-0": 0.130201,
-       "2-1": 0.101272,
-       "0-1": 0.0963,
-       "0-0": 0.091098,
-       "2-0": 0.090979,
-       "1-2": 0.07124,
-       "2-2": 0.051849,
-       "0-2": 0.045351,
-       "3-1": 0.04344,
-       "3-0": 0.038969,
-       "3-2": 0.019213,
-       "1-3": 0.017707,
-       "2-3": 0.010653,
-       "0-3": 0.010326,
-       "4-1": 0.008308,
-       "4-0": 0.007327,
-       "3-3": 0.00402,
-       "4-2": 0.003633,
-       "1-4": 0.003015
-      }
-     },
-     "total_goals": {
-      "main": "2球(26.9%)",
-      "top3": "2球:26.9% 3球:23.0% 1球:21.3%",
-      "probs_sum_pct": 100.0,
-      "fusion_weight": 0.586,
-      "probs": {
-       "0球": 0.082483,
-       "1球": 0.213164,
-       "2球": 0.268624,
-       "3球": 0.230348,
-       "4球": 0.126579,
-       "5球": 0.055306,
-       "6球": 0.01692,
-       "7+球": 0.006576
-      }
-     },
-     "half_full": {
-      "main": "胜胜(27.0%)",
-      "top3": "胜胜:27.0 平平:18.1 平胜:17.7",
-      "ft_dir": "胜",
-      "probs_sum_pct": 100.0,
-      "probs": {
-       "胜胜": 0.269569,
-       "胜平": 0.041855,
-       "胜负": 0.01058,
-       "平胜": 0.177311,
-       "平平": 0.181443,
-       "平负": 0.111908,
-       "负胜": 0.016649,
-       "负平": 0.040769,
-       "负负": 0.149916
-      }
-     },
-     "goals": {
-      "over_under": "大",
-      "over_under_basis": "probability_gt_50",
-      "over_under_line": 2.25,
-      "over_under_expected": 2.4,
-      "over_under_by_expected": "大",
-      "xg_source": "shots_proxy",
-      "using_xg": false
-     },
-     "lambda_stages": {
-      "pre_ttg": [
-       1.1507,
-       0.9205
-      ],
-      "post_ttg": [
-       1.3451,
-       1.0761
-      ],
-      "after_bias": [
-       1.3202,
-       1.0562
-      ],
-      "market_goal_line": 2.25
-     }
-    },
-    "self_check": {
-     "prob_sum_pct": {
-      "HAD": 100.0,
-      "HHAD": 100.0,
-      "HHAD_matrix": 100.0,
-      "score_wdl": 100.0,
-      "total_goals": 100.0,
-      "half_full": 100.0
-     },
-     "argmax": {
-      "HAD": "胜",
-      "HAD_decided": "胜",
-      "score_wdl": "胜",
-      "HHAD": "让负",
-      "HHAD_matrix": "让负",
-      "half_full_FT": "胜"
-     },
-     "conflicts": [],
-     "rules_applied": 1,
-     "plays_recorded": [
-      "goals",
-      "half_full",
-      "lambda_stages",
-      "score",
-      "total_goals"
-     ],
-     "complete": true
-    }
-   },
-   "consistency_alerts": []
   }
  },
  "engine_version": "Ultra 13.16+opt",
@@ -2998,20 +2969,27 @@
     "h2h": "2胜0和5负"
    }
   },
-  "周一004": {
-   "shuju": {
-    "recommendation": "波尔图",
-    "h2h": "6胜1和1负"
-   }
-  },
   "周一003": {
    "shuju": {
     "recommendation": "吉维森特",
     "h2h": "0胜5和5负"
    }
+  },
+  "周一004": {
+   "shuju": {
+    "recommendation": "波尔图",
+    "h2h": "6胜1和1负"
+   }
   }
  },
- "history": [],
+ "history": [
+  {
+   "saved_at": "2026-12-26 18:28:10",
+   "mode": "predict",
+   "match_count": 4,
+   "archived_at": "2026-12-26 19:50:55"
+  }
+ ],
  "batch_status": {
   "mode": "predict",
   "requested": null,
