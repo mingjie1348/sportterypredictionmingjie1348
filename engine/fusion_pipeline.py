@@ -189,7 +189,10 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             pass
 
     # 升级2: 赔率→概率 isotonic 校准
-    if mu and upgrades and upgrades.get('odds_calibration') and upg_params and upg_params.get('odds_calibrator'):
+    # 仅 HAD 三项开盘时应用: 校准器由去水市场概率训练, HAD 未开盘时输入不在
+    # 同一分布域(且无市场锚), 外推只会引入失真。
+    if (_triple_ok(had) and mu and upgrades and upgrades.get('odds_calibration')
+            and upg_params and upg_params.get('odds_calibrator')):
         try:
             p1_w, p1_d, p1_l = mu.apply_odds_calibrator(
                 [p1_w, p1_d, p1_l], upg_params['odds_calibrator'])

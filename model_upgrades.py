@@ -169,17 +169,59 @@ def fit_odds_calibrator(db_path=HISTORY_DB, min_samples=None):
     return out
 
 
+_ODDS_CALIB_ORDER_EPS = 1e-6
+
+
 def apply_odds_calibrator(probs, calib):
-    """对 [w,d,l] 概率逐类校准后重新归一化"""
+    """对 [w,d,l] 概率逐类校准后重新归一化 (保序)。
+
+    三类各自拟合的 isotonic 曲线在样本稀疏区是阶梯平台, 相互之间会交叉:
+    训练集 1074 条里有 341 条 (31.8%) 出现 "输入 h>a 但输出 out_h<out_a" 的
+    排序颠倒 (如 [0.359,0.313,0.328] → [0.277,0.322,0.401])。排序被颠倒会
+    触发下游 lambda_direction_conflict, 把 λ 主客方向整个翻转。
+
+    修复: 按输入概率降序对校准输出做非增 PAV 池化 (保序投影), 保证输出排序
+    与输入一致; 再对池化结果叠加严格递减的 1e-6 量级微扰 (eps*(2-pos)), 让
+    下游严格不等式 (p1_w > p1_l) 不会把"校准后无区分"误判为方向冲突; 最后归一化。
+    """
     if not calib:
         return probs
-    out = []
+    raw = []
     for i, cls in enumerate('hda'):
         iso = Isotonic()
         iso.xs, iso.ys = calib[cls]['xs'], calib[cls]['ys']
-        out.append(iso.predict(probs[i]))
-    s = sum(out)
-    return [p / s for p in out] if s > 0 else probs
+        raw.append(iso.predict(probs[i]))
+    # 三类全被曲线压到 0 时无校准信息, 退回输入
+    if sum(raw) <= 0:
+        return probs
+
+    order = sorted(range(3), key=lambda i: (-probs[i], i))
+    # 输入降序 → 对校准输出做非增 PAV 池化 (权重取输入概率)
+    blocks = []  # [sum(w*y), sum(w), start, end]
+    for pos, idx in enumerate(order):
+        w = max(float(probs[idx]), 1e-9)
+        blocks.append([raw[idx] * w, w, pos, pos])
+        while (len(blocks) > 1 and
+               blocks[-2][0] / blocks[-2][1] < blocks[-1][0] / blocks[-1][1] - 1e-12):
+            b = blocks.pop()
+            blocks[-1][0] += b[0]
+            blocks[-1][1] += b[1]
+            blocks[-1][3] = b[3]
+
+    v_ordered = [0.0] * 3
+    for swy, sw, s, e in blocks:
+        v = swy / sw
+        for pos in range(s, e + 1):
+            v_ordered[pos] = v
+    # v_ordered 非增; eps*(2-pos) 严格递减且 nonnegative (末位 +0) → 合成序列严格递减
+    eps = _ODDS_CALIB_ORDER_EPS
+    out_ordered = [v_ordered[pos] + eps * (2 - pos) for pos in range(3)]
+
+    res = [0.0] * 3
+    for pos, idx in enumerate(order):
+        res[idx] = max(out_ordered[pos], 0.0)
+    s = sum(res)
+    return [p / s for p in res] if s > 0 else probs
 
 
 # ======================================================================
