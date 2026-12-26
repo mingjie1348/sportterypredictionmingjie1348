@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-26T10:29:11+00:00",
+  "generated_at": "2026-12-26T10:31:03+00:00",
   "api_ok": true,
   "error": null,
-  "source": "sporttery",
+  "source": "500.com",
   "batches": [
     {
       "num_date": "261228",
@@ -35,8 +35,9 @@
     {
       "num_date": "261226",
       "weekday": "周六",
-      "n_matches": 16,
+      "n_matches": 17,
       "match_keys": [
+        "周六001",
         "周六002",
         "周六003",
         "周六004",

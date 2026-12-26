@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-25 16:43:18",
+ "generated_at": "2026-12-26 10:37:33",
  "min_n": 50,
  "steps": {
   "trap_stats": {
@@ -12,7 +12,7 @@
    },
    "stderr_tail": "",
    "stdout_tail": "",
-   "elapsed_s": 0.0
+   "elapsed_s": 0.1
   },
   "shadow_ab": {
    "ok": false,
