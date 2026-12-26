@@ -469,7 +469,8 @@ def _load_historical_games(db_path=HISTORICAL_ODDS_DB):
             games.append((str(home), str(away), int(hs), int(as_), d))
         except Exception:
             continue
-    games.sort(key=lambda g: g[4])
+    # 全字段确定性排序: 保证 SQLite 与 Parquet 湖仓双后端逐项可复现
+    games.sort(key=lambda g: (g[4], g[0], g[1], g[2], g[3]))
     return games
 
 
@@ -492,8 +493,12 @@ def _dc_holdout_ll(model, games):
 
 
 def dc_mle_fit(db_path=HISTORICAL_ODDS_DB, min_samples=None, iters=30,
-               xi_grid=(0.0045, 0.0065, 0.009, 0.012), holdout_frac=0.2):
+               xi_grid=(0.0045, 0.0065, 0.009, 0.012), holdout_frac=0.2,
+               games=None):
     """P-A: DC 攻防强度时间衰减 MLE — historical_matches 全量库 + ξ 样本外网格选优。
+
+    games: 可选外部注入 [(home, away, hs, as_, date)], 用于从 Parquet 湖仓等
+           扫描型数据源重训; 为 None 时保持原 SQLite 读路径不变。
 
     与 dc_ratio_fit (回退路径) 的差异:
       1) 数据源: sporttery_history.matches (~1k场/90队) → historical_matches (8k+场/61联赛)
@@ -506,7 +511,7 @@ def dc_mle_fit(db_path=HISTORICAL_ODDS_DB, min_samples=None, iters=30,
     附 'xi'/'holdout_ll'/'src' 元信息; 库缺失/样本不足返回 None (上游回退)。
     """
     min_samples = min_samples or MIN_SAMPLES['dc_fit']
-    games = _load_historical_games(db_path)
+    games = games if games is not None else _load_historical_games(db_path)
     if len(games) < min_samples:
         return None
 
@@ -758,15 +763,18 @@ def calibrated_confidence(delta, calib):
 # ======================================================================
 # 统一训练入口 (离线/定时调用)
 # ======================================================================
-def train_all(verbose=True):
-    """重训全部数据驱动参数并保存。样本不足的项自动跳过并保留回退。"""
+def train_all(verbose=True, dc_games=None):
+    """重训全部数据驱动参数并保存。样本不足的项自动跳过并保留回退。
+
+    dc_games: 可选外部注入的 DC 赛果 (如从 Parquet 湖仓加载), 默认 SQLite。
+    """
     params = _load_params()
     calib = fit_odds_calibrator()
     if calib:
         params['odds_calibrator'] = calib
         if verbose:
             _log(f"赔率校准器已训练 (n={calib['n']})")
-    dc = dc_mle_fit()          # P-A: 优先 historical_matches 全量库 + ξ样本外选优
+    dc = dc_mle_fit(games=dc_games)  # P-A: 优先 historical_matches 全量库 + ξ样本外选优
     if not dc:
         dc = dc_ratio_fit()    # 回退: sporttery_history 旧库固定ξ
     if dc:
