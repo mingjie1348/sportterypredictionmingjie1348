@@ -47,6 +47,9 @@ from engine.math import shin_method                    # noqa: E402
 from engine.rule_gates import FORWARD_MIN_N           # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
+# 阶段②: 可选 Parquet 湖仓只读数据源 (默认仍走 SQLite, 零行为变化)
+_LAKE = None
+
 DB_PATH = os.path.join(os.environ.get('SPORTTERY_WORKSPACE', ROOT),
                        'predictions', 'historical_odds.db')
 REG_DB = os.path.join(os.environ.get('SPORTTERY_WORKSPACE', ROOT),
@@ -76,9 +79,18 @@ def _ro(path):
     return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
 
 
-def load_matches(limit=0):
+def _query(sql, params=()):
+    """统一只读查询入口: _LAKE 非空时走 Parquet 湖仓, 否则 SQLite。"""
+    if _LAKE is not None:
+        return [tuple(r.values()) for r in _LAKE.query(sql, params)]
     con = _ro(DB_PATH)
-    c = con.cursor()
+    try:
+        return con.execute(sql, params).fetchall()
+    finally:
+        con.close()
+
+
+def load_matches(limit=0):
     sql = """SELECT id, match_date, league, home_team, away_team,
                     home_score, away_score, sp_had_h, sp_had_d, sp_had_a
              FROM historical_matches
@@ -86,28 +98,23 @@ def load_matches(limit=0):
              ORDER BY match_date, id"""
     if limit:
         sql += f' LIMIT {int(limit)}'
-    c.execute(sql)
-    rows = c.fetchall()
+    rows = _query(sql)
     matches = []
     for (mid, d, lg, h, a, hs, as_, oh, od, oa) in rows:
         matches.append({'id': mid, 'date': d, 'league': lg, 'home': h, 'away': a,
                         'hs': hs, 'as': as_, 'total': int(hs) + int(as_),
                         'had': (oh, od, oa)})
-    con.close()
     return matches
 
 
 def load_ttg_odds():
     """每场取 MAX(seq) 的 TTG 快照 → {0..7: odds}; 与 fetch_sporttery_fixed_bonus 同口径(仅 o>1)"""
-    con = _ro(DB_PATH)
-    c = con.cursor()
-    c.execute("""SELECT match_db_id, seq, ttg_data FROM odds_change_history
+    rows = _query("""SELECT match_db_id, seq, ttg_data FROM odds_change_history
                  WHERE odds_type='ttg' AND ttg_data IS NOT NULL AND ttg_data != ''
                  ORDER BY match_db_id, seq""")
     last = {}
-    for mid, seq, raw in c.fetchall():
+    for mid, seq, raw in rows:
         last[mid] = raw
-    con.close()
     out = {}
     for mid, raw in last.items():
         try:
@@ -129,58 +136,54 @@ def load_ttg_odds():
 
 def load_team_xg():
     """team_xg → {team: [(date, league, xg_for, xg_against, gf, ga, ppda_for, ppda_against)]}"""
-    con = _ro(DB_PATH)
-    c = con.cursor()
-    c.execute("""SELECT home_team, away_team, match_date, league,
-                        home_xg, away_xg, home_goals, away_goals,
-                        home_ppda, away_ppda, is_result
-                 FROM team_xg
-                 WHERE home_xg IS NOT NULL AND away_xg IS NOT NULL
-                   AND home_goals IS NOT NULL AND away_goals IS NOT NULL""")
+    rows = _query("""SELECT home_team, away_team, match_date, league,
+                            home_xg, away_xg, home_goals, away_goals,
+                            home_ppda, away_ppda, is_result
+                     FROM team_xg
+                     WHERE home_xg IS NOT NULL AND away_xg IS NOT NULL
+                       AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+                     ORDER BY match_date, home_team, away_team""")
     idx = defaultdict(list)
-    for (h, a, d, lg, hx, ax, hg, ag, hp, ap, isr) in c.fetchall():
+    for (h, a, d, lg, hx, ax, hg, ag, hp, ap, isr) in rows:
         if isr is not None and not isr:
             continue
         idx[h].append((d, lg, float(hx), float(ax), hg, ag, hp, ap))
         idx[a].append((d, lg, float(ax), float(hx), ag, hg, ap, hp))
-    con.close()
     for t in idx:
-        idx[t].sort(key=lambda r: r[0])
+        idx[t].sort(key=lambda r: (r[0], r[1], r[2], r[3], r[4], r[5],
+                                   str(r[6]), str(r[7])))
     return idx
 
 
 def load_rolling():
     """team_rolling_stats(post) → {team: [(date, sporttery_id, gf, ga, games, wr, form)]} 升序"""
-    con = _ro(DB_PATH)
-    c = con.cursor()
-    c.execute("""SELECT team_name, match_date, sporttery_match_id,
-                        avg_gf_overall_post, avg_ga_overall_post, games_total_post,
-                        form_wr_post, form_string_post
-                 FROM team_rolling_stats
-                 WHERE avg_gf_overall_post IS NOT NULL""")
+    rows = _query("""SELECT team_name, match_date, sporttery_match_id,
+                            avg_gf_overall_post, avg_ga_overall_post, games_total_post,
+                            form_wr_post, form_string_post
+                     FROM team_rolling_stats
+                     WHERE avg_gf_overall_post IS NOT NULL
+                     ORDER BY team_name, match_date, sporttery_match_id""")
     idx = defaultdict(list)
-    for (t, d, sid, gf, ga, g, wr, form) in c.fetchall():
+    for (t, d, sid, gf, ga, g, wr, form) in rows:
         idx[t].append((d, str(sid or ''), gf, ga, g, wr, form))
-    con.close()
     for t in idx:
-        idx[t].sort(key=lambda r: (r[0], r[1]))
+        idx[t].sort(key=lambda r: r[:6] + (str(r[6]),))
     return idx
 
 
 def load_league_maps():
     """复刻 v215_e2e._load_league_calibration 的联赛聚合部分 (只读)"""
-    con = _ro(DB_PATH)
-    c = con.cursor()
-    c.execute("""SELECT league, COUNT(*) n,
-                        ROUND(AVG(home_score + away_score), 4) ag,
-                        ROUND(AVG(home_score), 4) ahg,
-                        ROUND(AVG(away_score), 4) aag
-                 FROM historical_matches
-                 WHERE home_score IS NOT NULL
-                 GROUP BY league HAVING COUNT(*) >= 10""")
+    rows = _query("""SELECT league, COUNT(*) n,
+                            ROUND(AVG(home_score + away_score), 4) ag,
+                            ROUND(AVG(home_score), 4) ahg,
+                            ROUND(AVG(away_score), 4) aag
+                     FROM historical_matches
+                     WHERE home_score IS NOT NULL
+                     GROUP BY league HAVING COUNT(*) >= 10
+                     ORDER BY league""")
     home_adv = dict(LEAGUE_HOME_ADV_DEFAULT)
     gf_map, goals_map = {}, {}
-    for (lg, n, ag, ahg, aag) in c.fetchall():
+    for (lg, n, ag, ahg, aag) in rows:
         ahg = ahg if ahg and ahg > 0 else 1.3
         aag = aag if aag and aag > 0 else 1.3
         adv = round((ahg / aag) ** 0.5, 3)
@@ -189,8 +192,44 @@ def load_league_maps():
             home_adv[lg] = adv
             gf_map[lg] = round(ag / 2, 4)
             goals_map[lg] = ag
-    con.close()
     return gf_map, home_adv, goals_map
+
+
+def lake_parity_check(limit=0):
+    """阶段②: 逐个比对回测装载器在 SQLite 与 Parquet 湖仓上的输出。"""
+    global _LAKE
+    from storage.lake.datasets import compare_values
+    from storage.lake.query import LakeReader
+    from storage.lake.spec import SILVER_REL
+
+    loaders = [
+        ('load_matches', lambda: load_matches(limit)),
+        ('load_ttg_odds', load_ttg_odds),
+        ('load_team_xg', load_team_xg),
+        ('load_rolling', load_rolling),
+        ('load_league_maps', load_league_maps),
+    ]
+    all_ok = True
+    for name, fn in loaders:
+        _LAKE = None
+        sq = fn()
+        with LakeReader(os.path.join(ROOT, SILVER_REL)) as lake:
+            _LAKE = lake
+            dq = fn()
+        _LAKE = None
+        if isinstance(sq, defaultdict):
+            sq = dict(sq)
+        if isinstance(dq, defaultdict):
+            dq = dict(dq)
+        delta, diffs = compare_values(sq, dq)
+        ok = not diffs
+        all_ok &= ok
+        size = (len(sq) if isinstance(sq, (dict, list)) else 1)
+        print(f'[lake-parity] {name:<18} {"PASS" if ok else "FAIL"}  '
+              f'size={size}  max_delta={delta:.3g}  diffs={len(diffs)}')
+        for d in diffs[:5]:
+            print(f'  [DIFF] {d}')
+    return all_ok
 
 
 def _load_json(path):
@@ -752,6 +791,7 @@ def validate_verify_history(rows, pools_calib, league_pat):
 
 
 def main():
+    global _LAKE
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=0, help='只跑前 N 场(冒烟)')
     ap.add_argument('--check-parity', action='store_true')
@@ -760,14 +800,27 @@ def main():
     ap.add_argument('--json', action='store_true', help='配合 --xg-boost-ab 输出纯JSON')
     ap.add_argument('--bootstrap', type=int, default=1000)
     ap.add_argument('--min-pairs', type=int, default=FORWARD_MIN_N)
+    ap.add_argument('--lake', action='store_true', help='阶段②: 从 Parquet 湖仓只读加载回测数据')
+    ap.add_argument('--lake-parity', action='store_true',
+                    help='阶段②: 逐装载器比对 SQLite 与 Parquet 湖仓输出后退出')
     args = ap.parse_args()
     if args.bootstrap < 2 or args.min_pairs < 1:
         ap.error('bootstrap 必须 >=2，min-pairs 必须 >=1')
 
-    matches = load_matches(args.limit)
-    print(f'比赛样本: {len(matches)} 场 ({matches[0]["date"]} ~ {matches[-1]["date"]})', file=sys.stderr)
+    if args.lake_parity:
+        return 0 if lake_parity_check(args.limit) else 1
+    if args.lake:
+        import atexit
+        from storage.lake.query import LakeReader
+        from storage.lake.spec import SILVER_REL
+        _LAKE = LakeReader(os.path.join(ROOT, SILVER_REL))
+        atexit.register(_LAKE.close)
 
-    cache_tag = f'v4_{len(matches)}_{args.limit}'
+    matches = load_matches(args.limit)
+    print(f'比赛样本: {len(matches)} 场 ({matches[0]["date"]} ~ {matches[-1]["date"]})'
+          + (' [lake]' if args.lake else ''), file=sys.stderr)
+
+    cache_tag = f'v4_{len(matches)}_{args.limit}_{"lake" if args.lake else "sqlite"}'
     rows = None
     if not args.no_cache and os.path.exists(CACHE_PATH):
         try:
