@@ -63,6 +63,9 @@ renderData.json
 # (scheduler/run 日志、fetch 缓存、投注指南/验证报告/预测 PDF 等运行产物都不入库)
 outputs/*
 
+# Parquet 影子湖仓产物 (阶段①, 由 scripts/lake.py 可重复生成, 不入库)
+data/lake/
+
 # --- 运行时数据产物 (每次运行重写) ---
 predictions/league_calibration.json
 predictions/model_calibration.candidate.json
