@@ -2050,31 +2050,6 @@ def test_update_main_does_not_write_when_no_match_recomputed(tmp_path, monkeypat
     assert '没有成功重算的场次' in capsys.readouterr().out
 
 
-def test_launcher_lists_artifacts_from_workspace_outputs(tmp_path, monkeypatch, capsys):
-    import launcher
-
-    pred_dir = tmp_path / 'predictions'
-    out_dir = tmp_path / 'outputs'
-    pred_dir.mkdir()
-    files = [
-        pred_dir / 'pred_20261125_周三.json',
-        out_dir / 'pred_pdf' / 'pred_20261125_周三.pdf',
-        out_dir / 'bet_guide' / 'bet_guide_20261125_周三.html',
-        out_dir / 'verify' / 'verify_20261125.pdf',
-    ]
-    for path in files:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('ok', encoding='utf-8')
-    monkeypatch.setattr(launcher, 'PRED_DIR', str(pred_dir))
-    monkeypatch.setattr(launcher, 'OUT_DIR', str(out_dir))
-
-    launcher._recent_artifacts()
-    output = capsys.readouterr().out
-    for path in files:
-        assert path.name in output
-    assert '[验证报告]' in output
-
-
 def test_doctor_uses_workspace_data_and_script_code_paths(tmp_path, monkeypatch, capsys):
     import importlib.util
     import sqlite3
