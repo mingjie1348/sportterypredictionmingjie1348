@@ -192,13 +192,15 @@ jobs:
         run: python scripts/publish_site.py --json
 
       - name: Verify output
+        # 门户改为纯数据库设计: 数据载荷在 assets/data.json, index.html 仅作壳页面
         run: |
           test -f site/index.html
           test -f site/assets/app.js
+          test -f site/assets/data.json
           test -f site/.nojekyll
-          grep -q '"batches"' site/index.html
-          grep -q '"db"' site/index.html
-          grep -q '"analytics"' site/index.html
+          grep -q '"batches"' site/assets/data.json
+          grep -q '"db"' site/assets/data.json
+          grep -q '"analytics"' site/assets/data.json
           echo "portal files: $(find site -type f | wc -l)"
           test ! -d site/reports
           test "$(find site -type f -name '*.pdf' | wc -l)" -eq 0
