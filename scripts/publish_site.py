@@ -257,6 +257,18 @@ def _push_via_api(files, message):
         return False, f'GitHub API 降级失败: {type(exc).__name__} {str(exc)[:160]}'
 
 
+def _git_transport_available():
+    """快速探测 github.com:443 是否可达 (无代理直连场景), 避免 push 挂起两分钟。"""
+    import socket
+    if os.environ.get('HTTPS_PROXY') or os.environ.get('HTTP_PROXY') or os.environ.get('ALL_PROXY'):
+        return True  # 走代理时探测直连无意义, 交给 git 自行处理
+    try:
+        with socket.create_connection(('github.com', 443), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
 def _push(retries, files=None, message=None):
     """git push, 失败时指数退避重试; 仍不可达则降级 GitHub API。返回 (成功, 详情)。
 
@@ -266,6 +278,10 @@ def _push(retries, files=None, message=None):
     refspec = ['push', 'origin', 'HEAD:main'] if IN_CI else ['push', 'origin', 'main']
     # 网络阻断时避免每次 push 挂起两分钟: 10 秒无数据即判失败, 快速降级 API
     push_env = {'GIT_HTTP_LOW_SPEED_LIMIT': '1024', 'GIT_HTTP_LOW_SPEED_TIME': '10'}
+    if files is not None and not _git_transport_available():
+        print('[publish] github.com:443 不可达, 直接降级 GitHub Contents API 提交', file=sys.stderr)
+        ok, detail = _push_via_api(files, message or DEFAULT_MESSAGE)
+        return (True, f'api commit {detail}') if ok else (False, detail)
     last_err = ''
     for attempt in range(retries + 1):
         proc = _git(refspec, extra_env=push_env)
