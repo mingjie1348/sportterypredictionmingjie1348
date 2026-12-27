@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -65,13 +66,22 @@ def main(argv=None):
     parser.add_argument('--date', help='验证开盘日 (YYMMDD), 默认昨天')
     args = parser.parse_args(argv)
 
+    # 本地用户级 CJK 字体 (无需 sudo), 供 predict/verify 生成 PDF 时注册
+    font_dir = Path.home() / '.local' / 'share' / 'sportery-fonts'
+    if not os.environ.get('SPORTTERY_FONT_DIR') and font_dir.is_dir():
+        os.environ['SPORTTERY_FONT_DIR'] = str(font_dir)
+
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     log_path = LOG_DIR / f'bridge_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log'
+    orig_stdout, orig_stderr = sys.stdout, sys.stderr
     with open(log_path, 'a', encoding='utf-8') as log_fh:
-        sys.stdout = _Tee(sys.stdout, log_fh)
-        sys.stderr = _Tee(sys.stderr, log_fh)
-        print(f'[bridge] 日志: {log_path}', flush=True)
-        return _execute(args, py=sys.executable)
+        sys.stdout = _Tee(orig_stdout, log_fh)
+        sys.stderr = _Tee(orig_stderr, log_fh)
+        try:
+            print(f'[bridge] 日志: {log_path}', flush=True)
+            return _execute(args, py=sys.executable)
+        finally:
+            sys.stdout, sys.stderr = orig_stdout, orig_stderr
 
 
 def _execute(args, py):
