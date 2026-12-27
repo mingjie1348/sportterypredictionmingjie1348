@@ -1,15 +1,11 @@
-"""presentation — 表现层
+"""presentation — 纯数据展示格式化 (全数据模式)
 
-集中管理 PDF/HTML 报告生成与展示格式化。
+仅保留无文件输出的格式化与结果构建兼容层; 不生成 PDF/HTML 报告。
 """
 from .formatters import format_odds, format_pct, format_stars
-from .report_html import classify, generate_bet_guide, generate_verify_html
-from .report_pdf import gen_pred_pdf_main, gen_verify_pdf_main
 from .result_builder import build_match_result
 
 __all__ = [
     "format_stars", "format_odds", "format_pct",
-    "gen_pred_pdf_main", "gen_verify_pdf_main",
-    "generate_verify_html", "generate_bet_guide", "classify",
     "build_match_result",
 ]

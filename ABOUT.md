@@ -8,7 +8,7 @@
 
 本项目是一套**端到端、全自动**的竞彩足球预测引擎。核心设计原则是**以体彩为中心**：体彩（sporttery.cn）决定了预测的场次范围、赔率基准与价值锚点，其他数据源（nowscore / 500.com / leisu）均为辅助，为体彩预测提供统计增强。
 
-系统连贯地覆盖了从**数据采集 → 概率建模 → 智能预测 → SWOT 增强 → PDF 报告 → 赛果验证 → 模拟投注**的完整闭环，并内置了**跨会话记忆系统**，用于沉淀经验教训与架构决策。
+系统连贯地覆盖了从**数据采集 → 概率建模 → 智能预测 → SWOT 增强 → 结构化数据 → 赛果验证 → 模拟投注**的完整闭环，并内置了**跨会话记忆系统**，用于沉淀经验教训与架构决策。
 
 > ⚠️ 本项目仅供研究参考，不构成投注建议。所有预测基于体彩竞彩足球官方规则。
 
@@ -44,8 +44,7 @@ sporttery(体彩) > nowscore > 500.com > sporttery(保底)
 ### 2.3 通用化约定
 
 - 所有脚本通过 `SPORTTERY_WORKSPACE` 环境变量或脚本所在目录定位工作区，**无硬编码绝对路径**
-- PDF 字体使用回退链：`SPORTTERY_FONT_DIR` → `./fonts/` → 解释器 fonts/ → 系统字体
-- 预测报告为 **PDF-only**（手机阅读优化格式），验证报告保留 HTML
+- 全数据模式：不生成 PDF/HTML 报告文件，所有产物为结构化 JSON / SQLite / 只读门户数据
 
 ---
 
@@ -76,7 +75,7 @@ Phase 2: 预测引擎 (v215_e2e.py — 所有概率最终对标体彩赔率)
 Phase 3: SWOT情报融合 (leisu — 增强, 可选)
   └─ 概率迁移: 胜/负间线性迁移, 平局固定不动
     │
-Phase 4: 报告 — PDF (对标体彩官方玩法)
+Phase 4: 结构化数据落盘 (pred_*.json)
 Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 ```
 
@@ -95,8 +94,6 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 | SWOT 获取 | `swot_auto.py` / `swot_fast_v3.py` | leisu 主 + stats 备用 |
 | SWOT 融合 | `swot_fusion_v3.py` | 概率迁移 + 置信度调整 |
 | 会话管理 | `leisu_session.py` | leisu WAF 自动求解 |
-| PDF 报告 | `gen_report_pdf.py` / `gen_report_v2.py` | reportlab 报告生成 |
-| 字体管理 | `pdf_fonts.py` | 中文字体注册（LxgwWenKai 优先） |
 | 记忆系统 | `memory.py` | 跨会话文件持久化记忆 |
 | 数据层 | `src/` | config + data_collectors |
 | 实验管线 | `lab/` | features + models + ensemble |
@@ -264,7 +261,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 
 ## 9. 技术栈
 
-- **Python**：requests, reportlab, pypdf, pillow, sqlite3（清单见 `requirements.txt`；`lab/` 实验管线另需 pandas/numpy）
+- **Python**：requests, sqlite3（清单见 `requirements.txt`；分析层另需 pandas/numpy/scipy/duckdb）
 - **Node.js**：jsdom@29（阿里云 WAF acw_sc__v2 求解，可选，缺失时 SWOT 自动降级）
 - **数据库**：SQLite
 - **生产数据源**：sporttery.cn, nowscore.com, 500.com, leisu.com
@@ -275,7 +272,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 
 ```bash
 export SPORTTERY_WORKSPACE=/workspace/sporttery   # 可选, 默认脚本所在目录
-pip install -r requirements.txt                   # requests/reportlab/pypdf/pillow
+pip install -r requirements.txt                   # requests (全数据模式)
 npm install                                       # 可选: SWOT 求解 WAF 的 jsdom
 ```
 
@@ -290,9 +287,6 @@ python run.py doctor
 # 1. 预测 (只给开盘日期=该批次全部场次; 指定周几+场次更精确)
 python predict 261101
 python predict 261102周一001-005
-
-# 2. 投注指南 (星级口径注单; 金额未配置时显示 —)
-python guide predictions/pred_20261103_周一.json
 
 # 3. 赛果验证 (写回归库前自动备份, 结果用于重训)
 python verify 261101

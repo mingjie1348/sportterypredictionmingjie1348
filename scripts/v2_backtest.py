@@ -20,13 +20,11 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from prediction_v2.dataset import build_dataset  # noqa: E402
-from prediction_v2.report import render_report  # noqa: E402
-from storage.json_store import atomic_write_json, atomic_write_text  # noqa: E402
+from storage.json_store import atomic_write_json  # noqa: E402
 
 WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or ROOT
 DB_PATH = os.path.join(WORKSPACE, 'predictions', 'historical_odds.db')
 OUT_PATH = os.path.join(WORKSPACE, 'predictions', 'v2_backtest.json')
-HTML_PATH = os.path.join(WORKSPACE, 'outputs', 'v2', 'backtest_report.html')
 
 
 def main():
@@ -36,8 +34,7 @@ def main():
     ap.add_argument('--min-train', type=int, default=1000)
     ap.add_argument('--min-oos', type=int, default=200)
     ap.add_argument('--out', default=OUT_PATH)
-    ap.add_argument('--html-out', default=HTML_PATH)
-    ap.add_argument('--write', action='store_true', help='写入 JSON 与 HTML 报告')
+    ap.add_argument('--write', action='store_true', help='写入 JSON 回测快照')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args()
     if args.fold_days <= 0 or args.min_train <= 0:
@@ -85,7 +82,6 @@ def main():
     }
     if args.write:
         atomic_write_json(args.out, report, ensure_ascii=False, indent=1)
-        atomic_write_text(args.html_out, render_report(report))
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=1))
     else:

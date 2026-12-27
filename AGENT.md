@@ -2,13 +2,13 @@
 
 > **版本**: Ultra 13.16+opt (引擎常量 `v215_e2e.ENGINE_VERSION`) | **更新**: 2026-11-21
 > **工作目录**: `/workspace/sporttery` (或 `SPORTTERY_WORKSPACE` 环境变量指向的目录)
-> **状态**: 环境已就绪 (jsdom + requests + reportlab)；核心预测/验证已分层至 `engine/` 与 `verification/`
+> **状态**: 环境已就绪 (jsdom + requests, 全数据模式)；核心预测/验证已分层至 `engine/` 与 `verification/`
 
 ---
 
 ## 一、Agent 概述
 
-本 Agent 实现竞彩足球比赛的**端到端全自动预测**：以体彩(sporttery.cn)开盘场次为唯一预测目标，自动获取体彩官方赔率与统计数据，通过多源概率融合模型生成 HAD/HHAD/比分/半全场/总进球五大玩法预测，融合 SWOT 情报增强，输出带推荐策略的 PDF 报告，并支持赛果验证闭环与模拟投注。
+本 Agent 实现竞彩足球比赛的**端到端全自动预测**：以体彩(sporttery.cn)开盘场次为唯一预测目标，自动获取体彩官方赔率与统计数据，通过多源概率融合模型生成 HAD/HHAD/比分/半全场/总进球五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环与模拟投注；不生成 PDF/HTML 报告文件。
 
 > **架构核心**: 所有预测围绕体彩展开。Sporttery 是预测目标+赔率基准+场次范围;
 > nowscore/500.com/leisu 均为辅助数据源，为体彩预测提供统计增强。
@@ -25,7 +25,7 @@
 
 | 能力 | 触发词 | 说明 |
 |------|--------|------|
-| 预测 | `预测` | 全流程取数 → 七步预测 → SWOT自动融合 → PDF报告。输入用竞彩官网编号日期: `260728 001,002` (或 `260728001,260728002`), 自动换算周几; 命令行 `python predict 260728 001,002` |
+| 预测 | `预测` | 全流程取数 → 七步预测 → SWOT自动融合 → 写预测 JSON。输入用竞彩官网编号日期: `260728 001,002` (或 `260728001,260728002`), 自动换算周几; 命令行 `python predict 260728 001,002` |
 | 更新 | `更新` | 增量更新赔率 → 趋势分析 → 变更警报 |
 | 模拟 | `模拟` | 按置信度选场 → 串关决策 → SQLite存储 |
 | 验证 | `验证` | 赛果匹配 → Brier/RPS/ECE → 回归入库 |
@@ -38,7 +38,7 @@
 ### 依赖
 
 ```
-Python: requests, reportlab, pypdf, pillow (清单见 requirements.txt)
+Python: requests (清单见 requirements.txt; 分析层另需 pandas/numpy/scipy/duckdb)
 Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ```
 
@@ -53,7 +53,7 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ├── requirements.txt         # Python 依赖清单
 ├── v215_e2e.py              # 核心预测入口 (取数 + 编排 engine.predict)
 ├── v215_update.py           # 增量更新模块 (趋势+警报+缓存)
-├── v215_verify.py           # 赛果验证 CLI (取数/入库/报告编排)
+├── v215_verify.py           # 赛果验证 CLI (取数/入库/统计编排)
 ├── v215_simulate.py         # 模拟投注 (选场+串关+结算)
 ├── engine/                  # 预测算法分层 (纯函数为主, 不反向依赖 data/presentation)
 │   ├── predict.py           #   predict_match 编排入口
@@ -65,18 +65,16 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 │   ├── core.py              #   单场验证/ROI/置信度校准/RPS
 │   ├── stats.py             #   统计、校准、显著性、贝叶斯、技能分
 │   ├── settlement.py        #   模拟投注结算
-│   ├── report.py            #   HTML/SVG 报告与经验总结
+│   ├── lessons.py           #   纯文本回归分析 (写入 verify_stats.lessons)
 │   ├── directions.py / paths.py / db_utils.py
 ├── data/                    # 数据源封装与反馈 (sporttery/nowscore/500/leisu/offline_replay...)
-├── presentation/            # 展示层 (PDF/HTML/formatters/result_builder 兼容壳)
+├── presentation/            # 数据格式化层 (formatters/result_builder 兼容壳)
 ├── config/ domain/ calibrate/  # calibrate/bayesian.py = 纯标准库 GP 寻优
 ├── prediction_v2/           # 市场锚定影子模型/时间外回测/贝叶斯调参
 ├── tests/                   # 回归测试 (pytest, 含 golden snapshot 与分层守卫)
-├── gen_bet_guide_html.py     # 投注指南 (星级口径注单, 金额未配置显示 —)
 ├── msn_simulator.py          # M串N复式投注模拟器 (32种组合)
 ├── nowscore_fetch.py         # nowscore数据源 (bf1.js+3in1Odds+analysisJs)
 ├── swot_auto.py / swot_fast_v3.py / swot_fusion_v3.py
-├── gen_report_pdf.py / gen_report_v2.py
 ├── package.json              # Node依赖声明 (jsdom)
 ├── JINGCAI_RULES.md          # 竞彩官方规则知识库
 ├── AGENT.md                  # 本文件
@@ -118,9 +116,9 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
   │     Phase 4: 预测引擎 (概率对标体彩玩法)
   │     Phase 5: SWOT自动获取+融合 (leisu→jsdom WAF→概率迁移)
   │     → 输出: predictions/pred_YYYYMMDD_周X.json
-  │     → 输出: pred_YYYYMMDD_周X.pdf (手机优化报告, 引擎内生成)
+  │     → 输出: pred_YYYYMMDD_周X.json (结构化预测数据)
   │
-  └─ ③ 投注指南 (星级口径注单, 金额未配置时显示 —):
+  └─ ③ 结构化数据汇总 (无文件报告):
         python guide predictions/pred_YYYYMMDD_周X.json
         → 输出: bet_guide_YYYYMMDD_周X.html
 ```
@@ -352,7 +350,7 @@ leisu.com使用阿里云WAF (acw_sc__v2 cookie挑战):
 }
 ```
 
-### PDF报告
+### 结构化预测数据
 
 - 第一/第二推荐 (HAD/HHAD单选按概率排序)
 - 竞彩官方玩法区块 (半全场/总进球/比分EV)
@@ -406,8 +404,7 @@ predict_match → 预测 → v215_verify.py → regression.db
 Agent操作:
 1. 运行: python predict 261102周一001-005
    (只给开盘日期 261102 则跑该销售批次全部场次)
-2. 运行: python guide predictions/pred_YYYYMMDD_周X.json
-3. 分享: pred_YYYYMMDD_周X.pdf 与 bet_guide_YYYYMMDD_周X.html
+2. 产物: pred_YYYYMMDD_周X.json (结构化预测数据, 由门户自动汇总展示)
 ```
 
 ### 示例2: 赛后验证
@@ -440,7 +437,7 @@ Agent操作:
 3. **500.com编码**: gb2312, 非UTF-8
 4. **ouzhi API返还率**: 临近开赛时返回返还率(<1.0)而非赔率(>1.0), 需检测并回退
 5. **WAF依赖jsdom**: leisu.com的阿里云WAF需要真实DOM环境执行挑战脚本, jsdom是必需依赖
-6. **报告只出PDF**: 预测报告为PDF-only (reportlab), 验证报告保留HTML
+6. **全数据模式**: 不生成 PDF/HTML 报告文件, 所有产物为 JSON/SQLite/门户数据
 7. **路径通用**: 所有脚本通过 `SPORTTERY_WORKSPACE` 环境变量或脚本所在目录定位, 无硬编码绝对路径
 8. **增量合并**: 保存预测时先加载已有文件, 新场次追加, 同场次覆盖, 未更新的旧场次保留
 9. **历史比赛**: >1天的比赛自动跳过nowscore (bf1.js只覆盖今日+明日)

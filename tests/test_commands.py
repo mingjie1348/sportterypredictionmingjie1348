@@ -46,11 +46,6 @@ def test_simulate_action_defaults_to_100_per_bet():
         actions.build_command('simulate', {'stake': '3'})
 
 
-def test_guide_rejects_path_traversal():
-    with pytest.raises(actions.ValidationError):
-        actions.build_command('guide', {'file': '../../config/settings.py'})
-    with pytest.raises(actions.ValidationError):
-        actions.build_command('guide', {'file': 'pred_missing_fixture.json'})
 
 
 def test_teamnames_validation():

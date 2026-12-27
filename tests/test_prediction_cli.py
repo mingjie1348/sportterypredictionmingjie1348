@@ -96,8 +96,6 @@ def _offline_predict(key, data):
 
 def _patch_pipeline(monkeypatch, tmp_path, matches, predict, mode='predict'):
     from data import hhad_log, pred_log, snapshot_archive
-    import gen_bet_guide_html
-    import gen_pred_pdf
     import version_archive
 
     monkeypatch.setenv('SPORTTERY_WORKSPACE', str(tmp_path))
@@ -124,8 +122,6 @@ def _patch_pipeline(monkeypatch, tmp_path, matches, predict, mode='predict'):
         'reused': True, 'run_id': 'test-run',
     })
     monkeypatch.setattr(version_archive, 'archive_before_save', lambda *args, **kwargs: None)
-    monkeypatch.setattr(gen_pred_pdf, 'generate_pdf', lambda *args, **kwargs: None)
-    monkeypatch.setattr(gen_bet_guide_html, 'generate', lambda *args, **kwargs: None)
 
 
 def _prediction_path(tmp_path):

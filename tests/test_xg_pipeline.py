@@ -299,53 +299,8 @@ def test_rolling_actual_goals_are_explicit_non_understat_proxy(monkeypatch):
     assert '非真实Understat' in label
 
 
-def test_prediction_pdf_separates_final_lambda_from_rolling_proxy(monkeypatch):
-    import gen_pred_pdf as pdf
-
-    match = pdf.extract_match({
-        'meta': {'A': {'home': 'Home', 'away': 'Away'}},
-        'results': {'A': {
-            'goals': {
-                'home_expected': 1.8, 'away_expected': 1.1, 'total_expected': 2.9,
-                'home_xg': '1.6/1.0', 'away_xg': '1.2/1.4',
-                'xg_source': 'shots_proxy',
-            },
-        }},
-    }, 'A')
-    captured = []
-    paragraph = pdf.Paragraph
-
-    def capture(text, style):
-        captured.append(text)
-        return paragraph(text, style)
-
-    monkeypatch.setattr(pdf, 'Paragraph', capture)
-    pdf.build_match_page(match, 1, 1)
-    text = '\n'.join(captured)
-    assert 'λ预期(校正后): 主 1.8 / 客 1.1 / 总 2.9 球' in text
-    assert 'proxy占位符(射门代理，非真实Understat): 主 1.6/1.0 / 客 1.2/1.4' in text
 
 
-def test_overview_pdf_summarizes_proxy_sources():
-    import gen_pred_pdf as pdf
-
-    labels = [
-        xg_source_label('proxy'),
-        xg_source_label('shots_proxy'),
-        xg_source_label('shots_proxy'),
-        xg_source_label(None),
-    ]
-    matches = [{
-        'id': f'A{i}', 'time': '01:00', 'league': '英超',
-        'home': 'Home', 'away': 'Away', 'sporttery_pools': {}, 'xg_label': label,
-    } for i, label in enumerate(labels, 1)]
-    story = pdf.build_overview_pages(matches, '2026-11-27')
-    text = '\n'.join(item.getPlainText() for item in story if isinstance(item, pdf.Paragraph))
-
-    assert 'proxy占位符(进球代理，非真实Understat) 1场' in text
-    assert 'proxy占位符(射门代理，非真实Understat) 2场' in text
-    assert 'xG缺失 1场' in text
-    assert 'using_xg=True 0/4' in text
 
 
 def test_name_map_reports_each_unmapped_reason():

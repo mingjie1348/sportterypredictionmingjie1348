@@ -88,7 +88,7 @@ def _best_odds_option(options):
 
 
 def _hhad_display_label(option, handicap):
-    """HHAD选项/洞察文案术语规范化 (Ultra 11.10 铁律, 与 gen_pred_pdf._hhad_option_label 一致)
+    """HHAD选项/洞察文案术语规范化 (Ultra 11.10 铁律)
 
     - 负盘(≤-1)=让球: 让胜/让负/让平 不变
     - 正盘(≥+1)=受让: 让胜→受让胜, 让负→受让负, 让平→受让平

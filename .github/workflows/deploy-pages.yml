@@ -87,19 +87,6 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      - name: Install system CJK fonts
-        # 预测脚本链可能导入 pdf_fonts 注册中文 TrueType 字体; 保留以防依赖。
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-wqy-microhei
-          if [ ! -f /usr/share/fonts/truetype/wqy/wqy-microhei.ttc ]; then
-            SRC=$(find /usr/share/fonts -name 'wqy-microhei*.ttc' | head -1)
-            if [ -n "$SRC" ]; then
-              sudo mkdir -p /usr/share/fonts/truetype/wqy
-              sudo ln -sf "$SRC" /usr/share/fonts/truetype/wqy/wqy-microhei.ttc
-            fi
-          fi
-
       - name: Install deps
         # duckdb 为可选 OLAP 分析层依赖 (requirements-dev.txt 亦已声明)。
         # 云端装上后 analytics 步骤产出多维聚合; 安装/运行失败时该步骤优雅降级。

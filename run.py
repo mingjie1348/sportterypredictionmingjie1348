@@ -70,8 +70,7 @@ def doctor(*, json_output=False, offline=False):
     else:
         rec('FAIL', f"Python {sys.version.split()[0]}", "需要 >= 3.9")
     import importlib.util
-    for mod, label in (('requests', 'requests'), ('reportlab', 'reportlab (PDF)'),
-                       ('pypdf', 'pypdf (PDF合并)'), ('PIL', 'pillow (图片)')):
+    for mod, label in (('requests', 'requests'),):
         spec = importlib.util.find_spec(mod)
         rec('OK' if spec else 'FAIL', f"依赖 {label}", '已安装' if spec else '缺失, 请 pip install')
 
@@ -92,9 +91,8 @@ def doctor(*, json_output=False, offline=False):
     for base, items in (
         (SCRIPT_DIR, (
             ('swot_fast_v3.py', 'SWOT 抓取'),
-            ('gen_bet_guide_html.py', '投注指南生成'),
-            ('gen_pred_pdf.py', '预测 PDF 生成'),
-            ('gen_verify_pdf.py', '验证 PDF 生成'),
+            ('v215_e2e.py', '预测主入口'),
+            ('v215_verify.py', '验证主入口'),
         )),
         (WORKSPACE, (
             (os.path.join('predictions', 'model_upgrades_params.json'), '重训参数'),

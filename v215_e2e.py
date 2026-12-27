@@ -4562,44 +4562,11 @@ def main():
         except Exception as ex:
             print(f"  [SWOT] 自动获取/融合失败 (不影响预测结果): {ex}")
 
-    with open(pred_file, 'r', encoding='utf-8') as _pred_handle:
-        pred_data = json.load(_pred_handle)
-
-    # ===== Phase 6: 自动生成PDF报告 (Ultra 11.2 — 保证PDF与预测场次一致) =====
-    # PDF 统一输出到 outputs/pred_pdf/ (生成物不入库, 见 .gitignore)
-    _pdf_out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'outputs', 'pred_pdf')
-    os.makedirs(_pdf_out_dir, exist_ok=True)
-    _pdf_basename = os.path.basename(pred_file).replace('.json', '.pdf')
-    pdf_path = os.path.join(_pdf_out_dir, _pdf_basename)
-    try:
-        # 字体由 pdf_fonts 统一回退 (霞鹜文楷→本地fonts/→系统CJK), 无需硬编码/usr/share路径
-        import importlib
-        gen_pdf = importlib.import_module('gen_pred_pdf')
-        gen_pdf.generate_pdf(pred_data, pdf_path)
-        print(f"  [PDF] 已自动生成: {pdf_path} ({len(results)}场)")
-    except Exception as ex:
-        print(f"  [PDF] 自动生成失败 (不影响预测结果, 可手动运行 `python3 gen_pred_pdf.py {pred_file} {pdf_path}`): {ex}")
-
-    # ===== Phase 7: 投注选择显性化指南 (三档: ✅单选/⚠️双选兜底/🚫避开) =====
-    # 源自 260811 用户实测复盘(彩票6中2根因): 平局窗口场须改买HHAD覆盖项, 强主场误判场须避开
-    _guide = None
-    try:
-        from gen_bet_guide_html import generate as _gen_bet_guide
-        _guide = _gen_bet_guide(pred_file)
-        if _guide:
-            print(f"  [指南] 投注选择指南: {_guide}")
-    except Exception as _ge:
-        print(f"  [指南] 生成失败(不影响预测): {_ge}")
-
-    # ===== 运行摘要 (可观测性: 场次/数据源分布/降级凭证/产物/端到端耗时) =====
+    # ===== 运行摘要 (全数据模式: 仅结构化 JSON 产物) =====
     _elapsed = time.time() - t0
     _ds_cnt = Counter(m.get('data_source', '未知') for m in meta.values())
     _stat500_end = fetch_500_stats()
     _arts = [os.path.basename(pred_file)]
-    if os.path.exists(pdf_path):
-        _arts.append(os.path.basename(pdf_path))
-    if _guide:
-        _arts.append(os.path.basename(_guide))
     print("=" * 60)
     _batch_txt = ''
     if batch_status.get('requested'):

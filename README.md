@@ -14,7 +14,7 @@
 
 ## 📌 项目简介
 
-本项目是一套**端到端、全自动**的竞彩足球预测系统。它以中国体育彩票（sporttery.cn）竞彩足球开盘场次为唯一预测目标，自动获取体彩官方赔率与多方统计数据，通过多源概率融合模型生成 **胜平负（HAD）/ 让球胜平负（HHAD）/ 比分 / 总进球 / 半全场** 五大玩法预测，融合 SWOT 情报增强，输出带推荐策略的 PDF 报告，并支持赛果验证闭环与模拟投注。
+本项目是一套**端到端、全自动**的竞彩足球预测系统。它以中国体育彩票（sporttery.cn）竞彩足球开盘场次为唯一预测目标，自动获取体彩官方赔率与多方统计数据，通过多源概率融合模型生成 **胜平负（HAD）/ 让球胜平负（HHAD）/ 比分 / 总进球 / 半全场** 五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环与模拟投注。全数据模式不生成任何 PDF/HTML 报告文件。
 
 > ⚠️ **免责声明**：本项目仅供研究学习参考，不构成任何投注建议。所有预测严格遵循体彩竞彩足球官方规则。
 
@@ -81,11 +81,10 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 | 文件 | 说明 |
 |---|---|
 | `predictions/pred_<开盘日>_<周X>.json` | 结构化预测结论（HAD/HHAD/比分/总进球/半全场），仍在 `predictions/` |
-| `outputs/pred_pdf/pred_<日期>_<周X>.pdf` | 预测报告（手机阅读优化） |
-| `outputs/bet_guide/bet_guide_<日期>_<周X>.html` | 星级口径注单（单关/主串/容错串）；金额未配置时显示 — |
-| `outputs/verify/verify_<日期>.pdf`、`outputs/verify/verify_analysis_<日期>.html` | 赛果验证报告与逐场分析 |
+| `predictions/regression.db` | 赛果验证与回归分析数据库（含 `verify_stats.lessons` 纯文本复盘） |
+| `site/assets/data.json` | 只读门户结构化数据快照（由 `portal.db` 构建） |
 
-`outputs/` 整体不入库（见 `.gitignore`），只读的历史基线保存在 `baseline/`（如 `baseline/20261105/`）。
+全数据模式不生成 PDF/HTML 报告文件；`outputs/` 仅存运行日志与数据库备份，整体不入库（见 `.gitignore`）。
 
 预测入口以退出码向调度器报告结果：完整批次为 `0`；参数不合法、记忆纠偏中止、核心接口空批次、请求场次缺失或单场预测失败均为 `1`。部分成功仍会保存可用结果，JSON 的 `batch_status` 记录 `requested`、`fetched`、`predicted`、`missing`、`prediction_failed`、`prediction_errors`、`complete` 与 `note`；`update` 模式保留失败场次的上次结果，但不会把本次失败报告为成功。零结果批次不生成文件，自动流水线也会将非零退出码标记为失败。
 
@@ -94,12 +93,12 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 | 目录 / 文件 | 职责 |
 |---|---|
 | `predict.py` / `verify.py` / `update.py` / `simulate.py` | 去版本号入口 wrapper（按 `__file__` 定位目标脚本，任意工作目录可运行） |
-| `v215_e2e.py` | 预测主入口（取数 → 多源融合 → 七步预测 → 写 JSON + PDF） |
-| `v215_verify.py` | 验证/复盘 CLI（取赛果 → 比对 → 写回归库 → 出报告） |
-| `verification/` | 验证拆分包（行为不变）：`core`（单场验证/ROI/校准）、`stats`（统计/显著性/贝叶斯/技能分）、`settlement`（模拟投注结算）、`report`（HTML/SVG 报告）、`directions`/`paths`/`db_utils` |
+| `v215_e2e.py` | 预测主入口（取数 → 多源融合 → 七步预测 → 写 JSON） |
+| `v215_verify.py` | 验证/复盘 CLI（取赛果 → 比对 → 写回归库与统计） |
+| `verification/` | 验证拆分包（行为不变）：`core`（单场验证/ROI/校准）、`stats`（统计/显著性/贝叶斯/技能分）、`settlement`（模拟投注结算）、`lessons`（纯文本回归分析）、`directions`/`paths`/`db_utils` |
 | `engine/` | 预测算法分层：`predict`、`math`、`stats`、`scenario`、`matrix`、`markets`、`form`、`odds`、`fusion`、`fusion_pipeline`、`hhad_pipeline`、`lambda_model`、`lambda_adjust`、`lambda_pipeline`、`odds_pipeline`、`odds_change`、`odds_calibration`、`score_predictions`、`score_calibration`、`calibration`、`advanced_calibration`、`confidence`、`confidence_calc`、`cross_market`、`data_extract`、`quality`、`intent`、`formatting`、`history_features`、`result_builder`、`bma_weights`、`thresholds`、`prob_state` |
 | `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`cache`、`feedback`、`pred_log`、`hhad_log`、`offline_replay`、`fetch_diag` |
-| `presentation/` | 展示层：`report_pdf`、`report_html`、`formatters`、`result_builder`（兼容壳，逻辑在 `engine/result_builder.py`） |
+| `presentation/` | 数据格式化层：`formatters`、`result_builder`（兼容壳，逻辑在 `engine/result_builder.py`） |
 | `config/` | 配置与标定加载：`settings`、`calibration_loader` |
 | `domain/` | 领域模型与规则：`models`、`enums`、`rules` |
 | `tests/` | pytest 回归网：契约测试 + golden snapshot + 分层守卫（`python -m pytest tests -q`） |
@@ -112,7 +111,7 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 ### 文档
 
 - [ABOUT.md](ABOUT.md)：架构、算法、数据源策略、快速上手
-- [CRITICAL_RULES.md](CRITICAL_RULES.md)：不可违背的铁律（5% 强分歧阈值、数据源优先级、PDF 样式等）
+- [CRITICAL_RULES.md](CRITICAL_RULES.md)：不可违背的铁律（5% 强分歧阈值、数据源优先级、全数据模式等）
 - [AGENT.md](AGENT.md)：目录结构、开发约定
 
 ---

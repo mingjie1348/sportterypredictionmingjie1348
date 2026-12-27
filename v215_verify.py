@@ -51,7 +51,7 @@ from data.fetch500 import fetch_500_results
 from verification.db_utils import backup_db, latest_verified_history_filter
 from verification.stats import *  # noqa: F401,F403
 from verification.core import *  # noqa: F401,F403
-from verification.report import *  # noqa: F401,F403
+from verification.lessons import generate_lessons
 from verification.settlement import *  # noqa: F401,F403
 from engine.formatting import stars_to_score
 from storage import sqlite as sqlite_store
@@ -1682,91 +1682,6 @@ def get_prediction_feedback(league=None, had_dir=None, conf_score=None, odds_ran
     return result
 
 
-def generate_regression_report(current_stats, hist_stats, date_str):
-    """生成回归分析报告(含历史数据对比)"""
-    html_parts = []
-
-    if not hist_stats:
-        html_parts.append('<div class="callout warning"><strong>首次验证</strong>: 无历史数据对比</div>')
-    else:
-        total_pred = hist_stats['total_pred']
-        total_had = hist_stats['total_had']
-        total_hhad = hist_stats['total_hhad']
-        total_score = hist_stats['total_score']
-        total_hf = hist_stats.get('total_hf', 0) or 0
-        total_tg = hist_stats.get('total_tg', 0) or 0
-        had_denom = hist_stats.get('total_had_denom', total_pred)
-        hhad_denom = hist_stats.get('total_hhad_denom', total_pred)
-        score_denom = hist_stats.get('total_score_denom', total_pred)
-        hf_denom = hist_stats.get('total_hf_denom', total_pred)
-        tg_denom = hist_stats.get('total_tg_denom', total_pred)
-        had_rate = total_had / had_denom * 100 if had_denom else None
-        hhad_rate = total_hhad / hhad_denom * 100 if hhad_denom else None
-        score_rate = total_score / score_denom * 100 if score_denom else None
-        hf_rate = total_hf / hf_denom * 100 if hf_denom else None
-        tg_rate = total_tg / tg_denom * 100 if tg_denom else None
-        had_rate_text = f'{had_rate:.1f}%' if had_rate is not None else 'N/A'
-        hhad_rate_text = f'{hhad_rate:.1f}%' if hhad_rate is not None else 'N/A'
-        score_rate_text = f'{score_rate:.1f}%' if score_rate is not None else 'N/A'
-        hf_rate_text = f'{hf_rate:.1f}%' if hf_rate is not None else 'N/A'
-        tg_rate_text = f'{tg_rate:.1f}%' if tg_rate is not None else 'N/A'
-        avg_goals = hist_stats.get('avg_goals')
-        avg_goals_text = f'{avg_goals:.1f}' if avg_goals is not None else 'N/A'
-
-        html_parts.append(f'''
-<div class="callout">
-  <strong>历史累计统计 ({hist_stats["total_matches"]}场, 有预测{total_pred}场)</strong><br>
-  HAD累计命中率: {total_had}/{had_denom} = {had_rate_text}<br>
-  HHAD累计命中率: {total_hhad}/{hhad_denom} = {hhad_rate_text}<br>
-  比分Top3累计命中率: {total_score}/{score_denom} = {score_rate_text}<br>
-  半全场累计命中率: {total_hf}/{hf_denom} = {hf_rate_text}<br>
-  总进球数累计命中率: {total_tg}/{tg_denom} = {tg_rate_text}<br>
-  场均进球: {avg_goals_text} | 大2.5球: {hist_stats["total_over25"]}场 | 小2.5球: {hist_stats["total_under25"]}场
-</div>''')
-
-        # HAD方向统计
-        if hist_stats['had_dirs']:
-            html_parts.append('<h3>HAD方向历史统计</h3><table class="detail-table"><tr><th>方向</th><th>场次</th><th>命中</th><th>命中率</th></tr>')
-            _skip_unopened = 0
-            for dir_name, count, hits in hist_stats['had_dirs']:
-                # '未开盘'不是预测方向, 且该组 had_hit 全为 NULL → 单列会显示"0%命中"误导读者;
-                # 因此跳过该组, 仅在表格下方注明场次数。hits 为 NULL 时按 0 处理(防聚合并发 NULL)。
-                if dir_name not in ('胜', '平', '负'):
-                    _skip_unopened += count
-                    continue
-                rate = (hits or 0) / count * 100 if count else 0
-                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits or 0}</td><td>{rate:.0f}%</td></tr>')
-            html_parts.append('</table>')
-            if _skip_unopened:
-                html_parts.append(f'<p><em>另有 {_skip_unopened} 场 HAD 未开盘，不计入方向统计。</em></p>')
-
-        # HHAD方向统计
-        if hist_stats['hhad_dirs']:
-            html_parts.append('<h3>HHAD方向历史统计</h3><table class="detail-table"><tr><th>方向</th><th>场次</th><th>命中</th><th>命中率</th></tr>')
-            _skip_hhad = 0
-            for dir_name, count, hits in hist_stats['hhad_dirs']:
-                # 同上: 只展示真实让球方向(让/受让两种标注), 其余(未开盘等)不计入方向统计
-                if dir_name not in ('让胜', '让平', '让负', '受让胜', '受让平', '受让负'):
-                    _skip_hhad += count
-                    continue
-                rate = (hits or 0) / count * 100 if count else 0
-                html_parts.append(f'<tr><td>{dir_name}</td><td>{count}</td><td>{hits or 0}</td><td>{rate:.0f}%</td></tr>')
-            html_parts.append('</table>')
-            if _skip_hhad:
-                html_parts.append(f'<p><em>另有 {_skip_hhad} 场 HHAD 未开盘/无效方向，不计入方向统计。</em></p>')
-
-        # 最近验证记录
-        if hist_stats['recent']:
-            html_parts.append('<h3>最近验证记录</h3><table class="detail-table"><tr><th>日期</th><th>场次</th><th>有预测</th><th>HAD命中</th><th>HHAD命中</th><th>比分命中</th><th>HAD率</th></tr>')
-            for r in hist_stats['recent']:
-                recent_rate = r.get('had_rate')
-                recent_rate_text = f'{recent_rate:.0f}%' if recent_rate is not None else 'N/A'
-                html_parts.append(f'<tr><td>{r.get("verify_date","")}</td><td>{r.get("total",0)}</td><td>{r.get("has_pred",0)}</td><td>{r.get("had_hits",0)}</td><td>{r.get("hhad_hits",0)}</td><td>{r.get("score_hits",0)}</td><td>{recent_rate_text}</td></tr>')
-            html_parts.append('</table>')
-
-    return ''.join(html_parts)
-
-
 def _verify_single_match(key, result_raw, predictions, verified_matches):
     """Phase4 单场验证: 解析赛果 + 验证预测/投注指南, 结果追加到 verified_matches。
 
@@ -1838,7 +1753,7 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
         print(f"  {key} {v['home']} {v['actual_score']} {v['away']} | "
               f"HAD:{v['pred_had_dir']}→{v['actual_had']} {had_str} | "
               f"HHAD:{v['pred_hhad_dir']}→{v['actual_hhad']} {hhad_str} | "
-              f"旧四档[{g['level']}]{guide_str} | PDF主推[{g['primary_market']}]{prim_str}")
+              f"旧四档[{g['level']}]{guide_str} | 主推[{g['primary_market']}]{prim_str}")
     else:
         print(f"  {key} {result['home']} {result['home_score']}-{result['away_score']} {result['away']} | ⚠️ 无预测数据")
         half_score = (f"{result['half_home']}-{result['half_away']}"
@@ -2131,7 +2046,7 @@ def main():
             d = primary_by_market.get(mk)
             if d:
                 _pm_parts.append(f"{_pm_zh.get(mk, mk)}{d['hit']}/{d['n']}")
-        print(f"  📌 PDF主推: 命中{primary_hits}/{len(primary_bets)} ({primary_hits/len(primary_bets)*100:.1f}%) | " + " ".join(_pm_parts))
+        print(f"  📌 主推: 命中{primary_hits}/{len(primary_bets)} ({primary_hits/len(primary_bets)*100:.1f}%) | " + " ".join(_pm_parts))
 
     # Pro 3.0: 高级指标 (计算一次, 供终端输出/HTML报告/数据库复用, 避免三重计算)
     brier_out = calculate_brier_score(verified_matches)
@@ -2303,7 +2218,7 @@ def main():
               f"{'整体显著' if _lr.get('significant') else '整体不显著'}; "
               f"显著因子={logistic_factors.get('significant_factors') or '无'}")
     if roi_out.get('available'):
-        for _label, _key in (('HAD', 'had'), ('PDF主推', 'primary'), ('四档引导', 'guide')):
+        for _label, _key in (('HAD', 'had'), ('主推', 'primary'), ('四档引导', 'guide')):
             _r = roi_out.get(_key) or {}
             if not _r.get('available'):
                 continue
@@ -2378,13 +2293,11 @@ def main():
     else:
         print(f"  [Pro3.0] Kelly验证: 无value投注数据")
 
-    # Phase 5: 生成PDF报告 (手机阅读优化, 不再输出HTML)
-    print("\n[Phase5] 生成PDF报告 (手机阅读优化版)...")
+    # Phase 5: 回归分析文本 (全数据模式: 仅写入 verify_stats.lessons, 不生成报告文件)
+    print("\n[Phase5] 回归分析 (纯数据入库)...")
 
-    # 回归分析文本
-    lessons_html = generate_lessons(verified_matches, stats)
-    lessons_text = re.sub(r'<[^>]+>', '', lessons_html)
-    # 异常跳过必须在报告/日志可见: 同步写入 lessons(verify_stats) 与终端汇总
+    lessons_text = generate_lessons(verified_matches, stats)
+    # 异常跳过必须在数据/日志可见: 同步写入 lessons(verify_stats) 与终端汇总
     if skipped_errors:
         lessons_text += (f"\n⚠️ 本批次因异常跳过 {len(skipped_errors)} 场(未计入验证成功): "
                          f"{_skip_detail}")
@@ -2442,49 +2355,7 @@ def main():
         'xg': xg_out,
     })
 
-    # 生成报告HTML字符串 (仅用于PDF解析, 不保存到文件)
-    html = generate_html_report(verified_matches, stats, date_str,
-                                brier_result=brier_out, calibration=calib_out, kelly_result=kelly_out,
-                                cal_analysis=cal_analysis, conf_matrix=conf_matrix,
-                                boot_ci=boot_ci, bayes_overall=bayes_overall,
-                                logistic_factors=logistic_factors, cusum_out=cusum_out,
-                                sig_out=sig_out, rps_out=rps_out, conf_strat=conf_strat,
-                                skill_out=skill_out, roi_out=roi_out,
-                                primary_out=primary_out, cusum_rps=cusum_rps,
-                                xg_out=xg_out)
-
-    # 在报告末尾插入回归分析部分
-    regression_html = generate_regression_report(stats, hist_stats, date_str)
-    regression_section = f"""
-<div class="section">
-  <h2><span class="num">06</span> 回归分析与历史数据库</h2>
-  {regression_html}
-</div>"""
-    html = html.replace('</div>\n</body>', regression_section + '\n\n</div>\n</body>')
-
-    # Ultra 8.2: 直接从HTML字符串生成PDF (不保存HTML文件)
-    # 验证产物统一输出到 outputs/verify/ (生成物不入库, 见 .gitignore)
-    _verify_out_dir = os.path.join(REPORT_DIR, 'outputs', 'verify')
-    os.makedirs(_verify_out_dir, exist_ok=True)
-    pdf_file = os.path.join(_verify_out_dir, f'verify_{date_str.replace("-","")}.pdf')
-    try:
-        from gen_verify_pdf import generate_verify_pdf
-        generate_verify_pdf(html, pdf_file)
-        print(f"  PDF报告已保存: {pdf_file}")
-    except Exception as e:
-        print(f"  ⚠️ PDF生成异常: {e}")
-
-    # 直观版验证分析报告 (HTML: 命中率圆环+每场对照+命中矩阵+关键洞察)
-    # 数据源: verify_history (本场已入库), 与原纯表格PDF并存, 用户指定默认输出
-    try:
-        from gen_verify_analysis_html import generate as _gen_html_report
-        _html_report = _gen_html_report(date_str)
-        if _html_report:
-            print(f"  直观版报告: {_html_report}")
-    except Exception as e:
-        print(f"  ⚠️ 直观版报告生成异常: {e}")
-
-    # Phase 6: 回归分析输出
+    # Phase 6: 回归分析输出 (全数据模式)
     print("\n[Phase6] 回归分析...")
     print(f"  当次回归分析: HAD {had_hits}/{len(had_denom)}, "
           f"HHAD {hhad_hits}/{len(hhad_denom)}, 比分 {score_hits}/{len(score_denom)}。")
@@ -2494,7 +2365,6 @@ def main():
 
     print("\n" + "=" * 60)
     print("【验证完成】")
-    print(f"  PDF报告: {pdf_file}")
     print(f"  数据库: {DB_PATH}")
     print("=" * 60)
 

@@ -154,13 +154,6 @@ from v215_e2e import (
 
 PREDICTIONS_DIR = os.path.join(_WORKSPACE, 'predictions')
 
-# Ultra 11.10: 更新完成后自动生成PDF报告, 无需用户每次提醒
-try:
-    import gen_pred_pdf
-    PDF_AUTO = True
-except Exception:
-    PDF_AUTO = False
-
 # ============================================================
 # Phase 0: 用户输入
 # ============================================================
@@ -1050,15 +1043,6 @@ def main():
     print(f"  首次预测: {pred_data.get('saved_at', '未知')}")
     print(f"  本次更新: {updated_pred['saved_at']}")
     print(f"  历史版本: {len(history)}")
-
-    # ===== Step 8.5: 自动生成PDF报告 (无需用户每次提醒) =====
-    if PDF_AUTO:
-        try:
-            pdf_path = pred_file.replace('.json', '.pdf')
-            gen_pred_pdf.generate_pdf(updated_pred, pdf_path)
-            print(f"  📄 自动生成PDF: {pdf_path}")
-        except Exception as e:
-            print(f"  ⚠️ PDF生成失败(不影响更新): {e}")
 
     # ===== Step 9: Token节约统计 =====
     total_time = time.time() - t0

@@ -17,7 +17,6 @@ from engine.fusion_pipeline import (lambda_direction_conflict,
                                     reallocate_lambdas)
 from engine.hhad_pipeline import HHAD_DRAW_COVER_MIN_P, apply_draw_coverage
 from engine.history_features import compute_h2h
-from gen_bet_guide_html import _risk_label
 from presentation.formatters import format_leg_confidence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,12 +154,6 @@ def test_leg_ev_pct_is_dimensionless_and_rejects_bad_input():
     assert _leg_ev_pct(None, 2.0) is None
     assert _leg_ev_pct(150, 2.0) is None
     assert _leg_ev_pct(50, 1.0) is None
-
-
-def test_risk_label_semantics():
-    assert _risk_label('单关') == '中奖概率'
-    assert _risk_label('2串1') == '全部命中概率'
-    assert _risk_label('4串5') == '至少中一注概率'
 
 
 @pytest.mark.parametrize(('text', 'score'), [
@@ -331,255 +324,6 @@ def test_kelly_verification_skips_unavailable_stake():
         'prediction': {'kelly': {'HAD': {'stake_pct': None, 'ev': None, 'value': None}}},
     }]
     assert verify_kelly_bets(rows) is None
-
-
-def test_report_scoring_preserves_missing_stars_as_none():
-    import gen_report_v2 as report
-
-    assert report.parse_conf_stars('★★★½') == 3.5
-    assert report.parse_conf_stars('★★★junk') is None
-    option = report.score_option(
-        'HAD 胜', '胜平负', '胜', 2.0, None, 50.0, '一致', 10.0)
-    assert option['conf'] is option['conf_num'] is option['conf_score'] is None
-    assert option['score'] == 260.0
-
-    ranked = report.rank_match('A', {'home': 'Home', 'away': 'Away'}, {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 2.0, 'conf': '★★junk',
-                 'p': '20.0% 30.0% 50.0%'},
-    })
-    assert ranked['first']['direction'] == '胜'
-    assert ranked['first']['conf'] is None
-
-
-def test_report_double_recommendation_keeps_score_without_invented_stars():
-    import gen_report_v2 as report
-
-    ranked = report.rank_match('A', {'home': 'Home', 'away': 'Away'}, {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': '★★★',
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 2.3, 'conf': '★★',
-                 'p': '20.0% 30.0% 50.0%'},
-        'cross_market': {'double_recommend': {
-            'option': 'HAD胜平双选', 'direction': '胜平', 'odds': 1.8, 'prob': 60.0,
-        }},
-    })
-    double = next(o for o in ranked['all_options'] if o['coverage_type'] == '双选')
-    assert double['conf'] is double['conf_num'] is double['conf_score'] is None
-    assert double['ev_pct'] is None
-    assert double['score'] == 320.0
-
-
-def test_report_preserves_missing_odds_and_labels_them(monkeypatch):
-    import gen_report_pdf as pdf
-    import gen_report_v2 as report
-
-    option = report.score_option(
-        'HAD 胜', '胜平负', '胜', None, '★★★', 50.0, '一致', None)
-    assert option['odds'] is option['implied_prob'] is option['edge'] is None
-    assert option['ev_pct'] is option['ev_score'] is None
-
-    ranked = report.rank_match('A', {'home': 'Home', 'away': 'Away'}, {
-        'HAD': {'dir': '胜', 'odds': None, 'conf': '★★★',
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 0, 'conf': '★★',
-                 'p': '20.0% 30.0% 50.0%'},
-    })
-    assert ranked['first']['odds'] is None
-    assert all(o['odds'] is None for o in ranked['all_options'])
-
-    captured = []
-    paragraph = pdf.Paragraph
-
-    def capture(text, style):
-        captured.append(text)
-        return paragraph(text, style)
-
-    monkeypatch.setattr(pdf, 'Paragraph', capture)
-    pdf.build_match_card(ranked, pdf.get_styles('Helvetica'))
-    assert any('赔率缺失' in text for text in captured)
-    assert any('EV: —' in text for text in captured)
-    assert not any('@None' in text or '@0' in text or 'EV: 0.0%' in text for text in captured)
-
-
-@pytest.mark.parametrize(('conf_old', 'expected'), [
-    (None, '★★★½'), ('not-stars', '★★★½'), ('★★★', '★★★½'), ('★★', '★★★'),
-])
-def test_report_swot_adjustment_requires_valid_changed_conf_old(conf_old, expected):
-    import gen_report_v2 as report
-
-    ranked = report.rank_match('A', {'home': 'Home', 'away': 'Away'}, {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': '★★★', 'conf_old': conf_old,
-                'p': '60.0% 25.0% 15.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 2.0, 'conf': '★★',
-                 'p': '20.0% 30.0% 50.0%'},
-        'swot': {'conf_adjust': '+0.5★'},
-    })
-    assert ranked['first']['market'] == '胜平负'
-    assert ranked['first']['conf'] == expected
-    hhad = next(option for option in ranked['all_options']
-                if option['market'] == '让球胜平负')
-    assert hhad['conf'] == '★★'
-
-
-def test_report_cli_displays_missing_star_label(tmp_path, monkeypatch, capsys):
-    import subprocess
-    import gen_report_v2 as report
-
-    pred = tmp_path / 'pred_test.json'
-    pred.write_text(json.dumps({
-        'meta': {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test'}},
-        'results': {'A': {
-            'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                    'p': '50.0% 30.0% 20.0%', 'had_open': True},
-            'HHAD': {'dir': '让负', 'odds': 3.0, 'conf': '★★junk',
-                     'p': '20.0% 30.0% 50.0%'},
-        }},
-    }, ensure_ascii=False), encoding='utf-8')
-    monkeypatch.setattr(report, 'PRED_FILE', str(pred))
-    monkeypatch.setattr(report, 'OUTPUT_PDF', str(tmp_path / 'report.pdf'))
-    monkeypatch.setattr(subprocess, 'run', lambda *a, **k: type('Result', (), {'returncode': 0})())
-
-    report.main()
-
-    output = capsys.readouterr().out
-    assert '星级缺失' in output
-    assert ' None ' not in output
-
-
-def test_report_pdf_displays_missing_star_label(monkeypatch):
-    import gen_report_pdf as pdf
-    import gen_report_v2 as report
-
-    ranked = report.rank_match('A', {'home': 'Home', 'away': 'Away'}, {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 3.0, 'conf': None,
-                 'p': '20.0% 30.0% 50.0%'},
-    })
-    captured = []
-    paragraph = pdf.Paragraph
-
-    def capture(text, style):
-        captured.append(text)
-        return paragraph(text, style)
-
-    monkeypatch.setattr(pdf, 'Paragraph', capture)
-    pdf.build_match_card(ranked, pdf.get_styles('Helvetica'))
-
-    assert any('@2.0 星级缺失' in text for text in captured)
-    assert not any('@2.0 None' in text for text in captured)
-
-
-def test_prediction_pdf_marks_missing_and_malformed_stars():
-    import gen_pred_pdf as pdf
-
-    match = pdf.extract_match({
-        'meta': {'A': {'home': 'Home', 'away': 'Away'}},
-        'results': {'A': {
-            'HAD': {'conf': None},
-            'HHAD': {'conf': '★★junk'},
-        }},
-    }, 'A')
-    assert match['had_conf'] == '星级缺失'
-    assert match['hhad_conf'] == '星级缺失'
-    assert match['had_odds'] == match['hhad_odds'] == '赔率缺失'
-
-
-def test_bet_guide_marks_missing_stars_without_printing_none(tmp_path, monkeypatch):
-    import gen_bet_guide_html as guide
-
-    pred = tmp_path / 'pred_test.json'
-    pred.write_text(json.dumps({
-        'meta': {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test',
-                       'match_time': '20:00'}},
-        'results': {'A': {
-            'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                    'p': '50.0% 30.0% 20.0%', 'had_open': True},
-            'HHAD': {'dir': '让负', 'odds': 3.0, 'conf': None,
-                     'p': '20.0% 30.0% 50.0%'},
-        }},
-    }, ensure_ascii=False), encoding='utf-8')
-    monkeypatch.setattr(guide, '__file__', str(tmp_path / 'gen_bet_guide_html.py'))
-
-    output = Path(guide.generate(str(pred))).read_text(encoding='utf-8')
-    assert '置信度 星级缺失' in output
-    assert '置信度 None' not in output
-
-
-def test_bet_guide_leg_labels_missing_odds():
-    import gen_bet_guide_html as guide
-
-    output = guide._render_leg_row({
-        'key': 'A', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
-        'option': '胜', 'odds': None, 'conf': None, 'prob': 50.0,
-        'primary_alt': {'option': 'HAD平', 'prob': 30.0, 'odds': None},
-    })
-    assert '赔率缺失' in output
-    assert '@None' not in output and '@0' not in output
-
-
-def test_bet_guide_displays_missing_alternate_probability_as_dash():
-    import gen_bet_guide_html as guide
-
-    for value in (None, '', 'bad', float('nan'), float('inf')):
-        assert guide._format_probability(value) == '—'
-    output = guide._render_leg_row({
-        'key': 'A', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
-        'option': '胜', 'odds': 2.0, 'conf': None, 'prob': 50.0,
-        'primary_alt': {'option': 'HAD平', 'prob': None, 'odds': 2.0},
-    })
-    assert 'HAD平 P=— @2.0' in output
-    assert 'HAD平 P=0.0%' not in output
-
-
-def test_prediction_pdf_summary_preserves_missing_special_pool_values():
-    from reportlab.platypus import Table
-    import gen_pred_pdf as pdf
-
-    for value in (None, '', 'bad', float('nan'), float('inf')):
-        assert pdf._format_percent(value) == '—'
-        assert pdf._format_signed_percent(value) == '—'
-    matches = [
-        {'id': 'A', 'home': 'Home', 'away': 'Away', 'sporttery_pools': {
-            'ttg': [
-                {'option': '0', 'prob': None, 'odds': None, 'ev_pct': None},
-                {'option': '1', 'prob': 20.0, 'odds': 2.0, 'ev_pct': 5.0},
-            ],
-        }},
-        {'id': 'B', 'home': 'Other', 'away': 'Guest', 'sporttery_pools': {
-            'ttg': [{'option': 'X', 'prob': float('nan'), 'odds': float('inf'),
-                     'ev_pct': float('-inf')}],
-            'crs': [{'option': '0-0', 'prob': None, 'odds': None, 'ev_pct': None}],
-        }},
-    ]
-    tables = [flowable for flowable in pdf.build_summary_pages(matches)
-              if isinstance(flowable, Table)]
-    ttg_rows, crs_rows = tables[0]._cellvalues, tables[1]._cellvalues
-    assert [cell.text for cell in ttg_rows[1]][2:] == ['1', '@2.0', '20.0%', '+5.0%']
-    assert [cell.text for cell in ttg_rows[2]][2:] == ['X', '赔率缺失', '—', '—']
-    assert [cell.text for cell in crs_rows[1]][2:] == ['-', '赔率缺失', '—', '—']
-    assert [cell.text for cell in crs_rows[2]][2:] == ['0-0', '赔率缺失', '—', '—']
-
-
-def test_prediction_pdf_overview_preserves_missing_divergence_values():
-    import gen_pred_pdf as pdf
-
-    cell = pdf._wdl_cell({
-        'market_divergence': {
-            'flagged': True, 'market_dir': '胜', 'market_prob': None,
-            'max_diff_pp': float('nan'),
-        },
-        'bookmaker_intent': {
-            'tier': 'caution', 'tier_label': '警惕',
-            'model_move_rel_pct': None,
-        },
-    })
-    assert '市场胜—' in cell
-    assert '分歧—' in cell
-    assert '(—)' in cell
-    assert '0%' not in cell and '0.0%' not in cell
 
 
 def test_msn_simulator_displays_missing_star_label(tmp_path, monkeypatch, capsys):
@@ -1326,54 +1070,6 @@ def test_verify_kelly_bets_skips_undetermined_hits():
     assert verify_kelly_bets([row]) is None
 
 
-def test_verify_pdf_uses_three_state_result_styles():
-    from reportlab.platypus import Table
-    import gen_verify_pdf as pdf
-
-    pdf.register_cjk_font()
-    styles = pdf.get_styles()
-    assert pdf._result_state('✓ 命中') == 'hit'
-    assert pdf._result_state('✗ 未命中') == 'miss'
-    assert pdf._result_state('HAD胜 ✗ 未命中') == 'miss'
-    assert pdf._result_state('不可判定') == 'na'
-    assert pdf._result_state('不参与') == 'na'
-    assert pdf._result_state('') == 'na'
-
-    matches = [
-        {'key': 'A', 'teams': 'Home vs Away', 'score': '1-0',
-         'had_verify': '✗ 未命中', 'hhad_verify': '✓ 命中',
-         'main_rec': 'HAD胜 ✗ 未命中'},
-        {'key': 'B', 'teams': 'Home vs Away', 'score': 'N/A',
-         'had_verify': '不可判定', 'hhad_verify': '不参与',
-         'main_rec': '—'},
-        {'key': 'C', 'teams': 'Home vs Away', 'score': '1-0',
-         'had_verify': '✓ 命中', 'hhad_verify': '✓ 命中',
-         'main_rec': 'HAD胜 ✓ 命中'},
-    ]
-    table = pdf.build_summary_table(matches, styles)
-    assert table._cellvalues[1][5].style.name == 'TdMiss'
-    assert table._cellvalues[1][8].style.name == 'TdHit'
-    assert table._cellvalues[1][9].style.name == 'TdMiss'
-    assert all(table._cellvalues[2][i].style.name == 'TdNa' for i in (5, 8, 9))
-    assert all(table._cellvalues[3][i].style.name == 'TdHit' for i in (5, 8, 9))
-
-    card = pdf.build_match_card({
-        'key': 'A', 'teams': 'Home vs Away', 'score': '1-0',
-        'detail': {'rows': [
-            {'item': 'HAD', 'pred': '胜', 'prob': '50%', 'odds': '@2.0',
-             'actual': '胜', 'result': '✓ 命中'},
-            {'item': 'HHAD', 'pred': '让胜', 'prob': '40%', 'odds': '@2.0',
-             'actual': '让负', 'result': '✗ 未命中'},
-            {'item': 'CRS', 'pred': '-', 'prob': '-', 'odds': '-',
-             'actual': '-', 'result': '不可判定'},
-        ]},
-    }, styles)
-    detail_table = next(item for item in card if isinstance(item, Table)
-                        and item._cellvalues and item._cellvalues[0][0].text == '预测项')
-    assert [row[-1].style.name for row in detail_table._cellvalues[1:]] == [
-        'TdHit', 'TdMiss', 'TdNa']
-
-
 def test_recalibration_uses_latest_runs_and_excludes_unresolved_hits(tmp_path, monkeypatch):
     import sqlite3
     import recalibrate_model as recalibrate
@@ -1509,8 +1205,7 @@ def test_recalibration_promotes_only_after_validation_and_can_rollback(tmp_path,
 
 
 def test_report_uses_primary_three_state_and_labels_had_roi():
-    from verification.report import generate_html_report, generate_lessons
-    from verification.stats import betting_roi_analysis, primary_direction_analysis
+    from verification.lessons import generate_lessons
 
     base = {
         'key': 'A', 'home': 'Home', 'away': 'Away', 'league': 'Test',
@@ -1534,20 +1229,9 @@ def test_report_uses_primary_three_state_and_labels_had_roi():
     assert '另有 1 场不可判定' in lessons
     assert '主推命中率: 1/2' not in lessons
 
-    report = generate_html_report(
-        rows, {}, '2026-01-01', brier_result={'brier': None, 'interpretation': 'N/A'},
-        calibration={'calibration': [], 'summary': 'N/A'},
-        roi_out=betting_roi_analysis(rows, n_bootstrap=20),
-        primary_out=primary_direction_analysis(rows))
-    assert 'HAD胜 命中' in report
-    assert 'HAD胜 不可判定' in report
-    assert 'HAD胜 未中' not in report
-    assert '本批 HAD ROI(固定1单位)' in report
-    assert 'N/A（有效比赛日不足）' in report
-
 
 def test_lessons_exclude_unresolved_groups_and_keep_hhad_only_primary():
-    from verification.report import generate_lessons
+    from verification.lessons import generate_lessons
 
     base = {
         'pred_had_dir': '胜', 'had_hit': False, 'pred_hhad_dir': '',
@@ -1580,168 +1264,6 @@ def test_lessons_exclude_unresolved_groups_and_keep_hhad_only_primary():
     assert '总进球分析: 场均2.0球, 大2.5球 0场, 小2.5球 1场' in lessons
     assert '主推命中率: 1/1 = 100%' in lessons
     assert '另有 1 场不可判定' in lessons
-
-
-def test_report_empty_denominators_display_na():
-    from verification.report import generate_html_report
-    from verification.stats import betting_roi_analysis, primary_direction_analysis
-
-    row = {
-        'key': 'A', 'home': 'Home', 'away': 'Away', 'league': 'Test',
-        'pred_file': 'pred_test.json', 'actual_score': '',
-        'actual_had': '', 'actual_hhad': '', 'had_hit': None,
-        'hhad_hit': None, 'score_hit': None, 'pred_had_dir': '无预测',
-        'pred_hhad_dir': '', 'pred_had_p': None, 'pred_hhad_p': None,
-        'pred_had_odds': None, 'pred_hhad_odds': None, 'pred_top3': '',
-        'pred_market_gl': '', 'goal_line': None, 'total_goals': None,
-        'half_score': '', 'actual_tg': None, 'pred_tg_main': '', 'tg_hit': None,
-        'actual_hf': '', 'pred_hf_combo': '', 'hf_hit': None,
-        'difficulty': None, 'pred_had_conf': None, 'primary_market': '',
-        'primary_bet': '', 'pb_option': '', 'pb_odds': None,
-        'primary_hit': None, 'pb_hit': None, 'match_date': '2026-01-01',
-    }
-
-    report = generate_html_report(
-        [row], {}, '2026-01-01', brier_result={'brier': None, 'interpretation': 'N/A'},
-        calibration={'calibration': [], 'summary': 'N/A'},
-        roi_out=betting_roi_analysis([row], n_bootstrap=20),
-        primary_out=primary_direction_analysis([row]))
-
-    assert 'HAD命中率 0/0 = N/A' in report
-    assert '半全场 0/0 = N/A' in report
-    assert 'HAD胜 未中' not in report
-
-
-def test_report_keeps_hhad_only_sample():
-    from verification.report import generate_html_report
-    from verification.stats import betting_roi_analysis, primary_direction_analysis
-
-    row = {
-        'key': 'A', 'home': 'Home', 'away': 'Away', 'league': 'Test',
-        'pred_file': 'pred_test.json', 'actual_score': '1-1',
-        'actual_had': '平', 'actual_hhad': '让胜', 'had_hit': None,
-        'hhad_hit': True, 'score_hit': None, 'pred_had_dir': '',
-        'pred_hhad_dir': '让胜', 'pred_had_p': None, 'pred_hhad_p': None,
-        'pred_had_odds': None, 'pred_hhad_odds': None, 'pred_top3': '',
-        'pred_market_gl': '', 'goal_line': None, 'total_goals': 2,
-        'half_score': '', 'actual_tg': None, 'pred_tg_main': '', 'tg_hit': None,
-        'actual_hf': '', 'pred_hf_combo': '', 'hf_hit': None,
-        'difficulty': None, 'pred_had_conf': None, 'primary_market': '',
-        'primary_bet': '', 'pb_option': '', 'pb_odds': None,
-        'primary_hit': None, 'pb_hit': None, 'match_date': '2026-01-01',
-    }
-    report = generate_html_report(
-        [row], {}, '2026-01-01', brier_result={'brier': None, 'interpretation': 'N/A'},
-        calibration={'calibration': [], 'summary': 'N/A'},
-        roi_out=betting_roi_analysis([row], n_bootstrap=20),
-        primary_out=primary_direction_analysis([row]))
-
-    assert 'HAD命中率 0/0 = N/A' in report
-    assert re.search(
-        r'<div class="value">1/1</div>\s*<div class="label">HHAD命中</div>',
-        report)
-    assert re.search(
-        r'<div class="value">100%</div>\s*<div class="label">HHAD命中率</div>',
-        report)
-
-
-def test_analysis_html_isolates_latest_run_and_valid_denominators(tmp_path, monkeypatch):
-    import sqlite3
-    import gen_verify_analysis_html as analysis
-
-    db_path = tmp_path / 'regression.db'
-    conn = sqlite3.connect(db_path)
-    conn.execute('''CREATE TABLE verify_stats (
-        id INTEGER PRIMARY KEY, verify_date TEXT, run_id TEXT, total INTEGER,
-        had_hits INTEGER, hhad_hits INTEGER, score_hits INTEGER,
-        tg_hits INTEGER, hf_hits INTEGER, had_rate REAL, hhad_rate REAL,
-        score_rate REAL, tg_rate REAL, hf_rate REAL, had_denom INTEGER,
-        hhad_denom INTEGER, unopened INTEGER, avg_roi REAL,
-        brier_score REAL, avg_rps REAL)''')
-    conn.execute('''CREATE TABLE verify_history (
-        verify_date TEXT, run_id TEXT, match_key TEXT, home TEXT, away TEXT,
-        home_score INTEGER, away_score INTEGER, pred_degraded TEXT,
-        pred_had_dir TEXT, pred_had_odds REAL, pred_had_p TEXT,
-        actual_had TEXT, had_result TEXT, had_hit INTEGER,
-        pred_hhad_dir TEXT, pred_hhad_odds REAL, pred_hhad_p TEXT,
-        actual_hhad TEXT, hhad_result TEXT, hhad_hit INTEGER,
-        score_hit INTEGER, tg_hit INTEGER, hf_hit INTEGER,
-        roi_return REAL, brier_score REAL, rps_score REAL, log_loss REAL)''')
-    history_defaults = {
-        'verify_date': '2026-11-27', 'run_id': 'R2', 'match_key': 'X',
-        'home': 'Home', 'away': 'Away', 'home_score': None, 'away_score': None,
-        'pred_degraded': None, 'pred_had_dir': '胜', 'pred_had_odds': 2.0,
-        'pred_had_p': None, 'actual_had': None, 'had_result': None,
-        'had_hit': None, 'pred_hhad_dir': '', 'pred_hhad_odds': None,
-        'pred_hhad_p': None, 'actual_hhad': None, 'hhad_result': None,
-        'hhad_hit': None, 'score_hit': None, 'tg_hit': None, 'hf_hit': None,
-        'roi_return': None, 'brier_score': None, 'rps_score': None, 'log_loss': None,
-    }
-
-    def add_history(**overrides):
-        values = dict(history_defaults)
-        values.update(overrides)
-        columns = ','.join(values)
-        placeholders = ','.join('?' for _ in values)
-        conn.execute(f'INSERT INTO verify_history ({columns}) VALUES ({placeholders})',
-                     tuple(values.values()))
-
-    add_history(verify_date='2026-11-27', run_id='R1', match_key='OLD', home='OldHome',
-                home_score=1, away_score=0, actual_had='胜', had_result='胜',
-                had_hit=1, roi_return=100.0)
-    add_history(match_key='DRAW-HIT', home='DrawHit', home_score=1, away_score=1,
-                actual_had='平', had_result='平局', had_hit=0, roi_return=-100.0,
-                pred_hhad_dir='让平', pred_hhad_odds=2.0,
-                actual_hhad='让平', hhad_result='让平', hhad_hit=1)
-    add_history(match_key='DRAW-NA', home='DrawNa', home_score=2, away_score=2,
-                actual_had='平', had_result='平局', had_hit=None, roi_return=900.0)
-    add_history(match_key='MISSING', home='Missing', pred_had_dir='负')
-    add_history(verify_date='2026-11-26', run_id='EMPTY', match_key='EMPTY',
-                home='Empty', pred_had_dir='胜')
-
-    stats_rows = [
-        ('2026-11-27', 'R1', 1, 1, 0, 0, 0, 0, 100.0, 0.0, 0.0, 0.0, 0.0, 1, 0, 0, 100.0, None, None),
-        ('2026-11-27', 'R2', 3, 0, 1, 0, 0, 0, 0.0, 100.0, 0.0, 0.0, 0.0, 1, 1, 2, -100.0, None, None),
-        ('2026-11-26', 'EMPTY', 1, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 1, None, None, None),
-    ]
-    conn.executemany('INSERT INTO verify_stats VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                     stats_rows)
-    conn.commit()
-    conn.close()
-
-    real_connect = sqlite3.connect
-    connect_calls = []
-
-    def capture_connect(*args, **kwargs):
-        connect_calls.append((args, kwargs))
-        return real_connect(*args, **kwargs)
-
-    monkeypatch.setattr(analysis, 'REGRESSION_DB', str(db_path))
-    monkeypatch.setattr(analysis, 'REPORT_DIR', str(tmp_path))
-    monkeypatch.setattr(analysis.sqlite3, 'connect', capture_connect)
-
-    out_path = analysis.generate('2026-11-27')
-    html = Path(out_path).read_text(encoding='utf-8')
-
-    assert connect_calls and connect_calls[0][1].get('uri') is True
-    assert '?mode=ro' in connect_calls[0][0][0]
-    assert 'OldHome' not in html
-    assert '有效结算 1/3 场' in html
-    assert '平局场次让球命中 1/1 vs 胜平负 0/1' in html
-    assert '比分Top3</span><b>N/A</b>' in html
-    assert '总进球</span><b>N/A</b>' in html
-    assert '半全场</span><b>N/A</b>' in html
-    assert 'HAD ROI <b class="na">N/A</b>' in html
-    assert '+0.0%' not in html
-    assert 'None-None' not in html
-    assert '比分缺失' in html
-    assert '0/0 命中' in html
-
-    empty_path = analysis.generate('2026-11-26')
-    empty_html = Path(empty_path).read_text(encoding='utf-8')
-    assert 'HAD ROI 不适用' in empty_html
-    assert '有效结算 0/1 场' in empty_html
-    assert '<b>N/A</b><span>胜平负 · 0/0</span>' in empty_html
 
 
 def test_guide_vs_primary_recomputes_saved_options():
@@ -2009,7 +1531,6 @@ def test_update_main_stops_before_requests_when_all_matches_started(tmp_path, mo
     }
     monkeypatch.setattr(update, 'INPUT', '2000-01-01 001')
     monkeypatch.setattr(update, 'find_prediction_file', lambda *_args: (pred_data, pred_file, [key]))
-    monkeypatch.setattr(update, 'PDF_AUTO', False)
 
     def unexpected(*_args, **_kwargs):
         raise AssertionError('已开赛批次不应请求或写文件')
@@ -2035,7 +1556,6 @@ def test_update_main_does_not_write_when_no_match_recomputed(tmp_path, monkeypat
     monkeypatch.setattr(update, 'INPUT', '2999-01-01 001')
     monkeypatch.setattr(update, 'find_prediction_file', lambda *_args: (pred_data, pred_file, [key]))
     monkeypatch.setattr(update, 'fetch_sporttery_matches', lambda _nums: {key: match})
-    monkeypatch.setattr(update, 'PDF_AUTO', False)
 
     def fail_fetch(*_args, **_kwargs):
         raise RuntimeError('offline')

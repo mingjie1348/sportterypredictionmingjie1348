@@ -124,15 +124,6 @@ def _build_simulate(params):
     return cmd, f'模拟投注 {inp or "(最新预测)"} (每注{stake}元)'
 
 
-def _build_guide(params):
-    name = (params.get('file') or '').strip()
-    cmd = _python('gen_bet_guide_html.py')
-    if name:
-        cmd.append(str(_pred_path(params)))
-        return cmd, f'投注指南 {name}'
-    return cmd, '投注指南 (最新预测)'
-
-
 def _build_doctor(_params):
     return _python('run.py') + ['doctor'], '环境自检 doctor'
 
@@ -212,7 +203,7 @@ def _build_publish(params):
 ACTIONS = {
     'predict': {
         'label': '预测', 'group': '核心流程', 'builder': _build_predict,
-        'desc': '全新预测或按更新模式重算, 生成 pred_*.json 与 PDF',
+        'desc': '全新预测或按更新模式重算, 生成 pred_*.json 结构化数据',
         'fields': [
             {'name': 'input', 'label': '批次/场次', 'type': 'text', 'required': True,
              'placeholder': '261121周六001-020 或 周六001-003'},
@@ -222,7 +213,7 @@ ACTIONS = {
     },
     'verify': {
         'label': '验证', 'group': '核心流程', 'builder': _build_verify,
-        'desc': '抓取赛果 → 比对 → 写回归库并生成验证报告',
+        'desc': '抓取赛果 → 比对 → 写回归库与验证统计',
         'fields': [
             {'name': 'input', 'label': '赛果批次/场次', 'type': 'text', 'required': True,
              'placeholder': '261120 或 周五001-006'},
@@ -244,14 +235,6 @@ ACTIONS = {
              'placeholder': '2026-11-21 或 周六'},
             {'name': 'stake', 'label': '每注金额 (元)', 'type': 'number', 'default': 100,
              'min': 2, 'step': 2, 'required': True},
-        ],
-    },
-    'guide': {
-        'label': '投注指南', 'group': '产出', 'builder': _build_guide,
-        'desc': '生成星级口径 HTML 注单; 不选文件则用最新预测',
-        'fields': [
-            {'name': 'file', 'label': '预测文件', 'type': 'select', 'options': 'predictions',
-             'placeholder': '留空=最新'},
         ],
     },
     'doctor': {
