@@ -25,7 +25,7 @@
 
 | 能力 | 触发词 | 说明 |
 |------|--------|------|
-| 预测 | `预测` | 全流程取数 → 七步预测 → SWOT自动融合 → PDF报告。输入用竞彩官网编号日期: `260728 001,002` (或 `260728001,260728002`), 自动换算周几; 命令行 `python run.py predict 260728 001,002` |
+| 预测 | `预测` | 全流程取数 → 七步预测 → SWOT自动融合 → PDF报告。输入用竞彩官网编号日期: `260728 001,002` (或 `260728001,260728002`), 自动换算周几; 命令行 `python predict 260728 001,002` |
 | 更新 | `更新` | 增量更新赔率 → 趋势分析 → 变更警报 |
 | 模拟 | `模拟` | 按置信度选场 → 串关决策 → SQLite存储 |
 | 验证 | `验证` | 赛果匹配 → Brier/RPS/ECE → 回归入库 |
@@ -46,9 +46,9 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 
 ```
 /workspace/sporttery/
-├── run.py                   # 统一入口 (命令分发 + doctor 自检 + web 控制台)
-├── launcher.py / 启动.bat    # 双击菜单式启动器 (菜单 8 = Web 控制台)
-├── 启动Web.bat               # 双击直接启动 Web 控制台并打开浏览器
+├── run.py                   # 环境自检入口 (doctor, 供监控/CI 调用)
+├── scripts/pipeline.py      # 自动流水线编排器 (唯一业务执行入口)
+├── scripts/commands.py      # 流水线内部动作白名单与 argv 命令构建
 ├── predict.py / verify.py / update.py / simulate.py  # 去版本号 wrapper (按 __file__ 定位目标脚本)
 ├── requirements.txt         # Python 依赖清单
 ├── v215_e2e.py              # 核心预测入口 (取数 + 编排 engine.predict)
@@ -72,8 +72,6 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ├── config/ domain/ calibrate/  # calibrate/bayesian.py = 纯标准库 GP 寻优
 ├── prediction_v2/           # 市场锚定影子模型/时间外回测/贝叶斯调参
 ├── tests/                   # 回归测试 (pytest, 含 golden snapshot 与分层守卫)
-├── web.py                   # Web 控制台入口 (标准库 http.server, 无新增依赖)
-├── webapp/                  # Web 控制台: actions/jobs/store/server/static
 ├── gen_bet_guide_html.py     # 投注指南 (星级口径注单, 金额未配置显示 —)
 ├── msn_simulator.py          # M串N复式投注模拟器 (32种组合)
 ├── nowscore_fetch.py         # nowscore数据源 (bf1.js+3in1Odds+analysisJs)
@@ -109,7 +107,7 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
 用户: "预测261102周一001-005"
   │
   ├─ ① 直接命令行传入编号 (无需改文件配置):
-  │     python run.py predict 261102周一001-005
+  │     python predict 261102周一001-005
   │     (只给开盘日期 261102 = 该销售批次全部场次)
   │
   ├─ ② 引擎自动执行:
@@ -123,7 +121,7 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
   │     → 输出: pred_YYYYMMDD_周X.pdf (手机优化报告, 引擎内生成)
   │
   └─ ③ 投注指南 (星级口径注单, 金额未配置时显示 —):
-        python run.py guide predictions/pred_YYYYMMDD_周X.json
+        python guide predictions/pred_YYYYMMDD_周X.json
         → 输出: bet_guide_YYYYMMDD_周X.html
 ```
 
@@ -132,16 +130,16 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
 ### 3.2 更新流程
 
 ```bash
-python run.py update 2026-07-26 201,202
-# 或: python run.py update 7月26日 201,202
+python update 2026-07-26 201,202
+# 或: python update 7月26日 201,202
 # → 加载已有预测 → 智能缓存验证 → 获取即时赔率 → 趋势分析 → 变更警报 → 保存
 ```
 
 ### 3.3 验证流程
 
 ```bash
-python run.py verify "2026-07-26 201,202,203,204"
-# 或: python run.py verify 261101 (只给开盘日期 = 该批次)
+python verify "2026-07-26 201,202,203,204"
+# 或: python verify 261101 (只给开盘日期 = 该批次)
 # → 500.com比分 + sporttery赔率 → 逐场验证
 # → HAD/HHAD/比分/总进球/半全场命中率 + Brier/RPS/LogLoss/ECE
 # → SQLite入库 (regression.db, 写前自动备份) → 模拟投注自动结算
@@ -150,37 +148,32 @@ python run.py verify "2026-07-26 201,202,203,204"
 ### 3.4 模拟投注
 
 ```bash
-python run.py simulate              # 自动选最新预测
-python run.py simulate 周六          # 指定周几
-python run.py simulate 2026-07-26   # 指定日期
+python simulate              # 自动选最新预测
+python simulate 周六          # 指定周几
+python simulate 2026-07-26   # 指定日期
 # → 按置信度选场 → 串关决策(2串1~5串1) → 默认每注100元(可用 --stake 自定义) → SQLite存储
 ```
 
 ### 3.5 M串N复式模拟
 
 ```bash
-python run.py -- msn_simulator.py predictions/pred_YYYYMMDD_周X.json
+python msn_simulator.py predictions/pred_YYYYMMDD_周X.json
 # → 32种官方容错过关组合 → 泊松二项分布DP
 # → 各组合中奖概率/期望盈亏/ROI
 ```
 
-### 3.6 Web 控制台 (本地使用与管理)
+### 3.6 自动流水线（唯一业务执行入口）
 
 ```bash
-python run.py web --open           # 等价 python web.py --open
-python web.py --port 8765          # 默认 127.0.0.1:8765
-python web.py --host 0.0.0.0 --token <口令>   # 局域网访问必须设口令
+python scripts/pipeline.py --stage cloud
+python run.py doctor --json --offline        # 运维/CI 环境自检
 ```
 
-Windows 双击 `启动Web.bat` 可直接启动（`启动.bat` 菜单第 8 项亦可）。
-
-- 页面: 总览 / 任务中心 / 产物 / 数据管理
-- 任务是固定动作白名单 (`webapp/actions.py`) + 正则校验参数, 以 argv 列表启动现有 CLI 脚本 (不经 shell)
-- 后台任务最多 3 个并发, 日志在 `outputs/web_jobs/<id>.log`, 可停止 (terminate → 5s 后 kill)
-- 文件访问仅允许 `outputs/`、`predictions/`、`baseline/`, 一律 resolve 后校验; PDF/HTML 可预览, JSON 可弹窗查看
-- 默认关闭局域网; 开启时用 `--token`/`SPORTTERY_WEB_TOKEN` 鉴权, 修改类请求要求 JSON + `X-Requested-With`
-- 服务重启时仍为 running 的任务改标记 `interrupted`, 不伪造完成态
-- 测试: `python -m pytest tests/test_webapp.py -q` (校验/穿越/任务生命周期/HTTP 冒烟)
+- 由 GitHub Actions 定时触发，按阶段串行执行 discover → predict → verify → recheck → v2_backtest → portal → analytics → build → publish
+- `scripts/commands.py` 提供内部动作白名单与正则校验，命令以 argv 列表构建、不经 shell
+- 运行记录写入 `outputs/scheduler/runs/<run_id>.json|log`；`cloud` 阶段 `--soft` 容错，仅关键步骤 `build` 失败判定整体失败
+- 不提供 Web 控制台、菜单启动器或人工命令分发
+- 测试: `python -m pytest tests/test_commands.py -q` (白名单校验与命令构建)
 
 ### 3.7 V2 贝叶斯超参数寻优 (离线影子)
 
@@ -411,9 +404,9 @@ predict_match → 预测 → v215_verify.py → regression.db
 用户: 预测261102周一001-005
 
 Agent操作:
-1. 运行: python run.py predict 261102周一001-005
+1. 运行: python predict 261102周一001-005
    (只给开盘日期 261102 则跑该销售批次全部场次)
-2. 运行: python run.py guide predictions/pred_YYYYMMDD_周X.json
+2. 运行: python guide predictions/pred_YYYYMMDD_周X.json
 3. 分享: pred_YYYYMMDD_周X.pdf 与 bet_guide_YYYYMMDD_周X.html
 ```
 
@@ -423,7 +416,7 @@ Agent操作:
 用户: 验证261101
 
 Agent操作:
-1. 运行: python run.py verify 261101
+1. 运行: python verify 261101
 2. 查看命中率/Brier/RPS/ROI统计 (+ 自动重训提示)
 3. 模拟投注自动结算 (写库前自动备份)
 ```
@@ -434,7 +427,7 @@ Agent操作:
 用户: 模拟M串N
 
 Agent操作:
-1. 运行: python run.py -- msn_simulator.py predictions/pred_YYYYMMDD_周X.json
+1. 运行: python msn_simulator.py predictions/pred_YYYYMMDD_周X.json
 2. 查看32种组合的中奖概率/期望盈亏/ROI
 ```
 

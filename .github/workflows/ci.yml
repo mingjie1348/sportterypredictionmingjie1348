@@ -59,10 +59,10 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Compile
-        run: python -m compileall -q engine verification webapp storage prediction_v2 scripts tests config domain presentation *.py
+        run: python -m compileall -q engine verification storage prediction_v2 scripts tests config domain presentation *.py
 
       - name: Lint
-        run: python -m ruff check engine verification webapp storage prediction_v2 scripts tests predict.py verify.py update.py simulate.py web.py run.py
+        run: python -m ruff check engine verification storage prediction_v2 scripts tests predict.py verify.py update.py simulate.py run.py
 
       - name: Tests
         run: python -m pytest

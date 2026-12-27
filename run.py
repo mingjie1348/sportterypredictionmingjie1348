@@ -1,32 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-一键执行器: 先自动 git 同步, 再运行目标脚本 (省去每个客户端手动 pull)
+环境自检入口 (纯自动化运维, 供监控/CI 调用)
 
 用法:
-  python run.py sync                           # 仅同步
-  python run.py verify 260814                  # 同步 + 验证
-  python run.py predict 260815 001,002         # 同步 + 预测
-  python run.py update 2026-08-15 001,002      # 同步 + 更新
-  python run.py simulate pred_xxx.json         # 同步 + 模拟投注
-  python run.py guide [pred.json]              # 同步 + 生成投注指南
-  python run.py drift / recalibrate / cusum    # 同步 + 漂移/重标定/复检
-  python run.py teamnames add <标准名> <别名> <来源>  # 同步 + 维护队名库
-  python run.py doctor [--json] [--offline]  # 环境自检 (JSON/离线, 不同步 git)
-  python run.py web [--port 8765] [--open]     # 启动 Web 控制台 (不同步 git)
-  python run.py -- <任意脚本> <参数...>         # 同步 + 任意命令
-  python run.py <任意命令> --no-sync            # 跳过 git 同步
+  python run.py doctor [--json] [--offline]
 
-说明:
-  - 同步用 --ff-only 快进, 本地有未提交改动/远端分叉时安全跳过执行并提示
-  - 任何客户端只跑 `python run.py <命令>`, 无需手动 git pull
-  - 旧的直接调用方式保持不变 (如 python v215_e2e.py 261101周日001-020)
+业务执行全部由自动流水线 scripts/pipeline.py 编排, 不再提供人工交互命令。
 """
 import json
 import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -37,23 +22,8 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-import sync as _sync
-
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or SCRIPT_DIR
-
-# 命令 → 脚本映射 (Phase 4: 去版本号入口, 委托 v215_*.py)
-COMMANDS = {
-    'verify': 'verify.py',
-    'predict': 'predict.py',
-    'update': 'update.py',
-    'simulate': 'simulate.py',
-    'guide': 'gen_bet_guide_html.py',
-    'drift': 'gen_drift_state.py',
-    'recalibrate': 'recalibrate_model.py',
-    'cusum': 'cusum_recheck.py',
-    'teamnames': 'team_names.py',
-}
 
 
 def _find_node():
@@ -291,72 +261,14 @@ def doctor(*, json_output=False, offline=False):
 
 def main():
     args = sys.argv[1:]
-    if not args:
+    if not args or args[0] != 'doctor':
         print(__doc__)
-        return 0
-
-    # 全局开关: --no-sync (跳过 git 同步, 便于离线/自检/调试)
-    no_sync = '--no-sync' in args
-    args = [a for a in args if a != '--no-sync']
-    if not args:
-        print(__doc__)
-        return 0
-
-    first = args[0]
-
-    # 内建命令: doctor 环境自检 (不需要 git 同步)
-    if first == 'doctor':
-        unknown = [arg for arg in args[1:] if arg not in ('--json', '--offline')]
-        if unknown:
-            print(f'[run] doctor 不支持参数: {" ".join(unknown)}')
-            return 2
-        return doctor(json_output='--json' in args, offline='--offline' in args)
-
-    # 内建命令: web 控制台 (常驻进程, 不需要 git 同步)
-    if first == 'web':
-        cmd = [sys.executable, os.path.join(SCRIPT_DIR, 'web.py')] + args[1:]
-        print(f'[run] $ {" ".join(cmd)}', flush=True)
-        return subprocess.call(cmd, cwd=SCRIPT_DIR)
-
-    # 1) 先同步
-    if no_sync:
-        print('[run] --no-sync: 跳过 git 同步')
-    else:
-        rc = _sync.sync()
-        if rc != 0:
-            print('[run] ⚠️ 同步未完成, 跳过执行 (避免在过期代码上操作; 可用 --no-sync 绕过)')
-            return rc
-
-    # 2) 解析命令
-    if first == 'sync':
-        return 0  # 已同步完成
-
-    if first == '--':
-        # 任意命令透传: python run.py -- gen_pred_pdf.py x.json out.pdf
-        cmd = args[1:]
-        if not cmd:
-            print('[run] 缺少命令')
-            return 2
-        # Python 脚本显式经解释器执行 (Windows 直接执行 .py 会报 WinError 193)
-        script = cmd[0] if os.path.isabs(cmd[0]) else os.path.join(SCRIPT_DIR, cmd[0])
-        if cmd[0].endswith('.py') or os.path.isfile(script):
-            cmd = [sys.executable, script] + cmd[1:]
-    elif first in COMMANDS:
-        script = os.path.join(SCRIPT_DIR, COMMANDS[first])
-        cmd = [sys.executable, script] + args[1:]
-    else:
-        # 未映射: 当作脚本名透传
-        script = os.path.join(SCRIPT_DIR, first)
-        if os.path.isfile(script):
-            cmd = [sys.executable, script] + args[1:]
-        else:
-            print(f'[run] 未知命令: {first}')
-            print(__doc__)
-            return 2
-
-    print(f'[run] $ {" ".join(cmd)}', flush=True)
-    r = subprocess.run(cmd, cwd=SCRIPT_DIR)
-    return r.returncode
+        return 2
+    unknown = [arg for arg in args[1:] if arg not in ('--json', '--offline')]
+    if unknown:
+        print(f'[run] doctor 不支持参数: {" ".join(unknown)}')
+        return 2
+    return doctor(json_output='--json' in args, offline='--offline' in args)
 
 
 if __name__ == '__main__':

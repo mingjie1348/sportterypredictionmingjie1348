@@ -38,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))  # 脚本独立运行时也能 import webapp
+    sys.path.insert(0, str(ROOT))  # 脚本独立运行时也能 import scripts.commands
 RUNS_DIR = ROOT / 'outputs' / 'scheduler' / 'runs'
 DISCOVER_FILE = ROOT / 'predictions' / 'discovered_batches.json'
 
@@ -131,7 +131,7 @@ def _latest_pred_batch():
 def _predict_commands(ctx, dry_run):
     """生成预测命令列表: 待预测批次可能不止一个 (周末周六+周日同时在售),
     逐个批次各跑一次预测, 否则只会出最新一个批次。"""
-    from webapp import actions  # 延迟导入, 保证 scripts 目录可独立运行
+    from scripts import commands as actions  # 延迟导入, 保证 scripts 目录可独立运行
 
     params = dict(ctx.get('params') or {})
     if params.get('input'):
@@ -159,7 +159,7 @@ def _commands_for(step, ctx, dry_run):
 
 def _command_for(step, ctx, dry_run):
     """根据步骤与上下文生成命令列表 (复用 actions 白名单)。"""
-    from webapp import actions  # 延迟导入, 保证 scripts 目录可独立运行
+    from scripts import commands as actions  # 延迟导入, 保证 scripts 目录可独立运行
 
     if step == 'build':
         return _python('scripts/build_site.py')
@@ -251,7 +251,6 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
                 env = os.environ.copy()
                 env.setdefault('PYTHONIOENCODING', 'utf-8')
                 env['PYTHONUNBUFFERED'] = '1'
-                env['SPORTTERY_WEB_JOB'] = '1'
                 timeout = timeouts.get(step, 600 if soft else 1800)
                 t0 = time.monotonic()
                 rc, output = -1, ''

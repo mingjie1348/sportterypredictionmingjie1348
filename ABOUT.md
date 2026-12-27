@@ -84,8 +84,8 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| 统一入口 | `run.py` | 命令分发（predict/verify/update/simulate/guide）+ `doctor` 环境自检 |
-| 启动器 | `启动.bat` / `launcher.py` | 双击菜单式启动，也可参数直传 run.py |
+| 环境自检 | `run.py` | `doctor` 自检（监控/CI 调用） |
+| 自动流水线 | `scripts/pipeline.py` / `scripts/commands.py` | 唯一业务执行编排与内部动作白名单 |
 | 核心引擎 | `v215_e2e.py` | 端到端取数 + 七步预测 |
 | 增量更新 | `v215_update.py` | 趋势追踪 + 变更警报 + 智能缓存 |
 | 赛果验证 | `v215_verify.py` | Brier / RPS / ECE + SQLite 入库 |
@@ -288,29 +288,27 @@ npm install                                       # 可选: SWOT 求解 WAF 的 
 python run.py doctor
 
 # 1. 预测 (只给开盘日期=该批次全部场次; 指定周几+场次更精确)
-python run.py predict 261101
-python run.py predict 261102周一001-005
+python predict 261101
+python predict 261102周一001-005
 
 # 2. 投注指南 (星级口径注单; 金额未配置时显示 —)
-python run.py guide predictions/pred_20261103_周一.json
+python guide predictions/pred_20261103_周一.json
 
 # 3. 赛果验证 (写回归库前自动备份, 结果用于重训)
-python run.py verify 261101
+python verify 261101
 
 # 4. 增量更新
-python run.py update 2026-08-15 001,002
+python update 2026-08-15 001,002
 
 # 5. 模拟投注 (自动选最新预测, 也可传日期/周几)
-python run.py simulate
-python run.py simulate 周六
+python simulate
+python simulate 周六
 
 # 6. 重训参数 (odds_calibrator / dc_model)
-python run.py -- model_upgrades.py
+python model_upgrades.py
 ```
 
-Windows 可双击 `启动.bat` 进入菜单式启动器（等效 `python launcher.py`）；
-旧式直接调用（`python v215_e2e.py 261102周一001-005`、`python gen_report_pdf.py ...`）保持兼容。
-非 git 仓库或未安装 git 时同步自动跳过，也可显式追加 `--no-sync`。
+本项目为纯自动流水线，业务执行由 GitHub Actions 定时触发 `scripts/pipeline.py --stage cloud` 完成；底层脚本可由流水线内部调用，不提供人工菜单或 Web 控制台。
 
 ---
 

@@ -67,7 +67,7 @@ def test_pending_batches_sorted_and_all_predicted(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, 'DISCOVER_FILE', discover_file)
     assert pipeline._pending_batches() == ['261226', '261227']
 
-    from webapp import actions
+    from scripts import commands as actions
     monkeypatch.setattr(actions, 'build_command',
                         lambda action, params: (['predict.py', params['input']], None))
     cmds = pipeline._predict_commands({'batches': ['261226', '261227']}, False)
