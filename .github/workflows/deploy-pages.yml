@@ -96,12 +96,14 @@ jobs:
       - name: Run auto pipeline
         # cloud 阶段: discover → predict → verify → recheck → v2_backtest →
         # portal(建库) → analytics(可选聚合) → build, --soft 容错。
-        # 回测类步骤在境外 runner 取不到赛果时短超时失败仅告警, 不阻断门户部署;
-        # 已回写的回测快照仍会被 portal 汇入主库并展示。
+        # 体彩 webapi 的 EdgeOne WAF 按出口 IP 拦截境外 runner (HTTP 567):
+        #   - 配置了国内代理 Secrets → 跑完整 cloud 阶段 (含境内取数/预测/验证);
+        #   - 未配置代理 → 仅跑 portal → analytics → build, 用本地国内网络桥接
+        #     已推送的快照建库并部署, 不白跑 567 取数步骤。
         # 代理仅在本步骤生效(pip/checkout/deploy 仍走 runner 直连), 通过仓库 Secrets 配置:
         #   HTTP_PROXY / HTTPS_PROXY: 国内代理地址, 如 http://host:port 或 http://user:pass@host:port
-        #                            (也支持 socks5://host:port); 未配置则维持境外直连容错模式。
-        #   NO_PROXY:               可选, 不走代理的域名白名单。
+        #                            (也支持 socks5://host:port)
+        #   NO_PROXY:               可选, 不走代理的域名白名单 (勿含 webapi.sporttery.cn)。
         #   SKIP_NOWSCORE/SKIP_QIUMIWU: 可选覆盖值('0' 开启境内辅助源); 配了代理默认开启。
         env:
           HTTP_PROXY: ${{ secrets.HTTP_PROXY }}
@@ -112,17 +114,15 @@ jobs:
           SKIP_QIUMIWU_OVERRIDE: ${{ secrets.SKIP_QIUMIWU }}
           PYTHONIOENCODING: utf-8
         run: |
+          STAGE="${{ inputs.stage || 'cloud' }}"
+          PIPELINE_ARGS="--stage ${STAGE}"
           if [ -n "${HTTPS_PROXY:-}" ] || [ -n "${ALL_PROXY:-}" ]; then
             echo "CN proxy: configured (address masked)"
             export SKIP_NOWSCORE="${SKIP_NOWSCORE_OVERRIDE:-0}"
             export SKIP_QIUMIWU="${SKIP_QIUMIWU_OVERRIDE:-0}"
-          else
-            echo "CN proxy: not configured; skipping CN auxiliary sources"
-            export SKIP_NOWSCORE=1 SKIP_QIUMIWU=1
-          fi
-          # 体彩官方接口由 Tencent EdgeOne WAF 保护: 必须带合法 Referer + 浏览器
-          # User-Agent, 否则直接返回 567 (与出口 IP 无关)。无论有无代理都做同源诊断。
-          python - <<'PY' || true
+            # 体彩官方接口由 Tencent EdgeOne WAF 保护: 境外出口 IP 返回 567,
+            # 配国内代理后做同源诊断确认出口可达。
+            python - <<'PY' || true
           import re
           import requests
           from datetime import datetime, timedelta
@@ -165,7 +165,14 @@ jobs:
           except Exception as e:
               print('500.com jczq trade check failed:', type(e).__name__, _reason(e), '(fallback unavailable)')
           PY
-          python scripts/pipeline.py --stage "${{ inputs.stage || 'cloud' }}"
+          else
+            echo "CN proxy: not configured; skipping CN fetch (local bridge provides fresh data)"
+            export SKIP_NOWSCORE=1 SKIP_QIUMIWU=1
+            if [ "${STAGE}" = "cloud" ]; then
+              PIPELINE_ARGS="${PIPELINE_ARGS} --only portal,analytics,build"
+            fi
+          fi
+          python scripts/pipeline.py ${PIPELINE_ARGS}
 
       - name: Build static portal
         # 独立于流水线再构建一次(读统一库, 纯标准库, 幂等), 确保产物一定存在
