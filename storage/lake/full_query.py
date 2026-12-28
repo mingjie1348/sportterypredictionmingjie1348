@@ -2,7 +2,8 @@
 
 基于 storage.lake.full 导出的 data/lake/databases/ 清单, 把每个 SQLite 库的
 每张表注册为 DuckDB 视图 `<namespace>__<table>`, 直接 read_parquet 扫描;
-并为 portal 库的表额外注册无前缀别名, 兼容既有分析 SQL。
+并为 portal 与 historical_odds 库的表额外注册无前缀别名, 兼容既有分析 SQL
+与旧 silver 5 表的数据集 SQL。
 
 不打开任何 SQLite 连接, 不写任何数据。新鲜度由清单 sha256 校验保证。
 
@@ -17,11 +18,20 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from storage.lake.full import FULL_CONTRACT_VERSION, FULL_MANIFEST_NAME, FULL_REL, ROOT, load_full_manifest
+from storage.lake.full import (
+    FULL_CONTRACT_VERSION, FULL_MANIFEST_NAME, FULL_REL, ROOT,
+    load_full_manifest, sha256_file,
+)
 from storage.lake.query import (
     LakeError, LakeStale, LakeUnavailable,
     _check_ident, _jsonable, _ORDER_BY, validate_readonly_sql,
 )
+
+# 需要无前缀别名的命名空间: portal(门户 SQL) 与 historical_odds(历史数据集 SQL)。
+# 其它库不注册别名, 避免不同库里同名表 (matches / verify_stats 等) 冲突。
+ALIAS_NAMESPACES = ('portal', 'historical_odds')
+# 各库共有的系统表不注册无前缀别名, 否则 CREATE VIEW 会重名冲突。
+ALIAS_SKIP_TABLES = frozenset({'schema_migrations', 'sqlite_sequence'})
 
 
 def parquet_glob_for(out_dir: Path, namespace: str, table: str) -> str:
@@ -32,7 +42,6 @@ def parquet_glob_for(out_dir: Path, namespace: str, table: str) -> str:
 def verify_full_manifest(out_dir: Path, root: Path, m: Dict,
                          *, allow_stale: bool = False) -> Dict:
     """按清单校验全部 Parquet 与源 SQLite 的 sha256。"""
-    from storage.lake.export import sha256_file
     problems = []
     for ns, db in m['databases'].items():
         src = Path(db['path'])
@@ -109,7 +118,7 @@ class FullLakeReader:
                     cols_sql = ', '.join('"%s"' % _check_ident(c) for c in entry['columns'])
                     con.execute('CREATE VIEW %s AS SELECT %s FROM read_parquet(\'%s\', '
                                 'hive_partitioning=true)' % (view, cols_sql, glob))
-                    if ns == 'portal':
+                    if ns in ALIAS_NAMESPACES and table not in ALIAS_SKIP_TABLES:
                         alias = _check_ident(table)
                         con.execute('CREATE VIEW %s AS SELECT * FROM %s' % (alias, view))
         except Exception:
@@ -155,10 +164,12 @@ class FullLakeReader:
         _check_ident(view)
         entry = self.views().get(view)
         if entry is None:
-            portal_entry = self.manifest['databases'].get('portal', {}).get('tables', {}).get(view)
-            if portal_entry is None:
-                raise ValueError('湖仓未登记的视图: %s' % view)
-            entry = portal_entry
+            for db in self.manifest['databases'].values():
+                if view in db['tables']:
+                    entry = db['tables'][view]
+                    break
+        if entry is None:
+            raise ValueError('湖仓未登记的视图: %s' % view)
         cols = list(columns) if columns else entry['columns']
         for c in cols:
             _check_ident(c)

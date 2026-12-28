@@ -199,8 +199,8 @@ def lake_parity_check(limit=0):
     """阶段②: 逐个比对回测装载器在 SQLite 与 Parquet 湖仓上的输出。"""
     global _LAKE
     from storage.lake.datasets import compare_values
-    from storage.lake.query import LakeReader
-    from storage.lake.spec import SILVER_REL
+    from storage.lake.full import FULL_REL
+    from storage.lake.full_query import FullLakeReader
 
     loaders = [
         ('load_matches', lambda: load_matches(limit)),
@@ -213,7 +213,7 @@ def lake_parity_check(limit=0):
     for name, fn in loaders:
         _LAKE = None
         sq = fn()
-        with LakeReader(os.path.join(ROOT, SILVER_REL)) as lake:
+        with FullLakeReader(os.path.join(ROOT, FULL_REL)) as lake:
             _LAKE = lake
             dq = fn()
         _LAKE = None
@@ -811,9 +811,9 @@ def main():
         return 0 if lake_parity_check(args.limit) else 1
     if args.lake:
         import atexit
-        from storage.lake.query import LakeReader
-        from storage.lake.spec import SILVER_REL
-        _LAKE = LakeReader(os.path.join(ROOT, SILVER_REL))
+        from storage.lake.full import FULL_REL
+        from storage.lake.full_query import FullLakeReader
+        _LAKE = FullLakeReader(os.path.join(ROOT, FULL_REL))
         atexit.register(_LAKE.close)
 
     matches = load_matches(args.limit)

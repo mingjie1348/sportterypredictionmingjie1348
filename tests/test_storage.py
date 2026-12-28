@@ -94,9 +94,11 @@ def test_schema_version_catalog_matches_current_definitions():
     import sporttery_history
     import v215_simulate as sim
     from scripts import build_historical_odds as historical
+    from storage.schema import portal_migrations
     from verification.migrations import VERIFICATION_MIGRATIONS
 
     definitions = {
+        'portal': portal_migrations(),
         'historical_base': historical._BASE_MIGRATIONS,
         'historical_derived': historical._DERIVED_MIGRATIONS,
         'pred_snapshots': pred_log._SCHEMA_MIGRATIONS,
@@ -356,6 +358,10 @@ def test_storage_doctor_json_restore_check_is_read_only_for_workspace(tmp_path, 
 
     pred_dir = tmp_path / 'predictions'
     pred_dir.mkdir()
+    from storage.schema import PORTAL_DOMAIN, PORTAL_MIGRATIONS
+    portal = sqlite_store.connect(pred_dir / 'portal.db')
+    migrate(portal, PORTAL_MIGRATIONS, domain=PORTAL_DOMAIN)
+    portal.close()
     for name in ('historical_odds.db', 'regression.db', 'pred_snapshots.db',
                  'hhad_backtest.db', 'sporttery_history.db'):
         conn = sqlite_store.connect(pred_dir / name)

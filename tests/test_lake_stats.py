@@ -7,8 +7,9 @@ import pytest
 
 from scripts.lake_stats import _load_market_hist_sqlite
 from storage.lake.datasets import compare_values, load_market_hist
-from storage.lake.export import export_lake
-from storage.lake.query import LakeReader, LakeStale
+from storage.lake.full import export_full_lake
+from storage.lake.full_query import FullLakeReader
+from storage.lake.query import LakeStale
 from tests.test_lake import DDL as BASE_DDL, ROWS as BASE_ROWS
 from verification.stats import mcnemar_vs_market
 
@@ -42,7 +43,8 @@ VERIFIED = [
 
 @pytest.fixture
 def tiny_lake(tmp_path):
-    db = tmp_path / 'source.db'
+    db = tmp_path / 'predictions' / 'historical_odds.db'
+    db.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db)
     for name, ddl in DDL.items():
         conn.execute(ddl)
@@ -50,20 +52,20 @@ def tiny_lake(tmp_path):
                          % (name, ','.join('?' * len(ROWS[name][0]))), ROWS[name])
     conn.commit()
     conn.close()
-    out = tmp_path / 'silver'
-    export_lake(db, out)
+    out = tmp_path / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
     return out, db
 
 
 def test_market_hist_rows_identical(tiny_lake):
     out, db = tiny_lake
-    assert load_market_hist(out_dir=out, db_path=db) == _load_market_hist_sqlite(db)
+    assert load_market_hist(out_dir=out) == _load_market_hist_sqlite(db)
 
 
 def test_mcnemar_identical_both_backends(tiny_lake):
     out, db = tiny_lake
     sq = mcnemar_vs_market(VERIFIED, str(db))
-    with LakeReader(out, db_path=db) as lake:
+    with FullLakeReader(out) as lake:
         dq = mcnemar_vs_market(VERIFIED, str(db), lake=lake)
     assert sq.get('available') and dq.get('available')
     assert dq['n_matched'] == len(VERIFIED)
@@ -75,7 +77,7 @@ def test_mcnemar_identical_both_backends(tiny_lake):
 
 def test_mcnemar_accepts_lake_reader_instance(tiny_lake):
     out, db = tiny_lake
-    with LakeReader(out, db_path=db, verify=False) as lake:
+    with FullLakeReader(out, verify=False) as lake:
         res = mcnemar_vs_market(VERIFIED, str(db), lake=lake)
     assert res['available'] and res['n_matched'] == len(VERIFIED)
 
@@ -85,7 +87,6 @@ def test_mcnemar_env_switch_uses_lake(tiny_lake, monkeypatch):
     out, db = tiny_lake
     monkeypatch.setenv('SPORTTERY_LAKE', '1')
     monkeypatch.setattr('storage.lake.datasets.DEFAULT_LAKE_DIR', out)
-    monkeypatch.setattr('storage.lake.datasets.DEFAULT_DB_PATH', db)
     missing = db.parent / 'missing.db'
     res = mcnemar_vs_market(VERIFIED, str(missing))
     assert res['available'] and res['n_matched'] == len(VERIFIED)
@@ -100,5 +101,5 @@ def test_mcnemar_lake_stale_raises(tiny_lake):
     conn.commit()
     conn.close()
     with pytest.raises(LakeStale):
-        with LakeReader(out, db_path=db) as lake:
+        with FullLakeReader(out) as lake:
             mcnemar_vs_market(VERIFIED, str(db), lake=lake)

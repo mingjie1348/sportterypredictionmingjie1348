@@ -89,3 +89,21 @@ def test_export_full_lake_subset_and_namespace(tmp_path):
     assert list(m['databases']) == ['custom']
     assert m['databases']['custom']['tables']['t']['view'] == 'custom__t'
     assert full_lake_fresh(out, tmp_path) is True
+
+
+def test_alias_namespaces_skip_schema_migrations(tmp_path):
+    """portal 与 historical_odds 共有的系统表不注册无前缀别名, 避免视图重名。"""
+    portal = tmp_path / 'predictions' / 'portal.db'
+    portal.parent.mkdir(parents=True)
+    _seed_db(portal, [('CREATE TABLE schema_migrations(version INTEGER)', [(1,)])])
+    history = tmp_path / 'predictions' / 'historical_odds.db'
+    _seed_db(history, [
+        ('CREATE TABLE schema_migrations(version INTEGER)', [(1,)]),
+        ('CREATE TABLE team_xg(home_xg REAL)', [(1.5,)]),
+    ])
+    out = tmp_path / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
+    with FullLakeReader(out, root=tmp_path) as lake:
+        assert lake.count('portal__schema_migrations') == 1
+        assert lake.count('historical_odds__schema_migrations') == 1
+        assert lake.count('team_xg') == 1

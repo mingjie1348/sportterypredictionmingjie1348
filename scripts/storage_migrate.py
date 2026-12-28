@@ -38,9 +38,11 @@ def _load_definitions() -> dict[str, Sequence[Migration]]:
     import v215_simulate as sim
     from data import hhad_log, pred_log, snapshot_archive
     from scripts import build_historical_odds as historical
+    from storage.schema import portal_migrations
     from verification.migrations import VERIFICATION_MIGRATIONS
 
     definitions = {
+        'portal': portal_migrations(),
         'historical_base': historical._BASE_MIGRATIONS,
         'historical_derived': historical._DERIVED_MIGRATIONS,
         'pred_snapshots': pred_log._SCHEMA_MIGRATIONS,

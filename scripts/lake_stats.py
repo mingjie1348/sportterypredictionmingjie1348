@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""阶段② 复盘统计消费端对账: verification.stats vs Parquet 湖仓。
+"""全量湖仓消费端对账: verification.stats vs Parquet 湖仓。
 
 verification.stats 中唯一读取 historical_odds.db 的函数是 mcnemar_vs_market
 (配对 McNemar 检验 vs 市场); load_calibration_history 读的是 regression.db
@@ -26,8 +26,8 @@ if str(ROOT) not in sys.path:
 from storage.lake.datasets import (  # noqa: E402
     MARKET_HIST_SQL, compare_values as _compare, load_market_hist,
 )
-from storage.lake.query import LakeReader  # noqa: E402
-from storage.lake.spec import SILVER_REL  # noqa: E402
+from storage.lake.full import FULL_REL  # noqa: E402
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.stats import mcnemar_vs_market  # noqa: E402
 
@@ -53,7 +53,7 @@ def _load_market_hist_sqlite(db_path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='复盘统计 SQLite vs Parquet 端到端对账')
-    p.add_argument('--out', default=str(ROOT / SILVER_REL), help='湖仓目录')
+    p.add_argument('--out', default=str(ROOT / FULL_REL), help='全量湖仓目录')
     p.add_argument('--db', default=str(ROOT / 'predictions' / 'historical_odds.db'))
     p.add_argument('--reg-db', default=str(ROOT / 'predictions' / 'regression.db'))
     p.add_argument('--no-verify', action='store_true', help='跳过 sha256 新鲜度校验')
@@ -68,8 +68,7 @@ def main(argv=None):
 
     if args.lake:
         t0 = time.perf_counter()
-        with LakeReader(args.out, db_path=args.db,
-                        verify=not args.no_verify) as lake:
+        with FullLakeReader(args.out, verify=not args.no_verify) as lake:
             out = mcnemar_vs_market(verified, args.db, lake=lake)
         elapsed = time.perf_counter() - t0
         payload = {'ok': bool(out.get('available')), 'elapsed_s': round(elapsed, 3),
@@ -86,7 +85,7 @@ def main(argv=None):
     t_sq = time.perf_counter() - t0
 
     t0 = time.perf_counter()
-    with LakeReader(args.out, db_path=args.db, verify=not args.no_verify) as lake:
+    with FullLakeReader(args.out, verify=not args.no_verify) as lake:
         h_lake = load_market_hist(lake)
         out_lake = mcnemar_vs_market(verified, args.db, lake=lake)
     t_lake = time.perf_counter() - t0

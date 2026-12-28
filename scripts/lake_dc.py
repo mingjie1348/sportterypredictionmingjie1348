@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""阶段② DC 重训消费端对账: SQLite vs Parquet 湖仓端到端一致性。
+"""全量湖仓消费端对账: DC 重训 SQLite vs Parquet 端到端一致性。
 
 用两套数据源各跑一遍 model_upgrades.dc_mle_fit, 逐字段比对拟合出的
 dc_model (att/def/avg_h/avg_a/xi/holdout_ll/球队数), 确认湖仓可作为
@@ -23,13 +23,13 @@ import model_upgrades as mu  # noqa: E402
 from storage.lake.datasets import (  # noqa: E402
     compare_values as _compare, load_dc_games, load_league_goal_summary,
 )
-from storage.lake.query import LakeReader  # noqa: E402
-from storage.lake.spec import SILVER_REL  # noqa: E402
+from storage.lake.full import FULL_REL  # noqa: E402
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='DC 重训 SQLite vs Parquet 端到端对账')
-    p.add_argument('--out', default=str(ROOT / SILVER_REL), help='湖仓目录')
+    p.add_argument('--out', default=str(ROOT / FULL_REL), help='全量湖仓目录')
     p.add_argument('--db', default=str(ROOT / 'predictions' / 'historical_odds.db'))
     p.add_argument('--no-verify', action='store_true', help='跳过 sha256 新鲜度校验')
     p.add_argument('--write', action='store_true', help='把湖仓拟合结果写回 model_upgrades_params.json')
@@ -41,7 +41,7 @@ def main(argv=None):
     t_sq = time.perf_counter() - t0
 
     t0 = time.perf_counter()
-    with LakeReader(args.out, db_path=args.db, verify=not args.no_verify) as lake:
+    with FullLakeReader(args.out, verify=not args.no_verify) as lake:
         g_lake = load_dc_games(lake)
         summary = load_league_goal_summary(lake)
         t_lake = time.perf_counter() - t0

@@ -1,14 +1,18 @@
-"""storage.lake 影子导出 + 全量对账回归测试 (临时 SQLite, 纯内存级规模)。"""
+"""storage.lake 全量湖仓共享夹具 + 基础导出/读取回归 (临时 SQLite, 纯内存级规模)。"""
 from __future__ import annotations
 
-import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
-from storage.lake.export import export_lake, load_manifest
-from storage.lake.reconcile import reconcile_lake
-from storage.lake.spec import MANIFEST_NAME, TABLES
+pytest.importorskip('pyarrow', reason='pyarrow 是湖仓导出依赖')
+pytest.importorskip('duckdb', reason='duckdb 是湖仓查询依赖')
+
+from storage.lake.full import (  # noqa: E402
+    FULL_MANIFEST_NAME, export_full_lake, full_lake_fresh, load_full_manifest,
+)
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 
 DDL = {
     'historical_matches': '''
@@ -60,52 +64,66 @@ ROWS = {
 }
 
 
-@pytest.fixture
-def tiny_db(tmp_path):
-    db = tmp_path / 'source.db'
-    conn = sqlite3.connect(db)
-    for name, ddl in DDL.items():
-        conn.execute(ddl)
-        conn.executemany('INSERT INTO %s VALUES (%s)'
-                         % (name, ','.join('?' * len(ROWS[name][0]))), ROWS[name])
-    conn.commit()
-    conn.close()
+def write_tiny_db(db):
+    """把 DDL/ROWS 写成临时 SQLite 库 (放 predictions/ 下即命名空间 historical_odds)。"""
+    db = Path(db)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db))
+    try:
+        for name, ddl in DDL.items():
+            conn.execute(ddl)
+            conn.executemany('INSERT INTO %s VALUES (%s)'
+                             % (name, ','.join('?' * len(ROWS[name][0]))), ROWS[name])
+        conn.commit()
+    finally:
+        conn.close()
     return db
 
 
-def test_export_and_reconcile_pass(tiny_db, tmp_path):
-    out = tmp_path / 'silver'
-    report_file = tmp_path / 'report.json'
-    manifest = export_lake(tiny_db, out)
-    assert manifest['contract_version'] == 1
-    assert set(manifest['tables']) == set(TABLES)
-    assert (out / MANIFEST_NAME).exists()
+@pytest.fixture
+def tiny_db(tmp_path):
+    return write_tiny_db(tmp_path / 'predictions' / 'historical_odds.db')
 
+
+@pytest.fixture
+def tiny_lake(tmp_path):
+    db = write_tiny_db(tmp_path / 'predictions' / 'historical_odds.db')
+    out = tmp_path / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
+    return out, db
+
+
+def test_export_and_alias_views(tiny_lake):
+    out, _db = tiny_lake
+    m = load_full_manifest(out)
+    assert m is not None
+    assert m['contract_version'] == 2
+    assert (out / FULL_MANIFEST_NAME).is_file()
+    assert set(m['databases']) == {'historical_odds'}
+    tabs = m['databases']['historical_odds']['tables']
+    assert set(tabs) == set(DDL)
     # 按月分区: 2026-01 / 2026-02 各一个文件
-    files = manifest['tables']['odds_change_history']['files']
+    files = tabs['odds_change_history']['files']
     assert len(files) == 2
     assert all('season=2026/month=' in f['path'] for f in files)
+    # 混合类型无损拆分: sporttery_match_id → 数值列 + match_num
+    assert 'match_num' in tabs['odds_change_history']['columns']
+    assert full_lake_fresh(out) is True
 
-    report = reconcile_lake(tiny_db, out, report_path=report_file)
-    assert report['ok'], report['errors']
-    assert report_file.exists()
-    for name in TABLES:
-        t = report['tables'][name]
-        assert t['exact_table_equal'] is True
-        assert t['unique_key_duplicates'] == {'sqlite': 0, 'duckdb': 0}
-        assert t['numeric_summary_equal'] is True
-    # 混合 ID 列拆分无损: 2 个 int + 1 个 str + 1 个 NULL
-    split = report['tables']['odds_change_history']['mixed_id_split']
-    assert split['int_kept'] == 2 and split['str_moved'] == 1 and split['null'] == 1
-    assert split['lossless'] is True
-    assert load_manifest(out)['reconciliation']['ok'] is True
+    with FullLakeReader(out) as lake:
+        for name in DDL:
+            assert lake.count('historical_odds__' + name) == len(ROWS[name])
+        # 无前缀别名 (兼容历史数据集 SQL)
+        assert lake.count('historical_matches') == 2
+        rows = lake.query('SELECT match_num, sporttery_match_id FROM odds_change_history '
+                          'WHERE match_num IS NOT NULL')
+        assert rows == [{'match_num': '周日001', 'sporttery_match_id': None}]
 
 
-def test_partition_schema_uniform(tiny_db, tmp_path):
+def test_partition_schema_uniform(tiny_lake):
     import pyarrow.parquet as pq
-    out = tmp_path / 'silver'
-    export_lake(tiny_db, out)
-    files = sorted((out / 'odds_change_history').glob('*/*/*.parquet'))
+    out, _db = tiny_lake
+    files = sorted((out / 'historical_odds' / 'odds_change_history').glob('*/*/*.parquet'))
     schemas = [pq.read_schema(p).remove_metadata() for p in files]
     assert len(schemas) == 2
     assert schemas[0].equals(schemas[1])
@@ -113,30 +131,12 @@ def test_partition_schema_uniform(tiny_db, tmp_path):
 
 
 def test_export_is_idempotent(tiny_db, tmp_path):
-    out = tmp_path / 'silver'
-    m1 = export_lake(tiny_db, out)
-    h1 = {n: [f['sha256'] for f in t['files']] for n, t in m1['tables'].items()}
-    m2 = export_lake(tiny_db, out)
-    h2 = {n: [f['sha256'] for f in t['files']] for n, t in m2['tables'].items()}
+    out = tmp_path / 'databases'
+    m1 = export_full_lake(root=tmp_path, out_dir=out)
+    h1 = {n: [f['sha256'] for f in t['files']]
+          for n, t in m1['databases']['historical_odds']['tables'].items()}
+    m2 = export_full_lake(root=tmp_path, out_dir=out)
+    h2 = {n: [f['sha256'] for f in t['files']]
+          for n, t in m2['databases']['historical_odds']['tables'].items()}
     assert h1 == h2
-    assert reconcile_lake(tiny_db, out)['ok'] is True
-
-
-def test_reconcile_detects_content_drift(tiny_db, tmp_path):
-    out = tmp_path / 'silver'
-    export_lake(tiny_db, out)
-    # 改动源库一行, 并同步 manifest 的源 sha256, 迫使其进入行级比对
-    conn = sqlite3.connect(tiny_db)
-    conn.execute("UPDATE historical_matches SET home_score=99 WHERE match_date='2026-01-05'")
-    conn.commit()
-    conn.close()
-
-    from storage.lake.export import sha256_file
-    manifest = load_manifest(out)
-    manifest['source']['sha256'] = sha256_file(tiny_db)
-    (out / MANIFEST_NAME).write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
-
-    report = reconcile_lake(tiny_db, out)
-    assert report['ok'] is False
-    assert report['tables']['historical_matches']['exact_table_equal'] is False
-    assert any('行级内容不一致' in e for e in report['errors'])
+    assert full_lake_fresh(out) is True

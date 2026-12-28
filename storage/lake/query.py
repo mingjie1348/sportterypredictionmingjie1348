@@ -1,34 +1,16 @@
-"""storage.lake.query — Parquet 湖仓只读查询门面 (阶段②)。
+"""storage.lake.query — 湖仓只读 SQL 校验与异常 (FullLakeReader 共用)。
 
-只暴露阶段① 已对账的 5 张表视图 (与 SQLite 表名一致), 通过 DuckDB 直接
-扫描 data/lake/silver/ 下的 Parquet; 不打开 SQLite, 不写任何数据。
-
-设计约束:
-  - 只读: SQL 仅允许 SELECT/WITH/EXPLAIN/DESCRIBE/SHOW/SUMMARIZE 单语句,
-    屏蔽 DDL/DML/COPY/ATTACH/扩展安装及直接文件读取函数, 只能访问注册视图。
-  - 新鲜度: 默认按 manifest 校验全部 Parquet 文件 sha256 与源 SQLite sha256;
-    源库已更新而湖仓未重导出时抛 LakeStale, 避免静默分析过期数据。
-  - 零侵入: 不修改任何现有 SQLite 读路径; 调用方按需从 analysis/backtest 切入。
-
-用法:
-    from storage.lake.query import LakeReader
-    with LakeReader() as lake:
-        rows = lake.query("SELECT league, count(*) AS n FROM historical_matches GROUP BY 1")
-        df = lake.query_df("SELECT * FROM team_xg WHERE match_date >= ?", ['2026-01-01'])
+旧 silver 湖仓与 LakeReader 已淘汰；本模块只保留全量湖仓查询所需的公共设施:
+  - 异常: LakeError / LakeUnavailable / LakeStale / LakeReadOnlyViolation
+  - 只读审查: validate_readonly_sql / _strip_literals (单语句、禁写、禁外部读取)
+  - 工具: _check_ident / _jsonable / _ORDER_BY
 """
 from __future__ import annotations
 
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
-
-from storage.lake.spec import CONTRACT_VERSION, MANIFEST_NAME, SILVER_REL, TABLES, parquet_glob
-
-ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LAKE_DIR = ROOT / SILVER_REL
-DEFAULT_DB_PATH = ROOT / 'predictions' / 'historical_odds.db'
+from typing import Any
 
 _ALLOWED_HEAD = re.compile(r'^\s*(SELECT|WITH|EXPLAIN|DESCRIBE|DESC|SHOW|SUMMARIZE)\b', re.I)
 _FORBIDDEN = re.compile(
@@ -45,7 +27,7 @@ class LakeError(RuntimeError):
 
 
 class LakeUnavailable(LakeError):
-    """duckdb 未安装或阶段① 导出产物不存在。"""
+    """duckdb 未安装或湖仓导出产物不存在。"""
 
 
 class LakeStale(LakeError):
@@ -100,7 +82,7 @@ def _strip_literals(sql: str) -> str:
 
 
 def validate_readonly_sql(sql: str) -> str:
-    """校验只读单语句; 返回去注释/字面量后的 SQL 供 further 检查。"""
+    """校验只读单语句; 返回去注释/字面量后的 SQL 供进一步检查。"""
     if not isinstance(sql, str) or not sql.strip():
         raise LakeReadOnlyViolation('SQL 不能为空')
     clean = _strip_literals(sql)
@@ -131,213 +113,3 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (bytes, bytearray)):
         return value.decode('utf-8', 'replace')
     return str(value)
-
-
-class LakeReader:
-    """只读湖仓访问器; 可上下文管理, 惰性建立 DuckDB 连接。"""
-
-    def __init__(self, out_dir=None, *, db_path=None, verify: bool = True,
-                 allow_stale: bool = False, threads: Optional[int] = None):
-        self.out_dir = Path(out_dir) if out_dir else DEFAULT_LAKE_DIR
-        self.db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
-        self.verify = verify
-        self.allow_stale = allow_stale
-        self.threads = threads
-        self._manifest: Optional[Dict] = None
-        self._conn = None
-
-    # --- 清单与新鲜度 ---
-    def _load_manifest(self) -> Dict:
-        if self._manifest is None:
-            from storage.lake.export import load_manifest
-            m = load_manifest(self.out_dir)
-            if m is None:
-                raise LakeUnavailable('湖仓清单不存在: %s (请先运行 python scripts/lake.py)'
-                                      % (self.out_dir / MANIFEST_NAME))
-            if m.get('contract_version') != CONTRACT_VERSION:
-                raise LakeError('湖仓契约版本不匹配: %s != %s'
-                                % (m.get('contract_version'), CONTRACT_VERSION))
-            self._manifest = m
-        return self._manifest
-
-    @property
-    def manifest(self) -> Dict:
-        return self._load_manifest()
-
-    def verify_manifest(self) -> Dict:
-        """按清单校验全部 Parquet 与源 SQLite 的 sha256, 返回清单。"""
-        from storage.lake.export import sha256_file
-        m = self._load_manifest()
-        problems = []
-        for name, entry in m['tables'].items():
-            if name not in TABLES:
-                problems.append('未登记的表: %s' % name)
-                continue
-            for f in entry['files']:
-                p = self.out_dir / f['path']
-                if not p.exists():
-                    problems.append('%s: 缺文件 %s' % (name, f['path']))
-                elif sha256_file(p) != f['sha256']:
-                    problems.append('%s: 文件校验和不符 %s' % (name, f['path']))
-        src_sha = m.get('source', {}).get('sha256')
-        if src_sha and self.db_path.exists():
-            now_sha = sha256_file(self.db_path)
-            if now_sha != src_sha:
-                problems.append('源 SQLite 已变化 (导出时 %s, 现在 %s); 请重跑 scripts/lake.py'
-                                % (src_sha[:12], now_sha[:12]))
-        if problems:
-            if self.allow_stale:
-                return m
-            raise LakeStale('; '.join(problems))
-        return m
-
-    # --- 连接生命周期 ---
-    def connect(self):
-        if self._conn is not None:
-            return self._conn
-        try:
-            import duckdb
-        except ImportError as exc:
-            raise LakeUnavailable('duckdb 未安装 (可选依赖): pip install duckdb') from exc
-        m = self.verify_manifest() if self.verify else self._load_manifest()
-        con = duckdb.connect(':memory:')
-        try:
-            # 禁用扩展自动安装/加载, 避免联外网; 只读性由 SQL 门面保证
-            con.execute('SET autoinstall_known_extensions=false')
-            con.execute('SET autoload_known_extensions=false')
-            con.execute('SET enable_progress_bar=false')
-            if self.threads:
-                con.execute('SET threads=%d' % int(self.threads))
-            for name in m['tables']:
-                if name not in TABLES:
-                    continue
-                glob = parquet_glob(self.out_dir, name)
-                con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s', "
-                            "hive_partitioning=true)" % (name, glob))
-        except Exception:
-            con.close()
-            raise
-        self._conn = con
-        return con
-
-    def close(self):
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            finally:
-                self._conn = None
-
-    def __enter__(self):
-        self.connect()
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        self.close()
-        return False
-
-    # --- 查询 API ---
-    def _execute_arrow(self, sql: str, params: Optional[Sequence] = None):
-        validate_readonly_sql(sql)
-        con = self.connect()
-        return con.sql(sql, params=list(params or [])).to_arrow_table()
-
-    def query(self, sql: str, params: Optional[Sequence] = None) -> List[Dict[str, Any]]:
-        """执行只读 SQL, 返回 JSON 安全的 [{列: 值}]。"""
-        return [{k: _jsonable(v) for k, v in row.items()}
-                for row in self._execute_arrow(sql, params).to_pylist()]
-
-    def query_df(self, sql: str, params: Optional[Sequence] = None):
-        """执行只读 SQL, 返回 pandas DataFrame。"""
-        return self._execute_arrow(sql, params).to_pandas()
-
-    def query_arrow(self, sql: str, params: Optional[Sequence] = None):
-        """执行只读 SQL, 返回 pyarrow.Table (零 pandas 拷贝)。"""
-        return self._execute_arrow(sql, params)
-
-    def read_table(self, table: str, *, columns: Optional[Sequence[str]] = None,
-                   where: Optional[str] = None, params: Optional[Sequence] = None,
-                   order_by: Optional[str] = None, limit: Optional[int] = None
-                   ) -> List[Dict[str, Any]]:
-        """安全构造单表查询; 列名/排序键按 manifest 白名单校验。"""
-        _check_ident(table)
-        entry = self.manifest['tables'].get(table)
-        if entry is None:
-            raise ValueError('湖仓未登记的表: %s' % table)
-        cols = list(columns) if columns else entry['columns']
-        for c in cols:
-            _check_ident(c)
-            if c not in entry['columns']:
-                raise ValueError('%s 无列 %s' % (table, c))
-        sql = 'SELECT %s FROM %s' % (', '.join('"%s"' % c for c in cols), table)
-        if where:
-            sql += ' WHERE ' + where.strip()
-        if order_by:
-            parts = []
-            for item in str(order_by).split(','):
-                m = _ORDER_BY.match(item.strip())
-                if not m or m.group(1) not in entry['columns']:
-                    raise ValueError('非法排序表达式: %r' % item)
-                parts.append('%s %s' % (m.group(1), (m.group(2) or 'ASC').upper()))
-            sql += ' ORDER BY ' + ', '.join(parts)
-        if limit is not None:
-            if not isinstance(limit, int) or limit < 0:
-                raise ValueError('limit 必须为非负整数')
-            sql += ' LIMIT %d' % limit
-        return self.query(sql, params)
-
-    def count(self, table: str) -> int:
-        _check_ident(table)
-        return int(self.query('SELECT count(*) AS n FROM %s' % table)[0]['n'])
-
-    def describe_table(self, table: str) -> Dict:
-        _check_ident(table)
-        entry = self.manifest['tables'].get(table)
-        if entry is None:
-            raise ValueError('湖仓未登记的表: %s' % table)
-        return {
-            'name': table,
-            'rows': entry['rows'],
-            'columns': entry['arrow_schema'],
-            'partition': entry['partition'],
-            'files': len(entry['files']),
-            'size_bytes': entry['size_bytes'],
-            'unique_key': entry['unique_key'],
-            'date_range': {'min': self.min_date(table), 'max': self.max_date(table)}
-            if entry['date_col'] in entry['columns'] else None,
-        }
-
-    def min_date(self, table: str):
-        _check_ident(table)
-        col = self.manifest['tables'][table]['date_col']
-        row = self.query('SELECT min("%s") AS d FROM %s' % (col, table))[0]
-        return row['d']
-
-    def max_date(self, table: str):
-        _check_ident(table)
-        col = self.manifest['tables'][table]['date_col']
-        row = self.query('SELECT max("%s") AS d FROM %s' % (col, table))[0]
-        return row['d']
-
-    def stats(self) -> Dict:
-        """湖仓概况 (不取数, 仅清单 + 日期范围)。"""
-        m = self.manifest
-        return {
-            'contract_version': m['contract_version'],
-            'generated_at': m.get('generated_at'),
-            'out_dir': str(self.out_dir),
-            'source': m.get('source'),
-            'normalizations': m.get('normalizations', []),
-            'reconciliation': m.get('reconciliation'),
-            'tables': {name: self.describe_table(name) for name in m['tables']},
-        }
-
-
-def open_lake(out_dir=None, **kwargs) -> LakeReader:
-    """工厂函数, 返回未连接的 LakeReader (with 语句自动连接)。"""
-    return LakeReader(out_dir, **kwargs)
-
-
-def query_lake(sql: str, params: Optional[Sequence] = None, **kwargs) -> List[Dict[str, Any]]:
-    """一次性只读查询快捷函数; 多次查询请用 with LakeReader() 复用连接。"""
-    with open_lake(**kwargs) as lake:
-        return lake.query(sql, params)

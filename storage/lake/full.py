@@ -1,6 +1,5 @@
-"""storage.lake.full — 全库全表 Parquet 湖仓导出 (全数据模式)。
+"""storage.lake.full — 全库全表 Parquet 湖仓导出 (全数据模式唯一湖仓)。
 
-与阶段① `storage/lake/silver` (historical_odds.db 5 张表, 契约 v1) 并存,
 本模块把工作区内**所有 SQLite 业务库的全部表**无损镜像为 Parquet:
 
     data/lake/databases/
@@ -22,6 +21,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -35,13 +35,40 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from storage.json_store import atomic_write_json
-from storage.lake.export import sha256_file
-from storage.lake.spec import LAKE_REL, MIXED_ID_SPLIT, partition_values
 
 ROOT = Path(__file__).resolve().parents[2]
+LAKE_REL = Path('data') / 'lake'
 FULL_REL = LAKE_REL / 'databases'
 FULL_MANIFEST_NAME = '_manifest.json'
 FULL_CONTRACT_VERSION = 2
+
+# SQLite 动态类型导致的单列 int/str 混合: 拆成 BIGINT + VARCHAR 两列 (信息无损)。
+MIXED_ID_SPLIT = {
+    'table': 'odds_change_history',
+    'column': 'sporttery_match_id',
+    'int_column': 'sporttery_match_id',
+    'str_column': 'match_num',
+}
+
+
+def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
+    """流式 sha256, 用于清单新鲜度校验。"""
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(chunk), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def partition_values(match_date: str) -> Optional[Tuple[str, str]]:
+    """从 ISO 日期取 (season, month); 非法日期抛 ValueError。"""
+    s = str(match_date)
+    if len(s) < 7 or s[4] != '-':
+        raise ValueError('非法 match_date: %r' % (match_date,))
+    season, month = s[:4], s[5:7]
+    if not (season.isdigit() and month.isdigit() and 1 <= int(month) <= 12):
+        raise ValueError('非法 match_date: %r' % (match_date,))
+    return season, month
 
 # 沿用 silver 的分区策略: 仅大体量赔率变动表按月分区, 其余单文件
 MONTH_PARTITION_TABLES = {('historical_odds', 'odds_change_history')}

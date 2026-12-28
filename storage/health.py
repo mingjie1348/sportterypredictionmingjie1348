@@ -13,6 +13,7 @@ from storage.sqlite import connect, integrity_check
 
 
 DATABASES = (
+    ('portal', 'portal.db', True),
     ('historical_odds', 'historical_odds.db', True),
     ('regression', 'regression.db', True),
     ('pred_snapshots', 'pred_snapshots.db', True),
@@ -21,6 +22,7 @@ DATABASES = (
 )
 
 DATABASE_DOMAINS = {
+    'portal.db': ('portal',),
     'historical_odds.db': ('historical_base', 'historical_derived'),
     'regression.db': ('sim_bets', 'verification'),
     'pred_snapshots.db': ('pred_snapshots', 'snapshot_archive'),

@@ -1,7 +1,8 @@
-"""storage.lake.datasets — 湖仓扫描型分析数据集 (阶段② 消费端)。
+"""storage.lake.datasets — 全量湖仓扫描型分析数据集 (统一走 FullLakeReader)。
 
 提供与 SQLite 读路径**输出结构逐项一致**的数据集加载器, 供 DC 重训等
 扫描/聚合型负载直接消费 Parquet; 不修改既有 SQLite 读路径。
+SQL 使用无前缀表名, 依赖 FullLakeReader 为 `historical_odds` 注册的别名视图。
 
 用法:
     from storage.lake.datasets import load_dc_games
@@ -10,9 +11,14 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import List, Optional, Tuple
 
-from storage.lake.query import DEFAULT_DB_PATH, DEFAULT_LAKE_DIR, LakeReader
+from storage.lake.full import FULL_REL
+from storage.lake.full_query import FullLakeReader
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_LAKE_DIR = ROOT / FULL_REL
 
 # 与 model_upgrades._load_historical_games 同口径, 仅过滤+全字段确定性排序
 DC_GAMES_SQL = """SELECT home_team, away_team, home_score, away_score, match_date
@@ -62,16 +68,15 @@ def compare_values(a, b, path='', tol=1e-12):
     return max_delta, diffs
 
 
-def load_dc_games(lake: Optional[LakeReader] = None, *, out_dir=None,
-                  db_path=None, verify: bool = True):
+def load_dc_games(lake: Optional[FullLakeReader] = None, *, out_dir=None,
+                  verify: bool = True):
     """从 Parquet 湖仓加载 DC 拟合所需赛果, 返回 [(home, away, hs, as_, date)]。
 
     排序与 model_upgrades._load_historical_games 完全一致 (按日期 + 全字段),
     保证 SQLite / Parquet 双后端拟合结果逐项可复现。
     """
     own = lake is None
-    reader = lake or LakeReader(out_dir or DEFAULT_LAKE_DIR,
-                                db_path=db_path or DEFAULT_DB_PATH, verify=verify)
+    reader = lake or FullLakeReader(out_dir or DEFAULT_LAKE_DIR, verify=verify)
     try:
         rows = reader.query(DC_GAMES_SQL)
     finally:
@@ -89,12 +94,11 @@ def load_dc_games(lake: Optional[LakeReader] = None, *, out_dir=None,
     return games
 
 
-def load_market_hist(lake: Optional[LakeReader] = None, *, out_dir=None,
-                     db_path=None, verify: bool = True):
+def load_market_hist(lake: Optional[FullLakeReader] = None, *, out_dir=None,
+                     verify: bool = True):
     """从 Parquet 湖仓加载体彩 HAD 赔率历史, 返回与 SQLite 同结构的 dict 列表。"""
     own = lake is None
-    reader = lake or LakeReader(out_dir or DEFAULT_LAKE_DIR,
-                                db_path=db_path or DEFAULT_DB_PATH, verify=verify)
+    reader = lake or FullLakeReader(out_dir or DEFAULT_LAKE_DIR, verify=verify)
     try:
         return reader.query(MARKET_HIST_SQL)
     finally:
@@ -102,13 +106,12 @@ def load_market_hist(lake: Optional[LakeReader] = None, *, out_dir=None,
             reader.close()
 
 
-def load_league_goal_summary(lake: Optional[LakeReader] = None, *,
+def load_league_goal_summary(lake: Optional[FullLakeReader] = None, *,
                              min_date: Optional[str] = None,
-                             out_dir=None, db_path=None, verify: bool = True):
+                             out_dir=None, verify: bool = True):
     """按联赛汇总赛果/场均进球 (扫描型复盘示例), 返回 [{...}]。"""
     own = lake is None
-    reader = lake or LakeReader(out_dir or DEFAULT_LAKE_DIR,
-                                db_path=db_path or DEFAULT_DB_PATH, verify=verify)
+    reader = lake or FullLakeReader(out_dir or DEFAULT_LAKE_DIR, verify=verify)
     sql = ("SELECT league, count(*) AS n, "
            "round(avg(home_score), 4) AS avg_home, "
            "round(avg(away_score), 4) AS avg_away, "

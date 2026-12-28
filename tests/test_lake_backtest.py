@@ -7,8 +7,8 @@ import pytest
 
 import scripts.backtest_ttg as bt
 from storage.lake.datasets import compare_values
-from storage.lake.export import export_lake
-from storage.lake.query import LakeReader
+from storage.lake.full import export_full_lake
+from storage.lake.full_query import FullLakeReader
 
 # 覆盖 backtest_ttg 五个装载器所需的最小字段集
 DDL = {
@@ -60,7 +60,8 @@ ROWS = {
 
 @pytest.fixture
 def tiny_lake(tmp_path):
-    db = tmp_path / 'source.db'
+    db = tmp_path / 'predictions' / 'historical_odds.db'
+    db.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db)
     for name, ddl in DDL.items():
         conn.execute(ddl)
@@ -68,8 +69,8 @@ def tiny_lake(tmp_path):
                          % (name, ','.join('?' * len(ROWS[name][0]))), ROWS[name])
     conn.commit()
     conn.close()
-    out = tmp_path / 'silver'
-    export_lake(db, out)
+    out = tmp_path / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
     return out, db
 
 
@@ -85,7 +86,7 @@ def test_backtest_loaders_identical_from_lake(tiny_lake, monkeypatch):
     ]
     monkeypatch.setattr(bt, '_LAKE', None)
     expected = {name: fn() for name, fn in loaders}
-    with LakeReader(out, db_path=db, verify=False) as lake:
+    with FullLakeReader(out, verify=False) as lake:
         monkeypatch.setattr(bt, '_LAKE', lake)
         actual = {name: fn() for name, fn in loaders}
     for name in expected:

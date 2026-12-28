@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-28T12:56:00+00:00",
+  "generated_at": "2026-12-28T13:16:29+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -9,13 +9,256 @@
   "restore_rehearsal_writes_temp_only": false,
   "overall": "warn",
   "summary": {
-    "databases": 5,
-    "ok": 2,
+    "databases": 6,
+    "ok": 3,
     "warn": 3,
     "fail": 0,
     "backup_status": "ok"
   },
   "databases": [
+    {
+      "label": "portal",
+      "path": "/home/mingjie/football/sporttery-prediction/predictions/portal.db",
+      "required": true,
+      "exists": true,
+      "status": "ok",
+      "warnings": [],
+      "errors": [],
+      "size_bytes": 720896,
+      "journal_mode": "wal",
+      "user_version": 4,
+      "freelist_count": 2,
+      "integrity_check": "ok",
+      "foreign_key_violations": [],
+      "foreign_key_violations_truncated": false,
+      "migrations": [
+        {
+          "domain": "portal",
+          "version": 1,
+          "name": "portal_core",
+          "checksum": "d8f599db28f5619d6cd6f0a7d01c3bbaf716e573cea94a492241b9b812b37a5b",
+          "applied_at": "2026-12-28T09:29:32+00:00"
+        },
+        {
+          "domain": "portal",
+          "version": 2,
+          "name": "portal_indexes",
+          "checksum": "cde39f0a2dc0704c3c9e7526fb922aa4efc2245eb857b2f050addf2bfcc0b969",
+          "applied_at": "2026-12-28T09:29:32+00:00"
+        },
+        {
+          "domain": "portal",
+          "version": 3,
+          "name": "portal_analytics",
+          "checksum": "2b89d743bf575b668a238865f597502d002373f03efa03499bc7994eb4b92df8",
+          "applied_at": "2026-12-28T09:29:32+00:00"
+        },
+        {
+          "domain": "portal",
+          "version": 4,
+          "name": "portal_match_signals",
+          "checksum": "82e39486cf9a6a078bf1ebc7d67aabeb86dfa323aeac49a4907f4a22d2939972",
+          "applied_at": "2026-12-28T09:29:32+00:00"
+        }
+      ],
+      "migration_audit": {
+        "status": "ok",
+        "ledger_present": true,
+        "fingerprint_scope": "format_and_versions",
+        "migration_count": 4,
+        "user_version": 4,
+        "expected_user_version": 4,
+        "domains": [
+          {
+            "domain": "portal",
+            "status": "ok",
+            "current_version": 4,
+            "versions": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          }
+        ],
+        "warnings": [],
+        "errors": [],
+        "code_version_check": true,
+        "expected_domains": [
+          {
+            "domain": "portal",
+            "status": "ok",
+            "current_version": 4,
+            "code_version": 4
+          }
+        ]
+      },
+      "tables": [
+        {
+          "name": "analytics",
+          "rows": 1,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_analytics_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "key"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "batches",
+          "rows": 50,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_batches_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "matches",
+          "rows": 588,
+          "indexes": [
+            {
+              "name": "idx_matches_batch",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "batch_id"
+              ]
+            },
+            {
+              "name": "sqlite_autoindex_matches_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "batch_id",
+                "no"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "meta",
+          "rows": 3,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_meta_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "key"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "recheck",
+          "rows": 4,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_recheck_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "label"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "schema_migrations",
+          "rows": 4,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_schema_migrations_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "domain",
+                "version"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "v2_backtest",
+          "rows": 2,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_v2_backtest_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "market"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_detail",
+          "rows": 399,
+          "indexes": [
+            {
+              "name": "idx_verify_pred",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "pred_file"
+              ]
+            },
+            {
+              "name": "sqlite_autoindex_verify_detail_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "pred_file",
+                "match_key"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "verify_stats",
+          "rows": 34,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_verify_stats_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "verify_date"
+              ]
+            }
+          ]
+        }
+      ],
+      "table_count": 9,
+      "index_count": 11,
+      "orphan_checks": []
+    },
     {
       "label": "historical_odds",
       "path": "/home/mingjie/football/sporttery-prediction/predictions/historical_odds.db",
@@ -1228,7 +1471,7 @@
       "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261228_205559_764027_a364f8.db",
       "size_bytes": 1495040,
       "modified_at": "2026-12-28T20:55:59",
-      "age_hours": 0.0,
+      "age_hours": 0.34,
       "user_version": 3,
       "integrity_check": [
         "ok"
