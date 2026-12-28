@@ -151,68 +151,72 @@ def export_lake(db_path, out_dir, *, tables: Optional[List[str]] = None) -> Dict
     stage.mkdir(parents=True, exist_ok=True)
 
     t0 = time.perf_counter()
-    conn = sqlite3.connect('file:%s?mode=ro' % db_path.as_posix(), uri=True)
-    manifest = {
-        'contract_version': CONTRACT_VERSION,
-        'generated_at': datetime.now(timezone.utc).astimezone().isoformat(timespec='seconds'),
-        'source': {
-            'path': str(db_path),
-            'size_bytes': db_path.stat().st_size,
-            'sha256': sha256_file(db_path),
-            'sqlite_row_counts': {},
-        },
-        'normalizations': [],
-        'tables': {},
-        'reconciliation': None,
-    }
     try:
-        for name in names:
-            spec = TABLES[name]
-            df = pd.read_sql_query('SELECT * FROM "%s"' % name, conn)
-            sqlite_rows = len(df)
-            df, norm_stats = _normalize_frame(df, spec)
-            sort_cols = [c for c in spec.sort_by if c in df.columns]
-            df = df.sort_values(sort_cols, kind='mergesort', na_position='last').reset_index(drop=True)
-            pa_schema = pa.Table.from_pandas(df, preserve_index=False).schema
-            files = _write_table(df, spec, stage, pa_schema)
-            written = sum(f['rows'] for f in files)
-            if written != sqlite_rows:
-                raise RuntimeError('%s 行数不一致: sqlite=%d parquet=%d'
-                                   % (name, sqlite_rows, written))
+        conn = sqlite3.connect('file:%s?mode=ro' % db_path.as_posix(), uri=True)
+        manifest = {
+            'contract_version': CONTRACT_VERSION,
+            'generated_at': datetime.now(timezone.utc).astimezone().isoformat(timespec='seconds'),
+            'source': {
+                'path': str(db_path),
+                'size_bytes': db_path.stat().st_size,
+                'sha256': sha256_file(db_path),
+                'sqlite_row_counts': {},
+            },
+            'normalizations': [],
+            'tables': {},
+            'reconciliation': None,
+        }
+        try:
+            for name in names:
+                spec = TABLES[name]
+                df = pd.read_sql_query('SELECT * FROM "%s"' % name, conn)
+                sqlite_rows = len(df)
+                df, norm_stats = _normalize_frame(df, spec)
+                sort_cols = [c for c in spec.sort_by if c in df.columns]
+                df = df.sort_values(sort_cols, kind='mergesort', na_position='last').reset_index(drop=True)
+                pa_schema = pa.Table.from_pandas(df, preserve_index=False).schema
+                files = _write_table(df, spec, stage, pa_schema)
+                written = sum(f['rows'] for f in files)
+                if written != sqlite_rows:
+                    raise RuntimeError('%s 行数不一致: sqlite=%d parquet=%d'
+                                       % (name, sqlite_rows, written))
 
-            manifest['source']['sqlite_row_counts'][name] = sqlite_rows
-            if norm_stats:
-                manifest['normalizations'].append({'table': name, **norm_stats})
-            manifest['tables'][name] = {
-                'partition': spec.partition,
-                'sort_by': list(spec.sort_by),
-                'unique_key': list(spec.unique_key),
-                'date_col': spec.date_col,
-                'rows': written,
-                'columns': [f.name for f in pa_schema],
-                'arrow_schema': {f.name: str(f.type) for f in pa_schema},
-                'files': files,
-                'size_bytes': sum(f['size_bytes'] for f in files),
-            }
-    finally:
-        conn.close()
+                manifest['source']['sqlite_row_counts'][name] = sqlite_rows
+                if norm_stats:
+                    manifest['normalizations'].append({'table': name, **norm_stats})
+                manifest['tables'][name] = {
+                    'partition': spec.partition,
+                    'sort_by': list(spec.sort_by),
+                    'unique_key': list(spec.unique_key),
+                    'date_col': spec.date_col,
+                    'rows': written,
+                    'columns': [f.name for f in pa_schema],
+                    'arrow_schema': {f.name: str(f.type) for f in pa_schema},
+                    'files': files,
+                    'size_bytes': sum(f['size_bytes'] for f in files),
+                }
+        finally:
+            conn.close()
 
-    atomic_write_json(stage / MANIFEST_NAME, manifest)
-    # 原子切换: old 先让位, 失败则回滚
-    renamed_old = False
-    if out_dir.exists():
-        os.rename(out_dir, old)
-        renamed_old = True
-    try:
-        os.rename(stage, out_dir)
-    except Exception:
+        atomic_write_json(stage / MANIFEST_NAME, manifest)
+        # 原子切换: old 先让位, 失败则回滚
+        renamed_old = False
+        if out_dir.exists():
+            os.rename(out_dir, old)
+            renamed_old = True
+        try:
+            os.rename(stage, out_dir)
+        except Exception:
+            if renamed_old:
+                os.rename(old, out_dir)
+            raise
         if renamed_old:
-            os.rename(old, out_dir)
+            shutil.rmtree(old, ignore_errors=True)
+        manifest['elapsed_s'] = round(time.perf_counter() - t0, 2)
+        return manifest
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
         raise
-    if renamed_old:
-        shutil.rmtree(old, ignore_errors=True)
-    manifest['elapsed_s'] = round(time.perf_counter() - t0, 2)
-    return manifest
 
 
 def load_manifest(out_dir) -> Optional[Dict]:

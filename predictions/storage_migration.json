@@ -1,0 +1,196 @@
+{
+  "schema": "storage.migration.v1",
+  "mode": "apply",
+  "overall": "ok",
+  "read_only": false,
+  "production_changed": true,
+  "workspace": "/home/mingjie/football/sporttery-prediction",
+  "generated_at": "2026-12-28T12:55:36+00:00",
+  "fingerprint_scope": "format_versions_and_checksums",
+  "expected_versions": {
+    "historical_base": 2,
+    "historical_derived": 3,
+    "pred_snapshots": 3,
+    "snapshot_archive": 3,
+    "hhad_backtest": 1,
+    "sim_bets": 3,
+    "verification": 1,
+    "sporttery_history": 3
+  },
+  "database_count": 1,
+  "blocked_database_count": 0,
+  "pending_database_count": 0,
+  "pending_migration_count": 0,
+  "backup_keep": 5,
+  "backups": [
+    "/home/mingjie/football/sporttery-prediction/predictions/backups/pre_migrate_regression_20261228_205536_618644_dfc875.db"
+  ],
+  "databases": [
+    {
+      "label": "regression",
+      "path": "/home/mingjie/football/sporttery-prediction/predictions/regression.db",
+      "exists": true,
+      "status": "applied",
+      "table_count": 6,
+      "domains": [
+        {
+          "domain": "sim_bets",
+          "status": "applied",
+          "current_version": 3,
+          "code_version": 3,
+          "applied_versions": [
+            1,
+            2,
+            3
+          ],
+          "pending_migrations": [],
+          "fingerprints_match": true,
+          "errors": []
+        },
+        {
+          "domain": "verification",
+          "status": "current",
+          "current_version": 1,
+          "code_version": 1,
+          "applied_versions": [
+            1
+          ],
+          "pending_migrations": [],
+          "fingerprints_match": true,
+          "errors": []
+        }
+      ],
+      "pending_migration_count": 0,
+      "warnings": [
+        "sim_bets 迁移待应用: 当前 2, 当前代码要求 3"
+      ],
+      "errors": [],
+      "migration_audit": {
+        "status": "warn",
+        "ledger_present": true,
+        "fingerprint_scope": "format_and_versions",
+        "migration_count": 3,
+        "user_version": 2,
+        "expected_user_version": 2,
+        "domains": [
+          {
+            "domain": "sim_bets",
+            "status": "ok",
+            "current_version": 2,
+            "versions": [
+              1,
+              2
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          },
+          {
+            "domain": "verification",
+            "status": "ok",
+            "current_version": 1,
+            "versions": [
+              1
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          }
+        ],
+        "warnings": [
+          "sim_bets 迁移待应用: 当前 2, 当前代码要求 3"
+        ],
+        "errors": [],
+        "code_version_check": true,
+        "expected_domains": [
+          {
+            "domain": "sim_bets",
+            "status": "warn",
+            "current_version": 2,
+            "code_version": 3
+          },
+          {
+            "domain": "verification",
+            "status": "ok",
+            "current_version": 1,
+            "code_version": 1
+          }
+        ]
+      },
+      "integrity_check": [
+        "ok"
+      ],
+      "backup": "/home/mingjie/football/sporttery-prediction/predictions/backups/pre_migrate_regression_20261228_205536_618644_dfc875.db",
+      "post_migration_audit": {
+        "status": "ok",
+        "ledger_present": true,
+        "fingerprint_scope": "format_and_versions",
+        "migration_count": 4,
+        "user_version": 3,
+        "expected_user_version": 3,
+        "domains": [
+          {
+            "domain": "sim_bets",
+            "status": "ok",
+            "current_version": 3,
+            "versions": [
+              1,
+              2,
+              3
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          },
+          {
+            "domain": "verification",
+            "status": "ok",
+            "current_version": 1,
+            "versions": [
+              1
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          }
+        ],
+        "warnings": [],
+        "errors": [],
+        "code_version_check": true,
+        "expected_domains": [
+          {
+            "domain": "sim_bets",
+            "status": "ok",
+            "current_version": 3,
+            "code_version": 3
+          },
+          {
+            "domain": "verification",
+            "status": "ok",
+            "current_version": 1,
+            "code_version": 1
+          }
+        ]
+      },
+      "post_integrity_check": [
+        "ok"
+      ],
+      "post_foreign_key_violations": [],
+      "applied_versions": {
+        "sim_bets": [
+          3
+        ]
+      }
+    }
+  ],
+  "planned_migration_count": 1,
+  "apply_executed": true,
+  "applied_database_count": 1,
+  "database_files_changed": [
+    "regression"
+  ]
+}
