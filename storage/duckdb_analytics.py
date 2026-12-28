@@ -1,31 +1,34 @@
-"""storage.duckdb_analytics — 可选 OLAP 分析层 (DuckDB)。
+"""storage.duckdb_analytics — 可选 OLAP 分析层 (DuckDB 直读 Parquet)。
 
 定位: 与 portal.db (SQLite 正式主库) **并列**的只读分析层, 不改动主库职责、
 迁移框架与统一访问门面的纯标准库属性。storage 包本身不导入本模块, 因此
-`import storage` 依旧零第三方依赖; duckdb 只在真正做分析时延迟导入。
+`import storage` 依旧零第三方依赖; duckdb/pyarrow 只在真正做分析时延迟导入。
 
 设计约束:
   - duckdb 为**可选依赖**: 未安装时 available() -> False, connect() 抛
     DuckDBUnavailable, CLI/流水线据此优雅降级, 绝不阻断门户构建与部署。
-  - 不使用 sqlite_scanner 扩展 (需联网 INSTALL), 也不依赖 pandas/pyarrow:
-    直接用 storage 门面从 portal.db 读出各表, 再以 DuckDB 原生
-    CREATE TABLE + executemany 灌入内存库, 之后全部走 DuckDB 的 OLAP SQL。
+  - **数据全部入 Parquet 湖仓** (data/lake/databases/): 分析层不再从 SQLite
+    executemany 灌入内存库, 而是由 DuckDB 直接 read_parquet 扫描 Parquet 视图;
+    SQLite 变更导致湖仓过期时自动重导出, 保证读到的一定是最新全量数据。
   - 产物是结构化 JSON 快照 + 写回主库 analytics 表的一行, 不生成 HTML/PDF。
 
 典型用法:
     from storage.duckdb_analytics import Analytics, available
     if available():
         a = Analytics()
-        snap = a.summarize()          # 多维聚合
+        snap = a.summarize()          # 多维聚合 (读 Parquet)
         a.export_snapshot()           # predictions/analytics_snapshot.json
         a.ingest_into_portal()        # UPSERT 到 portal.db.analytics
 """
 from __future__ import annotations
 
 import json
-import sqlite3
+import shutil
+import tempfile
+import weakref
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
 
 from storage.json_store import atomic_write_json
 from storage import migrations, schema
@@ -46,12 +49,6 @@ DIMENSIONS = (
     ('by_difficulty', 'difficulty_bucket', '难度分档'),
     ('by_dq', 'dq', '数据质量'),
 )
-
-_SQLITE_TO_DUCK = {
-    'INTEGER': 'BIGINT', 'REAL': 'DOUBLE', 'TEXT': 'VARCHAR', 'BLOB': 'BLOB',
-    'NUMERIC': 'DOUBLE', 'BOOLEAN': 'BOOLEAN',
-}
-
 
 class DuckDBUnavailable(RuntimeError):
     """duckdb 未安装或不可用时抛出, 调用方应降级而非中断。"""
@@ -103,29 +100,33 @@ def _rows(conn, sql: str, params=None) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# 灌数: portal.db (SQLite) → DuckDB 内存库
+# 装载: Parquet 湖仓 → DuckDB 只读视图 (直接 read_parquet, 不经 SQLite 灌数)
 # ---------------------------------------------------------------------------
 
-def _sqlite_columns(conn: sqlite3.Connection, table: str) -> List[tuple]:
-    return [(r[1], _SQLITE_TO_DUCK.get((r[2] or '').upper(), 'VARCHAR'))
-            for r in conn.execute(f'PRAGMA table_info({table})')]
+def _register_parquet_tables(duck_conn, out_dir: Path, namespace: str,
+                             tables: Sequence[str]) -> List[str]:
+    """按清单把指定表的 Parquet 注册为 DuckDB 视图, 返回已注册表列表。"""
+    from storage.lake.full import load_full_manifest
+    from storage.lake.full_query import parquet_glob_for
 
-
-def _load_table(duck_conn, sqlite_conn, table: str) -> int:
-    """把一张 SQLite 表原样搬进 DuckDB 内存库, 返回行数。"""
-    spec = _sqlite_columns(sqlite_conn, table)
-    if not spec:
-        return 0
-    cols = ', '.join(f'{name} {dtype}' for name, dtype in spec)
-    duck_conn.execute(f'CREATE TABLE {table} ({cols})')
-    names = [s[0] for s in spec]
-    sql_sel = f'SELECT {", ".join(names)} FROM {table}'
-    rows = sqlite_conn.execute(sql_sel).fetchall()
-    if rows:
-        placeholders = ', '.join(['?'] * len(names))
-        duck_conn.executemany(
-            f'INSERT INTO {table} VALUES ({placeholders})', rows)
-    return len(rows)
+    m = load_full_manifest(out_dir, out_dir.parent)
+    if not m:
+        raise DuckDBUnavailable(f'Parquet 湖仓清单不存在: {out_dir / "_manifest.json"}')
+    db = m['databases'].get(namespace)
+    if not db:
+        raise DuckDBUnavailable(f'Parquet 湖仓缺少库命名空间: {namespace}')
+    registered: List[str] = []
+    for table in tables:
+        entry = db['tables'].get(table)
+        if not entry:
+            continue
+        glob = parquet_glob_for(out_dir, namespace, table)
+        cols_sql = ', '.join('"%s"' % c for c in entry['columns'])
+        duck_conn.execute(
+            f'CREATE VIEW {table} AS SELECT {cols_sql} '
+            f"FROM read_parquet('{glob}', hive_partitioning=true)")
+        registered.append(table)
+    return registered
 
 
 _JOINED_VIEW = '''CREATE VIEW v_joined AS
@@ -152,7 +153,7 @@ _AGG = '''count(*) AS n,
 
 
 class Analytics:
-    """DuckDB 可选分析层; 只读 portal.db, 产出聚合快照并可写回主库。"""
+    """DuckDB 可选分析层; 直接读取 Parquet 湖仓, 产出聚合快照并可写回主库。"""
 
     def __init__(self, store: Optional[Store] = None):
         self.store = store or get_store()
@@ -163,25 +164,51 @@ class Analytics:
         return self.layout.predictions / SNAPSHOT_NAME
 
     # --- 连接与装载 ---
-    def connect(self, db_path=None):
-        """创建已灌入 portal.db 全部表的 DuckDB 内存连接。
+    def sync_lake(self) -> Path:
+        """保证主库对应的 Parquet 湖仓与 SQLite 一致, 返回湖仓目录。"""
+        from storage.lake.full import FULL_REL, export_full_lake, full_lake_fresh
+        root = self.layout.root
+        out_dir = root / FULL_REL
+        if not full_lake_fresh(out_dir, root):
+            export_full_lake(root, out_dir)
+        return out_dir
 
+    def connect(self, db_path=None):
+        """创建直接 read_parquet 装载主库全部表的 DuckDB 内存连接。
+
+        主库更新导致湖仓过期时自动重导出 Parquet; 自定义 db_path (如测试)
+        则单库导出到临时 Parquet 目录, 连接释放后自动清理。
         调用方负责 close()。duckdb 缺失时抛 DuckDBUnavailable。
         """
         duckdb = _require_duckdb()
-        db_path = db_path or self.layout.primary_db
+        db_path = Path(db_path or self.layout.primary_db).resolve()
         if not db_path.is_file():
             raise DuckDBUnavailable(f'统一主库不存在: {db_path} (请先运行 portal 建库步骤)')
-        duck_conn = duckdb.connect(':memory:')
-        try:
-            src = self.store.connect(db_path, read_only=True)
+        temp_dir = None
+        if db_path == self.layout.primary_db.resolve():
+            out_dir = self.sync_lake()
+            namespace = 'portal'
+        else:
+            from storage.lake.full import export_full_lake
+            temp_dir = Path(tempfile.mkdtemp(prefix='sporttery_lake_'))
+            out_dir = temp_dir
             try:
-                for table in ANALYSIS_TABLES:
-                    if _sqlite_columns(src, table):
-                        _load_table(duck_conn, src, table)
-            finally:
-                src.close()
-            duck_conn.execute(_JOINED_VIEW)
+                export_full_lake(root=temp_dir.parent, out_dir=temp_dir,
+                                 db_paths=[db_path])
+                from storage.lake.full import load_full_manifest
+                tm = load_full_manifest(temp_dir, temp_dir.parent)
+                namespace = next(iter(tm['databases']))
+            except Exception:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                raise
+        duck_conn = duckdb.connect(':memory:')
+        if temp_dir is not None:
+            weakref.finalize(duck_conn, shutil.rmtree, temp_dir, ignore_errors=True)
+        try:
+            present = _register_parquet_tables(duck_conn, out_dir, namespace,
+                                               ANALYSIS_TABLES)
+            if {'matches', 'batches', 'verify_detail'} <= set(present):
+                duck_conn.execute(_JOINED_VIEW)
         except Exception:
             duck_conn.close()
             raise
@@ -244,6 +271,7 @@ class Analytics:
             'available': True,
             'engine': f'duckdb {engine_version()}',
             'source': self.layout.primary_db.name,
+            'lake_source': 'parquet:data/lake/databases',
             'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
             'tables': counts,
             'totals': totals,
@@ -281,9 +309,12 @@ class Analytics:
                 ('snapshot', json.dumps(snapshot, ensure_ascii=False),
                  snapshot.get('generated_at') or ''))
             conn.commit()
-            return 1
         finally:
             conn.close()
+        # 写连接关闭后 WAL 已 checkpoint, 再同步 Parquet 确保 sha256 与源库一致
+        if Path(db_path).resolve() == self.layout.primary_db.resolve():
+            self.sync_lake()
+        return 1
 
     def run(self, db_path=None) -> Dict[str, Any]:
         """流水线一步到位: 聚合 → 导出快照 → 写回主库。"""

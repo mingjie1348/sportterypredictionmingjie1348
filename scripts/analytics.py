@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""DuckDB 可选分析层 CLI — 聚合 → 快照 → 写回 portal.db。
+"""DuckDB 可选分析层 CLI — Parquet 湖仓直读 → 聚合 → 快照 → 写回主库。
 
-纯数据库设计的一环: 只读正式主库 portal.db, 用 DuckDB 做多维 OLAP 聚合,
-产出 predictions/analytics_snapshot.json 并把同一份快照 UPSERT 进主库的
-analytics 表, 供静态门户展示; 不生成任何 HTML/PDF 报告文件。
+纯数据库设计的一环: 全部业务表已导出至 Parquet 湖仓 (data/lake/databases/),
+分析层由 DuckDB 直接 read_parquet 做多维 OLAP 聚合 (主库变化时自动重导出
+Parquet), 产出 predictions/analytics_snapshot.json 并把同一份快照 UPSERT
+进主库的 analytics 表, 供静态门户展示; 不生成任何 HTML/PDF 报告文件。
 
 duckdb 是**可选依赖**: 未安装时打印提示并以 0 退出 (优雅降级), 因此云端
 --soft 流水线与门户构建不会因分析层缺失而中断。
