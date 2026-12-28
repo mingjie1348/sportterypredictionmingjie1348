@@ -1,28 +1,28 @@
 {
   "available": true,
-  "engine": "duckdb 2.0.1",
+  "engine": "duckdb 1.5.6",
   "source": "portal.db",
-  "generated_at": "2026-12-27T11:29:45+00:00",
+  "generated_at": "2026-12-28T09:30:10+00:00",
   "tables": {
-    "batches": 49,
-    "matches": 587,
-    "verify_detail": 393,
-    "verify_stats": 33,
+    "batches": 50,
+    "matches": 588,
+    "verify_detail": 399,
+    "verify_stats": 34,
     "v2_backtest": 2,
     "recheck": 4
   },
   "totals": {
-    "batches": 49,
-    "matches": 587,
-    "verify_detail": 393
+    "batches": 50,
+    "matches": 588,
+    "verify_detail": 399
   },
   "overview": {
-    "n": 389,
-    "had_rate": 54.7,
-    "hhad_rate": 41.4,
-    "score_rate": 27.8,
-    "avg_roi": -0.12,
-    "avg_rps": 0.2057
+    "n": 395,
+    "had_rate": 55.1,
+    "hhad_rate": 40.8,
+    "score_rate": 27.3,
+    "avg_roi": -0.11,
+    "avg_rps": 0.2048
   },
   "dimensions": {
     "by_league": {
@@ -39,6 +39,15 @@
           "avg_rps": 0.1507
         },
         {
+          "dim": "英超",
+          "n": 37,
+          "had_rate": 47.2,
+          "hhad_rate": 24.3,
+          "score_rate": 24.3,
+          "avg_roi": -0.17,
+          "avg_rps": 0.2319
+        },
+        {
           "dim": "意甲",
           "n": 34,
           "had_rate": 58.8,
@@ -46,15 +55,6 @@
           "score_rate": 38.2,
           "avg_roi": -0.06,
           "avg_rps": 0.1844
-        },
-        {
-          "dim": "英超",
-          "n": 34,
-          "had_rate": 45.5,
-          "hhad_rate": 26.5,
-          "score_rate": 26.5,
-          "avg_roi": -0.2,
-          "avg_rps": 0.2379
         },
         {
           "dim": "欧冠",
@@ -111,6 +111,15 @@
           "avg_rps": 0.177
         },
         {
+          "dim": "葡超",
+          "n": 12,
+          "had_rate": 70.0,
+          "hhad_rate": 33.3,
+          "score_rate": 16.7,
+          "avg_roi": 0.14,
+          "avg_rps": 0.1687
+        },
+        {
           "dim": "巴甲",
           "n": 11,
           "had_rate": 45.5,
@@ -120,6 +129,15 @@
           "avg_rps": 0.1575
         },
         {
+          "dim": "澳超",
+          "n": 11,
+          "had_rate": 63.6,
+          "hhad_rate": 54.5,
+          "score_rate": 9.1,
+          "avg_roi": 0.05,
+          "avg_rps": 0.1796
+        },
+        {
           "dim": "瑞超",
           "n": 11,
           "had_rate": 50.0,
@@ -127,15 +145,6 @@
           "score_rate": 27.3,
           "avg_roi": -0.17,
           "avg_rps": 0.319
-        },
-        {
-          "dim": "葡超",
-          "n": 11,
-          "had_rate": 66.7,
-          "hhad_rate": 36.4,
-          "score_rate": 18.2,
-          "avg_roi": 0.06,
-          "avg_rps": 0.1745
         },
         {
           "dim": "挪超",
@@ -154,15 +163,6 @@
           "score_rate": 33.3,
           "avg_roi": -0.44,
           "avg_rps": 0.3052
-        },
-        {
-          "dim": "澳超",
-          "n": 9,
-          "had_rate": 55.6,
-          "hhad_rate": 66.7,
-          "score_rate": 11.1,
-          "avg_roi": -0.09,
-          "avg_rps": 0.1882
         },
         {
           "dim": "日联赛杯",
@@ -217,21 +217,21 @@
       "rows": [
         {
           "dim": "胜",
-          "n": 233,
-          "had_rate": 55.8,
-          "hhad_rate": 41.2,
-          "score_rate": 30.9,
-          "avg_roi": -0.12,
-          "avg_rps": 0.1983
+          "n": 237,
+          "had_rate": 56.5,
+          "hhad_rate": 40.5,
+          "score_rate": 30.4,
+          "avg_roi": -0.1,
+          "avg_rps": 0.1972
         },
         {
           "dim": "负",
-          "n": 140,
-          "had_rate": 52.9,
-          "hhad_rate": 42.9,
-          "score_rate": 22.9,
+          "n": 142,
+          "had_rate": 52.8,
+          "hhad_rate": 42.3,
+          "score_rate": 22.5,
           "avg_roi": -0.12,
-          "avg_rps": 0.2179
+          "avg_rps": 0.2174
         },
         {
           "dim": "未开盘",
@@ -250,12 +250,12 @@
       "rows": [
         {
           "dim": "高 (>=0.7)",
-          "n": 389,
-          "had_rate": 54.7,
-          "hhad_rate": 41.4,
-          "score_rate": 27.8,
-          "avg_roi": -0.12,
-          "avg_rps": 0.2057
+          "n": 395,
+          "had_rate": 55.1,
+          "hhad_rate": 40.8,
+          "score_rate": 27.3,
+          "avg_roi": -0.11,
+          "avg_rps": 0.2048
         }
       ]
     },
@@ -283,17 +283,26 @@
         },
         {
           "dim": "中",
-          "n": 63,
-          "had_rate": 52.8,
-          "hhad_rate": 31.7,
-          "score_rate": 28.6,
-          "avg_roi": -0.11,
-          "avg_rps": 0.2125
+          "n": 69,
+          "had_rate": 55.9,
+          "hhad_rate": 29.0,
+          "score_rate": 26.1,
+          "avg_roi": -0.06,
+          "avg_rps": 0.2061
         }
       ]
     }
   },
   "trend": [
+    {
+      "date": "2026-12-27",
+      "n": 6,
+      "had_rate": 83.3,
+      "hhad_rate": 0.0,
+      "score_rate": 0.0,
+      "avg_roi": 0.41,
+      "avg_rps": 0.1495
+    },
     {
       "date": "2026-12-26",
       "n": 17,
@@ -409,7 +418,7 @@
       "hhad_rate": 43.8,
       "score_rate": 12.5,
       "avg_roi": -0.24,
-      "avg_rps": 0.2142
+      "avg_rps": 0.2143
     },
     {
       "date": "2026-11-21",
@@ -554,26 +563,26 @@
       "score_rate": 0.0,
       "avg_roi": -0.45,
       "avg_rps": 0.2999
-    },
-    {
-      "date": "2026-11-04",
-      "n": 12,
-      "had_rate": 58.3,
-      "hhad_rate": 41.7,
-      "score_rate": 8.3,
-      "avg_roi": -0.16,
-      "avg_rps": 0.1725
     }
   ],
   "calibration": [
     {
       "dim": "高 (>=0.7)",
-      "n": 389,
-      "had_rate": 52.4,
+      "n": 395,
+      "had_rate": 52.9,
       "avg_agreement": 0.895
     }
   ],
   "stats_trend": [
+    {
+      "date": "2026-12-27",
+      "has_pred": 6,
+      "had_rate": 83.3,
+      "hhad_rate": 0.0,
+      "roi": 41.17,
+      "rps": 0.1495,
+      "brier": 0.4686
+    },
     {
       "date": "2026-12-26",
       "has_pred": 17,
@@ -834,15 +843,6 @@
       "roi": -45.17,
       "rps": 0.2999,
       "brier": 0.7343
-    },
-    {
-      "date": "2026-11-04",
-      "has_pred": 12,
-      "had_rate": 58.3,
-      "hhad_rate": 41.7,
-      "roi": -15.75,
-      "rps": 0.1725,
-      "brier": 0.5176
     }
   ]
 }
