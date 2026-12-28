@@ -1,8 +1,8 @@
 {
   "available": true,
-  "engine": "duckdb 1.5.6",
+  "engine": "duckdb 2.0.1",
   "source": "portal.db",
-  "generated_at": "2026-12-28T08:00:37+00:00",
+  "generated_at": "2026-12-27T11:29:45+00:00",
   "tables": {
     "batches": 49,
     "matches": 587,
@@ -409,7 +409,7 @@
       "hhad_rate": 43.8,
       "score_rate": 12.5,
       "avg_roi": -0.24,
-      "avg_rps": 0.2143
+      "avg_rps": 0.2142
     },
     {
       "date": "2026-11-21",

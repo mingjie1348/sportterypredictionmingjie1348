@@ -1,37 +1,33 @@
 {
-  "generated_at": "2026-12-27T11:14:35+00:00",
+  "generated_at": "2026-12-28T09:29:19+00:00",
   "api_ok": true,
   "error": null,
-  "source": "500.com",
+  "source": "sporttery",
   "batches": [
+    {
+      "num_date": "261229",
+      "weekday": "周二",
+      "n_matches": 1,
+      "match_keys": [
+        "周二001"
+      ],
+      "already_predicted": false,
+      "pred_file": null
+    },
     {
       "num_date": "261228",
       "weekday": "周一",
-      "n_matches": 4,
+      "n_matches": 3,
       "match_keys": [
-        "周一001",
         "周一002",
         "周一003",
         "周一004"
       ],
       "already_predicted": true,
       "pred_file": "pred_20261228_周一.json"
-    },
-    {
-      "num_date": "261227",
-      "weekday": "周日",
-      "n_matches": 6,
-      "match_keys": [
-        "周日001",
-        "周日002",
-        "周日003",
-        "周日004",
-        "周日005",
-        "周日006"
-      ],
-      "already_predicted": true,
-      "pred_file": "pred_20261227_周日.json"
     }
   ],
-  "pending": []
+  "pending": [
+    "261229"
+  ]
 }
