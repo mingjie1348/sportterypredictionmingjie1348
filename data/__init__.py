@@ -12,7 +12,6 @@ from .sporttery import (
 from .fetch500 import Fetch500Source, fetch_500_results
 from .nowscore import NowscoreSource
 from .leisu import LeisuSource
-from .cache import DiskCache, RateLimiter, with_retry
 from .feedback import query_draw_bias, query_historical_feedback
 
 __all__ = [
@@ -20,6 +19,5 @@ __all__ = [
     "SportterySource", "fetch_match_results", "fetch_zqbfzb_results", "parse_result",
     "Fetch500Source", "fetch_500_results",
     "NowscoreSource", "LeisuSource",
-    "DiskCache", "RateLimiter", "with_retry",
     "query_draw_bias", "query_historical_feedback",
 ]
