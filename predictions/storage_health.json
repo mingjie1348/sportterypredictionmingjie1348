@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-28T13:16:29+00:00",
+  "generated_at": "2026-12-29T11:15:07+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -10,8 +10,8 @@
   "overall": "warn",
   "summary": {
     "databases": 6,
-    "ok": 3,
-    "warn": 3,
+    "ok": 4,
+    "warn": 2,
     "fail": 0,
     "backup_status": "ok"
   },
@@ -24,10 +24,10 @@
       "status": "ok",
       "warnings": [],
       "errors": [],
-      "size_bytes": 720896,
+      "size_bytes": 733184,
       "journal_mode": "wal",
       "user_version": 4,
-      "freelist_count": 2,
+      "freelist_count": 0,
       "integrity_check": "ok",
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
@@ -37,28 +37,28 @@
           "version": 1,
           "name": "portal_core",
           "checksum": "d8f599db28f5619d6cd6f0a7d01c3bbaf716e573cea94a492241b9b812b37a5b",
-          "applied_at": "2026-12-28T09:29:32+00:00"
+          "applied_at": "2026-12-29T09:09:02+00:00"
         },
         {
           "domain": "portal",
           "version": 2,
           "name": "portal_indexes",
           "checksum": "cde39f0a2dc0704c3c9e7526fb922aa4efc2245eb857b2f050addf2bfcc0b969",
-          "applied_at": "2026-12-28T09:29:32+00:00"
+          "applied_at": "2026-12-29T09:09:02+00:00"
         },
         {
           "domain": "portal",
           "version": 3,
           "name": "portal_analytics",
           "checksum": "2b89d743bf575b668a238865f597502d002373f03efa03499bc7994eb4b92df8",
-          "applied_at": "2026-12-28T09:29:32+00:00"
+          "applied_at": "2026-12-29T09:09:02+00:00"
         },
         {
           "domain": "portal",
           "version": 4,
           "name": "portal_match_signals",
           "checksum": "82e39486cf9a6a078bf1ebc7d67aabeb86dfa323aeac49a4907f4a22d2939972",
-          "applied_at": "2026-12-28T09:29:32+00:00"
+          "applied_at": "2026-12-29T09:09:02+00:00"
         }
       ],
       "migration_audit": {
@@ -115,7 +115,7 @@
         },
         {
           "name": "batches",
-          "rows": 50,
+          "rows": 52,
           "indexes": [
             {
               "name": "sqlite_autoindex_batches_1",
@@ -130,7 +130,7 @@
         },
         {
           "name": "matches",
-          "rows": 588,
+          "rows": 611,
           "indexes": [
             {
               "name": "idx_matches_batch",
@@ -216,7 +216,7 @@
         },
         {
           "name": "verify_detail",
-          "rows": 399,
+          "rows": 403,
           "indexes": [
             {
               "name": "idx_verify_pred",
@@ -241,7 +241,7 @@
         },
         {
           "name": "verify_stats",
-          "rows": 34,
+          "rows": 35,
           "indexes": [
             {
               "name": "sqlite_autoindex_verify_stats_1",
@@ -266,10 +266,10 @@
       "exists": true,
       "status": "warn",
       "warnings": [
-        "odds_change_history_missing_match=11"
+        "odds_change_history_missing_match=34"
       ],
       "errors": [],
-      "size_bytes": 205897728,
+      "size_bytes": 205901824,
       "journal_mode": "wal",
       "user_version": 3,
       "freelist_count": 0,
@@ -434,7 +434,7 @@
         },
         {
           "name": "odds_change_history",
-          "rows": 341411,
+          "rows": 341434,
           "indexes": [
             {
               "name": "idx_och_match_time",
@@ -593,7 +593,7 @@
       "orphan_checks": [
         {
           "name": "odds_change_history_missing_match",
-          "count": 11,
+          "count": 34,
           "note": "历史库未声明外键；仅报告孤儿，不删除或改写记录"
         }
       ]
@@ -608,7 +608,7 @@
         "sim_bets_missing_money=4"
       ],
       "errors": [],
-      "size_bytes": 1495040,
+      "size_bytes": 1519616,
       "journal_mode": "wal",
       "user_version": 3,
       "freelist_count": 3,
@@ -752,7 +752,7 @@
         },
         {
           "name": "verify_history",
-          "rows": 415,
+          "rows": 419,
           "indexes": [
             {
               "name": "idx_vh_league_date",
@@ -821,7 +821,7 @@
         },
         {
           "name": "verify_stats",
-          "rows": 34,
+          "rows": 35,
           "indexes": [
             {
               "name": "idx_vs_run",
@@ -877,7 +877,7 @@
       "status": "ok",
       "warnings": [],
       "errors": [],
-      "size_bytes": 15880192,
+      "size_bytes": 16986112,
       "journal_mode": "wal",
       "user_version": 3,
       "freelist_count": 0,
@@ -1006,7 +1006,7 @@
         },
         {
           "name": "pred_row_archive",
-          "rows": 4685,
+          "rows": 4873,
           "indexes": [
             {
               "name": "idx_row_match_bind",
@@ -1035,7 +1035,7 @@
         },
         {
           "name": "pred_snapshots",
-          "rows": 1748,
+          "rows": 1936,
           "indexes": [
             {
               "name": "idx_pred_key_date_settled",
@@ -1111,7 +1111,7 @@
         },
         {
           "name": "shadow_grid_runs",
-          "rows": 47,
+          "rows": 48,
           "indexes": [
             {
               "name": "idx_shadow_grid_match",
@@ -1138,7 +1138,7 @@
         },
         {
           "name": "snapshot_runs",
-          "rows": 75,
+          "rows": 77,
           "indexes": [
             {
               "name": "idx_snapshot_runs_created",
@@ -1163,7 +1163,7 @@
         },
         {
           "name": "star_snapshots",
-          "rows": 4685,
+          "rows": 4873,
           "indexes": [
             {
               "name": "idx_star_run_market_inputs",
@@ -1203,7 +1203,7 @@
         },
         {
           "name": "ticket_snapshots",
-          "rows": 192,
+          "rows": 198,
           "indexes": [
             {
               "name": "idx_ticket_run_kind",
@@ -1256,10 +1256,10 @@
       "status": "ok",
       "warnings": [],
       "errors": [],
-      "size_bytes": 450560,
+      "size_bytes": 454656,
       "journal_mode": "wal",
       "user_version": 1,
-      "freelist_count": 1,
+      "freelist_count": 0,
       "integrity_check": "ok",
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
@@ -1308,7 +1308,7 @@
       "tables": [
         {
           "name": "hhad_snapshots",
-          "rows": 1360,
+          "rows": 1383,
           "indexes": [
             {
               "name": "idx_hhad_origin_date",
@@ -1371,40 +1371,70 @@
       "path": "/home/mingjie/football/sporttery-prediction/predictions/sporttery_history.db",
       "required": true,
       "exists": true,
-      "status": "warn",
-      "warnings": [
-        "journal_mode=delete，尚未统一为 WAL",
-        "迁移台账: 尚未建立版本化迁移台账",
-        "迁移台账: sporttery_history 迁移待应用: 当前 0, 当前代码要求 3"
-      ],
+      "status": "ok",
+      "warnings": [],
       "errors": [],
-      "size_bytes": 5844992,
-      "journal_mode": "delete",
-      "user_version": 0,
+      "size_bytes": 5910528,
+      "journal_mode": "wal",
+      "user_version": 3,
       "freelist_count": 0,
       "integrity_check": "ok",
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
-      "migrations": [],
+      "migrations": [
+        {
+          "domain": "sporttery_history",
+          "version": 1,
+          "name": "base_schema",
+          "checksum": "8e20844c6a90988f84d06a66c6bc3873db887fb18b5758900e818b8d2bfcedfa",
+          "applied_at": "2026-12-29T11:15:03+00:00"
+        },
+        {
+          "domain": "sporttery_history",
+          "version": 2,
+          "name": "scan_progress",
+          "checksum": "a63cd39899ec442fce2e7d4559a21e2a943e0076a6bf44d3a129118d1a05dec8",
+          "applied_at": "2026-12-29T11:15:03+00:00"
+        },
+        {
+          "domain": "sporttery_history",
+          "version": 3,
+          "name": "query_indexes",
+          "checksum": "002c61398dd9e9adb8b802ffbf7c7490d94b191e5b767e2ad4fd14ecca5bbf5c",
+          "applied_at": "2026-12-29T11:15:03+00:00"
+        }
+      ],
       "migration_audit": {
-        "status": "warn",
-        "ledger_present": false,
+        "status": "ok",
+        "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 0,
-        "user_version": 0,
-        "expected_user_version": 0,
-        "domains": [],
-        "warnings": [
-          "尚未建立版本化迁移台账",
-          "sporttery_history 迁移待应用: 当前 0, 当前代码要求 3"
+        "migration_count": 3,
+        "user_version": 3,
+        "expected_user_version": 3,
+        "domains": [
+          {
+            "domain": "sporttery_history",
+            "status": "ok",
+            "current_version": 3,
+            "versions": [
+              1,
+              2,
+              3
+            ],
+            "continuous": true,
+            "names_valid": true,
+            "checksums_valid": true,
+            "timestamps_valid": true
+          }
         ],
+        "warnings": [],
         "errors": [],
         "code_version_check": true,
         "expected_domains": [
           {
             "domain": "sporttery_history",
-            "status": "warn",
-            "current_version": 0,
+            "status": "ok",
+            "current_version": 3,
             "code_version": 3
           }
         ]
@@ -1413,7 +1443,27 @@
         {
           "name": "matches",
           "rows": 1093,
-          "indexes": []
+          "indexes": [
+            {
+              "name": "idx_matches_odds_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "odds_fetched",
+                "matchDate"
+              ]
+            },
+            {
+              "name": "idx_matches_date",
+              "unique": false,
+              "origin": "c",
+              "partial": false,
+              "columns": [
+                "matchDate"
+              ]
+            }
+          ]
         },
         {
           "name": "odds",
@@ -1446,10 +1496,26 @@
               ]
             }
           ]
+        },
+        {
+          "name": "schema_migrations",
+          "rows": 3,
+          "indexes": [
+            {
+              "name": "sqlite_autoindex_schema_migrations_1",
+              "unique": true,
+              "origin": "pk",
+              "partial": false,
+              "columns": [
+                "domain",
+                "version"
+              ]
+            }
+          ]
         }
       ],
-      "table_count": 3,
-      "index_count": 2,
+      "table_count": 4,
+      "index_count": 5,
       "orphan_checks": [
         {
           "name": "odds_missing_match",
@@ -1465,13 +1531,13 @@
     "prefix": "regression",
     "max_age_hours": 48.0,
     "restore_check": false,
-    "count": 5,
+    "count": 6,
     "latest": {
-      "name": "regression_20261228_205559_764027_a364f8.db",
-      "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261228_205559_764027_a364f8.db",
+      "name": "regression_20261229_170902_337327_60ce39.db",
+      "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261229_170902_337327_60ce39.db",
       "size_bytes": 1495040,
-      "modified_at": "2026-12-28T20:55:59",
-      "age_hours": 0.34,
+      "modified_at": "2026-12-29T17:09:02",
+      "age_hours": 2.1,
       "user_version": 3,
       "integrity_check": [
         "ok"

@@ -1798,3 +1798,46 @@ def test_hhad_connect_applies_indexes_and_uses_transaction(tmp_path, monkeypatch
     assert conn.execute('SELECT origin, p_final FROM hhad_snapshots').fetchone() == (
         'pred', '[0.45, 0.3, 0.25]')
     conn.close()
+
+
+def test_sporttery_history_legacy_db_adopts_ledger_without_data_loss(tmp_path):
+    """存量 sporttery_history.db (无台账、非 WAL) 可幂等接管, 不丢行。"""
+    import sporttery_history
+    from storage.migrations import audit_ledger, migrate
+
+    path = tmp_path / 'sporttery_history.db'
+    legacy = sqlite3.connect(str(path))
+    try:
+        legacy.execute('''CREATE TABLE matches(
+            matchId INTEGER PRIMARY KEY, matchDate TEXT, matchNumStr TEXT,
+            league TEXT, home TEXT, away TEXT, homeId INTEGER, awayId INTEGER,
+            score TEXT, halfScore TEXT, winFlag TEXT, goalLine TEXT,
+            close_h REAL, close_d REAL, close_a REAL, poolStatus TEXT,
+            odds_fetched INTEGER DEFAULT 0)''')
+        legacy.execute('''CREATE TABLE odds(
+            matchId INTEGER, pool TEXT, init_json TEXT, close_json TEXT,
+            PRIMARY KEY(matchId, pool))''')
+        legacy.execute('CREATE TABLE scan_meta('
+                       'league TEXT, matchDate TEXT, PRIMARY KEY(league, matchDate))')
+        legacy.execute("INSERT INTO matches(matchId, matchDate) VALUES(7, '2026-11-11')")
+        legacy.execute("INSERT INTO odds VALUES(7, 'HAD', '{}', '{}')")
+        legacy.commit()
+        assert legacy.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'delete'
+    finally:
+        legacy.close()
+
+    conn = sqlite_store.connect(path)
+    try:
+        assert conn.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'wal'
+        assert migrate(conn, sporttery_history._HISTORY_MIGRATIONS,
+                       domain='sporttery_history') == [1, 2, 3]
+        audit = audit_ledger(conn, expected_versions={'sporttery_history': 3})
+        assert audit['status'] == 'ok'
+        assert audit['migration_count'] == 3
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+        assert conn.execute('SELECT COUNT(*) FROM matches').fetchone()[0] == 1
+        assert conn.execute('SELECT COUNT(*) FROM odds').fetchone()[0] == 1
+        indexes = {row[1] for row in conn.execute('PRAGMA index_list(matches)')}
+        assert {'idx_matches_date', 'idx_matches_odds_date'} <= indexes
+    finally:
+        conn.close()
