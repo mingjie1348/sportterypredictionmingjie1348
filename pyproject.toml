@@ -10,8 +10,6 @@ extend-exclude = [
     "predictions",
     "outputs",
     "baseline",
-    "src",
-    "lab",
     "football_data_cache",
     "nowscore_cache",
     "version_archive_data",

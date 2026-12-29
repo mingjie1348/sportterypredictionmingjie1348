@@ -3168,7 +3168,7 @@ def _get_adv_db():
 # ============================================================
 
 # 中文→英文球队名映射 (五大联赛)
-# 唯一数据源为 src/config.TEAM_NAME_MAP (与 run_pipeline 采集器共用),
+# 唯一数据源为 src/config.TEAM_NAME_MAP (P3-7 清理后为生产队名映射唯一入口),
 # 下方 _XG_TEAM_MAP_LOCAL 仅作导入失败时的兜底及本地覆盖
 _XG_TEAM_MAP_LOCAL = {
     # 英超

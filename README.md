@@ -103,10 +103,9 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 | `domain/` | 领域模型与规则：`models`、`enums`、`rules` |
 | `tests/` | pytest 回归网：契约测试 + golden snapshot + 分层守卫（`python -m pytest tests -q`） |
 | `scripts/pipeline.py` / `scripts/commands.py` | 自动流水线编排器与内部动作白名单（参数校验、argv 命令构建） |
-| `src/` | 采集器与配置（`config`/`data_collectors`，供 `run_pipeline.py`、队名映射使用；不参与预测主链） |
-| `lab/` | 实验性 ML 管线（features/models/ensemble，非主流程，保留作研究参考） |
+| `src/` | 生产队名映射唯一数据源（`config.TEAM_NAME_MAP`，供 `team_names.py` / `v215_e2e.py` 消费） |
 | `prediction_v2/` | 市场锚定影子模型、严格时间外回测与贝叶斯超参数寻优（不接生产） |
-| `calibrate/` | 训练层接口：`trainer` 当前 re-export `model_upgrades`；`bayesian` 提供纯标准库高斯过程寻优器 |
+| `calibrate/` | `bayesian` 提供纯标准库高斯过程寻优器 |
 
 ### 文档
 

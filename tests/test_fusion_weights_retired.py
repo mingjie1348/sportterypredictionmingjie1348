@@ -13,13 +13,12 @@ def test_learned_fusion_flag_retired():
 
 
 def test_static_weight_training_removed():
-    import calibrate.trainer as trainer
+    import calibrate
     import domain.rules as rules
     import model_upgrades as mu
 
     assert not hasattr(mu, 'learn_fusion_weights')
-    assert not hasattr(trainer, 'learn_fusion_weights')
-    assert 'learn_fusion_weights' not in trainer.__all__
+    assert not hasattr(calibrate, 'train_all')  # P3-7: 旧训练层 re-export shim 已清理
     assert 'fusion_weights' not in mu.MIN_SAMPLES
     assert mu.MIN_SAMPLES == rules.MIN_SAMPLES
 

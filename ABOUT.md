@@ -95,8 +95,7 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 | SWOT 融合 | `swot_fusion_v3.py` | 概率迁移 + 置信度调整 |
 | 会话管理 | `leisu_session.py` | leisu WAF 自动求解 |
 | 记忆系统 | `memory.py` | 跨会话文件持久化记忆 |
-| 数据层 | `src/` | config + data_collectors |
-| 实验管线 | `lab/` | features + models + ensemble |
+| 队名映射 | `src/config.py` | 生产中文→英文球队名映射唯一数据源 |
 | 分析脚本 | `scripts/` | 赔率变动 / 联赛模式 / 回测等 |
 
 ---
@@ -266,7 +265,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 - **数据库**：SQLite
 - **生产数据源**：sporttery.cn, nowscore.com, 500.com, leisu.com
 - **生产 xG 口径**：`team_xg` 当前使用 `fd_shot/ns_shot` 射门回归代理，缺失时使用实际进球占位；统一视为 **proxy 占位符（非真实 Understat）**，`has_xg=False`、`is_proxy=True`。
-- **独立实验管线**：`lab/`、`run_pipeline.py`、`src/data_collectors.py` 保留 Understat/FBref 采集能力，不代表当前生产 xG 已使用真实 Understat 数据。
+- **实验层清理**：旧 `lab/`、`run_pipeline.py`、`src/data_collectors.py` 已随 P3-7 移除；生产 xG 仍为 proxy 占位，不使用真实 Understat 数据。
 
 ### 环境配置
 
