@@ -36,16 +36,9 @@ def test_mode_is_whitelisted():
     assert cmd[-2:] == ['--mode', 'update']
 
 
-def test_simulate_action_has_no_amount_parameter():
-    cmd, title = actions.build_command('simulate', {})
-    assert cmd[1:] == [str(ROOT / 'v215_simulate.py')]
-    assert '仅记录命中与赔率' in title
-    custom, _ = actions.build_command('simulate', {'input': '周六', 'stake': '50'})
-    assert custom[1:] == [str(ROOT / 'v215_simulate.py'), '周六']
-    fields = actions.ACTIONS['simulate']['fields']
-    assert all(field['name'] != 'stake' for field in fields)
-
-
+def test_simulate_action_is_retired():
+    with pytest.raises(actions.ValidationError):
+        actions.build_command('simulate', {})
 
 
 def test_teamnames_validation():

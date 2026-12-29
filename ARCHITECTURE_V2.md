@@ -6,7 +6,7 @@
 > **当前进度**:
 > - ✅ `engine/` 已承接 `predict_match` 全链路，且不再反向依赖 `data/`、`presentation/`
 >   （`result_builder` → `engine/result_builder.py`，`history_features` → `engine/history_features.py`）；
-> - ✅ `v215_verify.py` 已拆出 `verification/`（core/stats/settlement/report/directions/paths/db_utils），
+> - ✅ `v215_verify.py` 已拆出 `verification/`（core/stats/lessons/directions/paths/db_utils），
 >   CLI 与输出保持不变；
 > - ✅ 新增 `tests/` pytest 回归网（契约 + golden snapshot + 分层守卫）；
 > - ✅ 入口 wrapper 改为按 `__file__` 定位，任意工作目录可用；
@@ -29,7 +29,7 @@
 ### 1.2 脚本分类（37 个顶层脚本）
 
 ```
-核心引擎(单体):   v215_e2e / v215_verify / v215_update / v215_simulate
+核心引擎(单体):   v215_e2e / v215_verify / v215_update
 数据源:           nowscore_fetch / qiumiwu_fetch / collect_mls / collect_mls_500
                   leisu_session
 报告生成:         gen_pred_pdf / gen_report_pdf / gen_report_v2 / gen_verify_pdf
@@ -336,7 +336,7 @@ def run_retrain():
 ### 阶段 4: 验证 + 报告 + 清理（2-3 天）
 - v215_verify.py 拆为 verify 逻辑 + report_pdf + report_html
 - 删除一次性补丁脚本 (run_patch_260813 / inject_first_leg / cup_leg_penalty)
-- v215_*.py 重命名为无版本号 (predict.py / verify.py / update.py / simulate.py)
+- v215_*.py 重命名为无版本号 (predict.py / verify.py / update.py)
 - **验收**: run.py 全部命令正常，回归库与参数文件格式不变
 
 ---

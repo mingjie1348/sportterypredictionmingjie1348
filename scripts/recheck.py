@@ -5,9 +5,8 @@
 步骤:
   1. scripts/rolling_trap_stats.py --write   刷新 predictions/trap_stats.json
   2. scripts/shadow_ab.py                     HHAD 可靠性降权 vs NOPULL/ARGMAX
-  3. scripts/shadow_selection.py              星级 vs 历史命中率 vs 概率
-  4. scripts/shadow_calibration.py            raw vs Platt vs isotonic (OOS)
-所有影子步骤只读回归库, 不修改生产概率/选场/资金字段。
+  3. scripts/shadow_calibration.py            raw vs Platt vs isotonic (OOS)
+所有影子步骤只读回归库, 不修改生产概率/星级字段。
 
 报告写入 predictions/recheck_report.json (含各步原始 JSON), 便于前后对比。
 任何一步样本不足都算正常完成, 只有子脚本崩溃才返回非 0。
@@ -43,8 +42,6 @@ STEPS = (
      ['scripts/rolling_trap_stats.py', '--write', '--json']),
     ('shadow_ab', 'HHAD降权 A/B',
      ['scripts/shadow_ab.py', '--min-n', '{min_n}', '--json']),
-    ('selection', '选场口径 A/B',
-     ['scripts/shadow_selection.py', '--min-n', '{min_n}', '--json']),
     ('calibration', '概率校准 OOS',
      ['scripts/shadow_calibration.py', '--min-n', '{min_n}', '--json']),
 )

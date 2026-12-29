@@ -8,7 +8,7 @@
 
 本项目是一套**端到端、全自动**的竞彩足球预测引擎。核心设计原则是**以体彩为中心**：体彩（sporttery.cn）决定了预测的场次范围、赔率基准与价值锚点，其他数据源（nowscore / 500.com / leisu）均为辅助，为体彩预测提供统计增强。
 
-系统连贯地覆盖了从**数据采集 → 概率建模 → 智能预测 → SWOT 增强 → 结构化数据 → 赛果验证 → 模拟投注**的完整闭环，并内置了**跨会话记忆系统**，用于沉淀经验教训与架构决策。
+系统连贯地覆盖了从**数据采集 → 概率建模 → 智能预测 → SWOT 增强 → 结构化数据 → 赛果验证**的完整闭环，并内置了**跨会话记忆系统**，用于沉淀经验教训与架构决策。
 
 > ⚠️ 本项目仅供研究参考，不构成投注建议。所有预测基于体彩竞彩足球官方规则。
 
@@ -88,8 +88,6 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 | 核心引擎 | `v215_e2e.py` | 端到端取数 + 七步预测 |
 | 增量更新 | `v215_update.py` | 趋势追踪 + 变更警报 + 智能缓存 |
 | 赛果验证 | `v215_verify.py` | Brier / RPS / ECE + SQLite 入库 |
-| 模拟投注 | `v215_simulate.py` | 选场 + 串关 + 自动结算 |
-| M串N模拟 | `msn_simulator.py` | 32 种容错过关组合模拟 |
 | 数据采集 | `nowscore_fetch.py` | nowscore 数据源 |
 | SWOT 获取 | `swot_auto.py` / `swot_fast_v3.py` | leisu 主 + stats 备用 |
 | SWOT 融合 | `swot_fusion_v3.py` | 概率迁移 + 置信度调整 |
@@ -213,28 +211,10 @@ predict_match → 预测 → v215_verify.py → regression.db
 
 - `verify_history`：逐场验证记录（含 Brier/ROI/各玩法命中）
 - `verify_stats`：批次统计（含累计命中率/平均 Brier）
-- `sim_bets`：模拟投注记录（注单结构、总赔率、pending/won/lost/partial，**不含金额**）
 
 ---
 
-## 7. 模拟投注
-
-遵循体彩串关规则（仅记录命中与赔率，不做金额/盈亏结算）：
-
-| 项目 | 规则 |
-|------|------|
-| 记录内容 | 注单类型、成员与赔率、总赔率、命中状态（无金额字段） |
-| 最低串关 | 2串1（至少选 2 场） |
-| 最高串关 | 5串1（依据置信度自动决定） |
-| 中奖条件 | M串1：全部 M 场猜对才中奖；M串N：按命中组合数判定 won/partial/lost |
-
-**串关自动决策**：按选中场次最低星级决定最大串数（全部 ★★★★★ → 5串1；★★★★+ → 4串1；★★★+ → 3串1；其他 → 2串1）。
-
-验证赛果时自动结算：`settle_sim_bets()` 读取所有 `pending` 投注，比对方向与赛果，仅更新 `status` / `verified_at`；统计输出命中数与已结算平均总赔率。
-
----
-
-## 8. 记忆系统
+## 7. 记忆系统
 
 零依赖、零配置、文件持久化的轻量跨会话记忆：
 
@@ -256,7 +236,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 
 ---
 
-## 9. 技术栈
+## 8. 技术栈
 
 - **Python**：requests, sqlite3（清单见 `requirements.txt`；分析层另需 pandas/numpy/scipy/duckdb）
 - **Node.js**：jsdom@29（阿里云 WAF acw_sc__v2 求解，可选，缺失时 SWOT 自动降级）
@@ -275,7 +255,7 @@ npm install                                       # 可选: SWOT 求解 WAF 的 
 
 ---
 
-## 10. 快速上手
+## 9. 快速上手
 
 ```bash
 # 0. 环境自检 (依赖 / 数据文件 / 数据库完整性 / 重训参数 / 环境变量 / 数据源连通)
@@ -291,11 +271,7 @@ python verify 261101
 # 4. 增量更新
 python update 2026-08-15 001,002
 
-# 5. 模拟投注 (自动选最新预测, 也可传日期/周几)
-python simulate
-python simulate 周六
-
-# 6. 重训参数 (odds_calibrator / dc_model)
+# 5. 重训参数 (odds_calibrator / dc_model)
 python model_upgrades.py
 ```
 
@@ -303,7 +279,7 @@ python model_upgrades.py
 
 ---
 
-## 11. 版本演进
+## 10. 版本演进
 
 | 版本 | 核心特性 |
 |------|---------|
@@ -322,7 +298,7 @@ python model_upgrades.py
 
 ---
 
-## 12. 免责声明
+## 11. 免责声明
 
 本系统仅供研究学习参考，**不构成任何投注建议**。
 
@@ -332,6 +308,6 @@ python model_upgrades.py
 
 ---
 
-## 13. 代码许可
+## 12. 代码许可
 
 本项目代码基于 [MIT License](LICENSE) 开源（Copyright (c) 2026 yiyievil），可自由使用、修改、分发。第 12 节免责声明与代码许可相互独立——MIT 仅授权代码使用，不构成对投注的授权或建议。

@@ -4,7 +4,7 @@
 
 **以体彩（sporttery.cn）为核心的端到端竞彩足球预测引擎**
 
-多源数据融合 · 五大玩法全覆盖 · 概率模型校准 · 赛果验证闭环 · 模拟投注
+多源数据融合 · 五大玩法全覆盖 · 概率模型校准 · 赛果验证闭环
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -14,7 +14,7 @@
 
 ## 📌 项目简介
 
-本项目是一套**端到端、全自动**的竞彩足球预测系统。它以中国体育彩票（sporttery.cn）竞彩足球开盘场次为唯一预测目标，自动获取体彩官方赔率与多方统计数据，通过多源概率融合模型生成 **胜平负（HAD）/ 让球胜平负（HHAD）/ 比分 / 总进球 / 半全场** 五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环与模拟投注。全数据模式不生成任何 PDF/HTML 报告文件。
+本项目是一套**端到端、全自动**的竞彩足球预测系统。它以中国体育彩票（sporttery.cn）竞彩足球开盘场次为唯一预测目标，自动获取体彩官方赔率与多方统计数据，通过多源概率融合模型生成 **胜平负（HAD）/ 让球胜平负（HHAD）/ 比分 / 总进球 / 半全场** 五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环。全数据模式不生成任何 PDF/HTML 报告文件，也不包含模拟投注/串关功能。
 
 > ⚠️ **免责声明**：本项目仅供研究学习参考，不构成任何投注建议。所有预测严格遵循体彩竞彩足球官方规则。
 
@@ -92,10 +92,10 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 
 | 目录 / 文件 | 职责 |
 |---|---|
-| `predict.py` / `verify.py` / `update.py` / `simulate.py` | 去版本号入口 wrapper（按 `__file__` 定位目标脚本，任意工作目录可运行） |
+| `predict.py` / `verify.py` / `update.py` | 去版本号入口 wrapper（按 `__file__` 定位目标脚本，任意工作目录可运行） |
 | `v215_e2e.py` | 预测主入口（取数 → 多源融合 → 七步预测 → 写 JSON） |
 | `v215_verify.py` | 验证/复盘 CLI（取赛果 → 比对 → 写回归库与统计） |
-| `verification/` | 验证拆分包（行为不变）：`core`（单场验证/ROI/校准）、`stats`（统计/显著性/贝叶斯/技能分）、`settlement`（模拟投注结算）、`lessons`（纯文本回归分析）、`directions`/`paths`/`db_utils` |
+| `verification/` | 验证拆分包（行为不变）：`core`（单场验证/ROI/校准）、`stats`（统计/显著性/贝叶斯/技能分）、`lessons`（纯文本回归分析）、`directions`/`paths`/`db_utils` |
 | `engine/` | 预测算法分层：`predict`、`math`、`stats`、`scenario`、`matrix`、`markets`、`form`、`odds`、`fusion`、`fusion_pipeline`、`hhad_pipeline`、`lambda_model`、`lambda_adjust`、`lambda_pipeline`、`odds_pipeline`、`odds_change`、`odds_calibration`、`score_predictions`、`score_calibration`、`calibration`、`advanced_calibration`、`confidence`、`confidence_calc`、`cross_market`、`data_extract`、`quality`、`intent`、`formatting`、`history_features`、`result_builder`、`bma_weights`、`thresholds`、`prob_state` |
 | `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`cache`、`feedback`、`pred_log`、`hhad_log`、`offline_replay`、`fetch_diag` |
 | `presentation/` | 数据格式化层：`formatters`、`result_builder`（兼容壳，逻辑在 `engine/result_builder.py`） |

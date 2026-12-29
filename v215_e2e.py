@@ -4528,21 +4528,17 @@ def main():
             print(f"  [快照] 已记录 {_mkt} 行市场概率 → predictions/pred_snapshots.db")
     except Exception as _pe:
         print(f"  [快照] ⚠️ 记录失败(不影响保存): {_pe}")
-    # P3: 星级/票单结构快照归档 (只新增归档表, 失败不影响预测)
+    # P3: 星级快照归档 (只新增归档表, 失败不影响预测)
     # 口径: 仍在 Phase 5 SWOT 融合前 → 归档星级标 pre_swot
     try:
-        from data.snapshot_archive import archive_pred_data, TICKET_CALIBER_PRE_SWOT
+        from data.snapshot_archive import archive_pred_data
         from data.pred_log import STARS_CALIBER_PRE_SWOT
         # 内存阶段不绑定文件路径, 以便 Phase 5 后的 post_swot 文件归档保留为独立运行
-        _ar = archive_pred_data(pred_data,
-                                stars_caliber=STARS_CALIBER_PRE_SWOT,
-                                ticket_caliber=TICKET_CALIBER_PRE_SWOT)
+        _ar = archive_pred_data(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT)
         if _ar.get('reused'):
             print(f"  [星级归档] 已存在 {_ar['run_id']}")
         else:
-            print(f"  [星级归档] {_ar['run_id']}: 星级 {_ar['star_rows']} 行 / "
-                  f"票单 {_ar['ticket_rows']} 张 "
-                  f"(ticket_caliber={_ar.get('ticket_caliber')})")
+            print(f"  [星级归档] {_ar['run_id']}: 星级 {_ar['star_rows']} 行")
     except Exception as _ae:
         print(f"  [星级归档] ⚠️ 归档失败(不影响预测): {_ae}")
         try:

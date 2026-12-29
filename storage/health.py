@@ -23,7 +23,7 @@ DATABASES = (
 DATABASE_DOMAINS = {
     'portal.db': ('portal',),
     'historical_odds.db': ('historical_base', 'historical_derived'),
-    'regression.db': ('sim_bets', 'verification'),
+    'regression.db': ('verification',),
     'pred_snapshots.db': ('pred_snapshots', 'snapshot_archive'),
     'hhad_backtest.db': ('hhad_backtest',),
 }
@@ -41,10 +41,6 @@ _ORPHAN_CHECKS = {
     'pred_snapshots.db': (
         ('star_snapshots_missing_run',
          'SELECT COUNT(*) FROM star_snapshots s LEFT JOIN snapshot_runs r '
-         'ON r.run_id=s.run_id WHERE r.run_id IS NULL',
-         '归档行缺少来源快照批次'),
-        ('ticket_snapshots_missing_run',
-         'SELECT COUNT(*) FROM ticket_snapshots s LEFT JOIN snapshot_runs r '
          'ON r.run_id=s.run_id WHERE r.run_id IS NULL',
          '归档行缺少来源快照批次'),
         ('pred_row_archive_missing_run',

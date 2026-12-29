@@ -152,17 +152,6 @@ def from_shrink(rep):
                   _act_from_text(rep.get('verdict')))]
 
 
-def from_selection(rep):
-    out = []
-    for slot, label in (('B', '选场(历史命中率)'), ('C', '选场(概率)')):
-        s = rep.get(slot) or {}
-        if s:
-            out.append(_item(label, 'shadow_selection', s.get('n', 0),
-                             f"p={s.get('mcnemar_p')}", s.get('verdict'),
-                             _act_from_text(s.get('verdict'))))
-    return out
-
-
 def from_bayes(rep):
     d = (rep.get('diffs') or {}).get('post_vs_market') or {}
     v = rep.get('verdict') or {}
@@ -195,7 +184,6 @@ def collect(with_bayes=False, timeout=600):
         ('rule_ablation.py', (), from_rules),
         ('shadow_ab.py', (), from_shadow_ab),
         ('shadow_hhad_shrink.py', (), from_shrink),
-        ('shadow_selection.py', (), from_selection),
     ]
     if with_bayes:
         jobs.append(('shadow_bayes_had.py', (), from_bayes))

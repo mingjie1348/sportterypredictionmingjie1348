@@ -47,7 +47,7 @@ jobs:
         run: python -m compileall -q engine verification storage prediction_v2 scripts tests config domain presentation *.py
 
       - name: Lint
-        run: python -m ruff check engine verification storage prediction_v2 scripts tests predict.py verify.py update.py simulate.py run.py
+        run: python -m ruff check engine verification storage prediction_v2 scripts tests predict.py verify.py update.py run.py
 
       - name: Tests
         run: python -m pytest

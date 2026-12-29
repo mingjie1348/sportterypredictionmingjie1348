@@ -8,7 +8,7 @@
 
 selfcheck: 用当前生产代码 (apply_draw_coverage + compute_confidence) 在同一批
   落盘输入上重放, 与 pred_snapshots 生产已存行逐字段比较 (概率 / pick / 星级)。
-ab: 同一份输入跑规则开/关两个变体, 输出两套星级与票单及差异。
+ab: 同一份输入跑规则开/关两个变体, 输出两套星级与 pick 及差异。
 
 变体赔率只从"同分布同盘口"的另一份落盘快照读取; 取不到保持 None 并标注。
 
@@ -33,7 +33,6 @@ if ROOT not in sys.path:
 from data import offline_replay as rep  # noqa: E402
 from data import snapshot_archive as sa  # noqa: E402
 from data.pred_log import _hhad_key, STARS_CALIBER_PRE_SWOT  # noqa: E402
-from engine.formatting import format_odds_display  # noqa: E402
 
 # 重放星级口径: 与生产落库同源 (SWOT 融合前), 不是归档文件 conf
 REPLAY_STARS_CALIBER = STARS_CALIBER_PRE_SWOT
@@ -45,10 +44,6 @@ _TOL = 1e-9
 
 def _fmt_stars(v):
     return 'NULL' if v is None else f'{v:g}★'
-
-
-def _odds_key(value):
-    return None if value is None else round(float(value), 4)
 
 
 def _load_db_rows(conn, match_date, match_key):
@@ -228,7 +223,7 @@ def cmd_selfcheck(args):
         locked_mode = bool(args.run or args.locked or args.from_archive)
         if locked_mode and not locked:
             print(f"  该批次在 pred_row_archive 无冻结行; 先执行: "
-                  f"python scripts/star_ticket_diff.py bind {run_id}")
+                  f"python scripts/star_snapshot_diff.py bind {run_id}")
             return 1
         if locked:
             n_bound = sum(1 for v in locked.values() if v['bind_status'] == 'bound')
@@ -332,13 +327,6 @@ def _fmt_pick(r):
     return f"{r['pick']}({r['hhad_idx']})"
 
 
-def _fmt_ticket(t):
-    mem = ' + '.join(f"{m.get('key')}{m.get('option')}{format_odds_display(m.get('odds'))}"
-                     for m in t.get('matches') or [])
-    return (f"{t.get('bet_type')} {t.get('n_bets')}注 "
-            f"总赔率{t.get('total_odds')} [{mem}]")
-
-
 # 变体赔率缺口原因 → 中文说明 (缺失一律 None, 不估算)
 _ALT_REASON_DESC = {
     'not_needed': '该规则下无需变体方向 (选中方向即落盘方向)',
@@ -414,37 +402,6 @@ def cmd_ab(args):
         seg = ', '.join(f"{k}={v}" for k, v in sorted(need.items()))
         miss = sum(v for k, v in need.items() if k != 'matched')
         print(f"  [{label}] {seg} | 命中 {need.get('matched', 0)} / 缺口 {miss}")
-
-    print(f"\n=== 票单 A ({args.a}) === {len(a['tickets'])} 张")
-    for t in a['tickets']:
-        print('  ' + _fmt_ticket(t))
-    print(f"\n=== 票单 B ({args.b}) === {len(b['tickets'])} 张")
-    for t in b['tickets']:
-        print('  ' + _fmt_ticket(t))
-
-    print("\n=== 票单差异 (B 相对 A) ===")
-    diffs = rep.ticket_diff(a['tickets'], b['tickets'])
-    if not diffs:
-        print('  两套票单结构完全一致')
-    for d in diffs:
-        if d['status'] in ('only_a', 'only_b'):
-            side = 'A独有' if d['status'] == 'only_a' else 'B独有'
-            print(f"  [{d['slot']}] {side}: {d['bet_type'][0] or d['bet_type'][1]}")
-            continue
-        parts = []
-        if d['removed']:
-            parts.append('成员出 ' + ', '.join(d['removed']))
-        if d['added']:
-            parts.append('成员进 ' + ', '.join(d['added']))
-        if d.get('member_odds_changed'):
-            parts.append('成员赔率 ' + ', '.join(d['member_odds_changed']))
-        if d['bet_type'][0] != d['bet_type'][1]:
-            parts.append(f"串型 {d['bet_type'][0]}→{d['bet_type'][1]}")
-        if d['n_bets'][0] != d['n_bets'][1]:
-            parts.append(f"注数 {d['n_bets'][0]}→{d['n_bets'][1]}")
-        if _odds_key(d['total_odds'][0]) != _odds_key(d['total_odds'][1]):
-            parts.append(f"总赔率 {d['total_odds'][0]}→{d['total_odds'][1]}")
-        print(f"  [{d['slot']}] " + ('; '.join(parts) or '无结构差异'))
 
     chg = [(k, a['matches'][k], b['matches'][k]) for k in a['matches']
            if a['matches'][k].get('ok') and b['matches'][k].get('ok')

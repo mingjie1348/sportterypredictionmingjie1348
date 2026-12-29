@@ -105,12 +105,6 @@ def _build_update(params):
     return _python('update.py') + [inp], f'更新 {inp}'
 
 
-def _build_simulate(params):
-    inp = _text(params, 'input', '日期或周几', required=False)
-    cmd = _python('v215_simulate.py') + ([inp] if inp else [])
-    return cmd, f'模拟投注 {inp or "(最新预测)"} (仅记录命中与赔率)'
-
-
 def _build_doctor(_params):
     return _python('run.py') + ['doctor'], '环境自检 doctor'
 
@@ -217,14 +211,6 @@ ACTIONS = {
         'fields': [
             {'name': 'input', 'label': '编号日期 + 场次', 'type': 'text', 'required': True,
              'placeholder': '261121 001,002'},
-        ],
-    },
-    'simulate': {
-        'label': '模拟投注', 'group': '核心流程', 'builder': _build_simulate,
-        'desc': '按预测星级/概率选场并生成串关注单; 仅记录命中与赔率, 不含金额',
-        'fields': [
-            {'name': 'input', 'label': '日期或周几 (可空)', 'type': 'text',
-             'placeholder': '2026-11-21 或 周六'},
         ],
     },
     'doctor': {

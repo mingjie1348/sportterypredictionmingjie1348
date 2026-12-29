@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""星级/票单快照归档与 diff 工具 (只读生产数据, 只新增归档)
+"""星级快照归档与 diff 工具 (只读生产数据, 只新增归档)
 
 用法:
-  python scripts/star_ticket_diff.py archive <预测文件...> [--label 变体名] [--caliber post_swot]
-  python scripts/star_ticket_diff.py archive --all [--include-versions]
-  python scripts/star_ticket_diff.py runs [--limit 20]
-  python scripts/star_ticket_diff.py diff <RUN_A> <RUN_B> [--caliber pre_swot|post_swot] [--json]
-  python scripts/star_ticket_diff.py coverage
+  python scripts/star_snapshot_diff.py archive <预测文件...> [--label 变体名] [--caliber post_swot]
+  python scripts/star_snapshot_diff.py archive --all [--include-versions]
+  python scripts/star_snapshot_diff.py runs [--limit 20]
+  python scripts/star_snapshot_diff.py diff <RUN_A> <RUN_B> [--caliber pre_swot|post_swot] [--json]
+  python scripts/star_snapshot_diff.py coverage
 
 对比口径:
   星级 —— 键 (match_date, match_key, market), 数值比较(0.5星步进): 升/降/不变;
@@ -20,12 +20,6 @@
           另附"口径自查", 只统计 file=post_swot 且 pred=pre_swot 的键,
           说明两种口径差多少、是否会翻转升降方向。
           任一值缺失/NULL → 不可比(None), 不填 0、不用均值估算。
-  票单 —— 槽位配对(单关按成员身份 / 主串 / 容错 / 高赔按玩法), 成员进出、
-          串型、注数、注额、赔率连乘逐项比较; 缺失字段保持 None。
-          票单来源口径(ticket_caliber): 选场读 HAD.conf/HHAD.conf —— 生产内存
-          归档为 pre_swot; 常规文件归档 HAD 已融合、HHAD 未融合 → mixed。
-          两侧口径不一致/unknown 时 tickets.comparable=False, 只列槽位不判变化;
-          高赔概率票不读星级, ticket_caliber=NULL, 不受星级票口径门槛影响。
 """
 import argparse
 import glob
@@ -44,10 +38,6 @@ def _fmt_stars(v):
     return 'NULL' if v is None else f'{v:g}★'
 
 
-def _odds_key(value):
-    return None if value is None else round(float(value), 4)
-
-
 def _print_diff(res):
     a, b = res['run_a'], res['run_b']
     caliber = res.get('caliber', 'pre_swot')
@@ -62,10 +52,8 @@ def _print_diff(res):
     for side, run_id in (('a', a), ('b', b)):
         d = (inv.get(side) or {})
         print(f"  {side.upper()} 归档口径: run={d.get('run')} | "
-              f"ticket={d.get('ticket')} | "
               f"star_snapshots={d.get('star_snapshots')} | "
-              f"pred_row_archive={d.get('pred_row_archive')} | "
-              f"ticket_snapshots={d.get('ticket_snapshots')}")
+              f"pred_row_archive={d.get('pred_row_archive')}")
     print(f'A: {a}')
     print(f'B: {b}')
     st = res['stars']
@@ -115,50 +103,6 @@ def _print_diff(res):
         print(f"  [{'A' if s['side'] == 'a' else 'B'}] {s['match_date']} {s['match_key']} "
               f"{s['market']}: file {_fmt_stars(s['file'])} vs pred {_fmt_stars(s['pred'])}")
 
-    tinfo = res['tickets']
-    tc = tinfo['counts']
-    print(f"\n=== 票单 diff === 口径 A={tinfo.get('caliber_a')} / "
-          f"B={tinfo.get('caliber_b')}")
-    if not tinfo.get('comparable', True):
-        print(f"  星级票不直接比较: {tinfo.get('reason')}")
-    print(f"  变化 {tc['changed']} / 一致 {tc['same']} / "
-          f"仅A {tc['only_a']} / 仅B {tc['only_b']} / "
-          f"口径缺失 {tc['caliber_na']}")
-    for p in res['tickets']['pairs']:
-        if p['status'] == 'same':
-            continue
-        slot = p['slot']
-        if p['status'] in ('only_a', 'only_b'):
-            t = p['only_a'] if p['status'] == 'only_a' else p['only_b']
-            label = '整票移除' if p['status'] == 'only_a' else '新增票'
-            members = ', '.join(f"{m.get('match_date')} {m.get('key')} {sa._leg_label(m)}"
-                                for m in t.get('members') or [])
-            print(f"  [{slot}] {label}: {t.get('bet_type')} {t.get('n_bets')}注 "
-                  f"总赔率{t.get('total_odds')} 成员[{members}]")
-            continue
-        if p['status'] == 'caliber_na':
-            print(f"  [{slot}] 口径缺失, 不判变化 "
-                  f"(A={p.get('ticket_caliber_a') or 'null'} / "
-                  f"B={p.get('ticket_caliber_b') or 'null'})")
-            continue
-        parts = []
-        if p['removed']:
-            parts.append('成员出 ' + ', '.join(p['removed']))
-        if p['added']:
-            parts.append('成员进 ' + ', '.join(p['added']))
-        if p.get('member_odds_changed'):
-            parts.append('成员赔率 ' + ', '.join(p['member_odds_changed']))
-        if p['bet_type'][0] != p['bet_type'][1]:
-            parts.append(f"串型 {p['bet_type'][0]}→{p['bet_type'][1]}")
-        if p['n_bets'][0] != p['n_bets'][1]:
-            parts.append(f"注数 {p['n_bets'][0]}→{p['n_bets'][1]}")
-        if _odds_key(p['total_odds'][0]) != _odds_key(p['total_odds'][1]):
-            parts.append(f"总赔率 {p['total_odds'][0]}→{p['total_odds'][1]}")
-        print(f"  [{slot}] " + '; '.join(parts))
-    if not any(p['status'] != 'same' for p in res['tickets']['pairs']):
-        print('  两票单结构完全一致')
-
-
 def cmd_archive(args):
     conn = sa.connect()
     try:
@@ -190,8 +134,7 @@ def cmd_archive(args):
                          f" (已覆盖 {b['db_overwritten']} / 异时点 {b['other_batch']}"
                          f" / 无行 {b['no_db_row']})")
             print(f"  {tag} {os.path.basename(p)} -> {r['run_id']} "
-                  f"星级 {r['star_rows']} 行 / 票单 {r['ticket_rows']} 张"
-                  f" | ticket_caliber={r.get('ticket_caliber')}"
+                  f"星级 {r['star_rows']} 行"
                   + extra + (f" | {r['note']}" if r['note'] else ''))
         return 0
     finally:
@@ -206,7 +149,6 @@ def cmd_runs(args):
     for r in rows:
         print(f"{r['run_id']} | {r['created_at']} | {os.path.basename(r['source_path'] or '-')}"
               f" | {r['match_count']}场 | caliber={r.get('stars_caliber') or 'unknown'}"
-              f" | ticket={r.get('ticket_caliber') or 'unknown'}"
               f" | label={r['label']} | {r['engine_version']}"
               + (f" | {r['note']}" if r['note'] else ''))
     return 0
@@ -283,10 +225,10 @@ def cmd_coverage(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='星级/票单快照归档与 diff')
+    ap = argparse.ArgumentParser(description='星级快照归档与 diff')
     sub = ap.add_subparsers(dest='cmd', required=True)
 
-    p_arc = sub.add_parser('archive', help='归档预测运行的星级与票单结构')
+    p_arc = sub.add_parser('archive', help='归档预测运行的星级')
     p_arc.add_argument('files', nargs='*')
     p_arc.add_argument('--all', action='store_true', help='归档 predictions/pred_*.json 全部')
     p_arc.add_argument('--include-versions', action='store_true', help='同时归档 archive/versions')
@@ -300,7 +242,7 @@ def main():
     p_runs.add_argument('--limit', type=int, default=30)
     p_runs.set_defaults(func=cmd_runs)
 
-    p_diff = sub.add_parser('diff', help='两次运行/两个变体的星级与票单 diff')
+    p_diff = sub.add_parser('diff', help='两次运行/两个变体的星级 diff')
     p_diff.add_argument('run_a')
     p_diff.add_argument('run_b')
     p_diff.add_argument('--caliber',

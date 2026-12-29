@@ -47,12 +47,11 @@ from data.sporttery import (
 )
 from data.fetch500 import fetch_500_results
 
-# Phase 3 (拆分): 统计/校准/核心验证/结算/报告迁入 verification 包, 行为不变
+# Phase 3 (拆分): 统计/校准/核心验证迁入 verification 包, 行为不变
 from verification.db_utils import backup_db, latest_verified_history_filter
 from verification.stats import *  # noqa: F401,F403
 from verification.core import *  # noqa: F401,F403
 from verification.lessons import generate_lessons
-from verification.settlement import *  # noqa: F401,F403
 from engine.formatting import stars_to_score
 from storage import sqlite as sqlite_store
 from storage.json_store import atomic_write_json
@@ -2367,10 +2366,6 @@ def main():
     print("【验证完成】")
     print(f"  数据库: {DB_PATH}")
     print("=" * 60)
-
-    # Phase 7: 模拟投注结算 (Pro 3.4)
-    print("\n[Phase7] 模拟投注结算...")
-    settle_sim_bets(verified_matches)
 
     # Phase 8: 预测快照自动结算 (pred_snapshots.db)
     #   验证跑完即结算当前可结算行, 输出结算/跳过/失败摘要; 失败显式打印, 不静默跳过。

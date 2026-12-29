@@ -15,15 +15,15 @@ from storage.sqlite import connect
 def _definitions(*, failing_verification=False):
     sim = (
         Migration(1, 'base', statements=(
-            'CREATE TABLE sim_bets(id INTEGER PRIMARY KEY, stake REAL)',
+            'CREATE TABLE sample_items(id INTEGER PRIMARY KEY, stake REAL)',
         )),
         Migration(2, 'base_index', statements=(
-            'CREATE INDEX idx_sim_id ON sim_bets(id)',
+            'CREATE INDEX idx_sim_id ON sample_items(id)',
         )),
     )
     sim_tail = [
-        'ALTER TABLE sim_bets ADD COLUMN legacy INTEGER DEFAULT 0',
-        'UPDATE sim_bets SET legacy=1 WHERE stake IS NULL',
+        'ALTER TABLE sample_items ADD COLUMN legacy INTEGER DEFAULT 0',
+        'UPDATE sample_items SET legacy=1 WHERE stake IS NULL',
     ]
     verification = (
         Migration(1, 'verification_base', statements=(
@@ -39,7 +39,7 @@ def _definitions(*, failing_verification=False):
             )),
         )
     return {
-        'sim_bets': sim + (Migration(3, 'money_cutover', statements=tuple(sim_tail)),),
+        'sample': sim + (Migration(3, 'money_cutover', statements=tuple(sim_tail)),),
         'verification': verification,
     }
 
@@ -52,25 +52,34 @@ def _make_workspace(tmp_path, *, definitions=None):
     conn = connect(path)
     try:
         with conn:
-            migrate(conn, definitions['sim_bets'], domain='sim_bets', target=2)
+            migrate(conn, definitions['sample'], domain='sample', target=2)
             migrate(conn, definitions['verification'], domain='verification', target=1)
-            conn.execute('INSERT INTO sim_bets(id, stake) VALUES(1, NULL)')
-            conn.execute('INSERT INTO sim_bets(id, stake) VALUES(2, 100)')
+            conn.execute('INSERT INTO sample_items(id, stake) VALUES(1, NULL)')
+            conn.execute('INSERT INTO sample_items(id, stake) VALUES(2, 100)')
     finally:
         conn.close()
     return path, definitions
 
 
+def _sample_domains():
+    return dict(storage_migrate.DATABASE_DOMAINS,
+                **{'regression.db': ('sample', 'verification')})
+
+
 def _plan(tmp_path, definitions):
-    return storage_migrate.plan_workspace(
-        tmp_path, databases=(('regression', 'regression.db', True),),
-        definitions=definitions)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(storage_migrate, 'DATABASE_DOMAINS', _sample_domains())
+        return storage_migrate.plan_workspace(
+            tmp_path, databases=(('regression', 'regression.db', True),),
+            definitions=definitions)
 
 
 def _apply(tmp_path, definitions, *, keep=5):
-    return storage_migrate.apply_workspace(
-        tmp_path, backup_keep=keep,
-        databases=(('regression', 'regression.db', True),), definitions=definitions)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(storage_migrate, 'DATABASE_DOMAINS', _sample_domains())
+        return storage_migrate.apply_workspace(
+            tmp_path, backup_keep=keep,
+            databases=(('regression', 'regression.db', True),), definitions=definitions)
 
 
 def _versions(path):
@@ -93,7 +102,7 @@ def test_plan_is_read_only_and_lists_pending_migration(tmp_path):
     assert report['production_changed'] is False
     assert report['pending_migration_count'] == 1
     domain = report['databases'][0]['domains'][0]
-    assert domain['domain'] == 'sim_bets'
+    assert domain['domain'] == 'sample'
     assert domain['current_version'] == 2
     assert domain['code_version'] == 3
     assert domain['pending_migrations'][0]['name'] == 'money_cutover'
@@ -113,7 +122,7 @@ def test_apply_backs_up_and_migrates_in_one_transaction(tmp_path):
     assert report['applied_database_count'] == 1
     item = report['databases'][0]
     assert item['status'] == 'applied'
-    assert item['applied_versions'] == {'sim_bets': [3]}
+    assert item['applied_versions'] == {'sample': [3]}
     assert item['domains'][0]['status'] == 'applied'
     assert item['domains'][0]['pending_migrations'] == []
     assert item['post_integrity_check'] == ['ok']
@@ -121,11 +130,11 @@ def test_apply_backs_up_and_migrates_in_one_transaction(tmp_path):
     assert backup.is_file()
     assert backup.parent == path.parent / 'backups'
     assert list_backups(backup.parent, prefix='pre_migrate_regression')
-    assert _versions(path) == {'sim_bets': 3, 'verification': 1}
+    assert _versions(path) == {'sample': 3, 'verification': 1}
     conn = connect(path, read_only=True)
     try:
         assert conn.execute(
-            'SELECT id, stake, legacy FROM sim_bets ORDER BY id').fetchall() == [
+            'SELECT id, stake, legacy FROM sample_items ORDER BY id').fetchall() == [
                 (1, None, 1), (2, 100, 0)]
     finally:
         conn.close()
@@ -141,7 +150,7 @@ def test_fingerprint_mismatch_blocks_apply_without_writes(tmp_path, column, valu
     try:
         conn.execute(
             f'UPDATE schema_migrations SET {column}=? WHERE domain=? AND version=1',
-            (value, 'sim_bets'))
+            (value, 'sample'))
         conn.commit()
     finally:
         conn.close()
@@ -164,7 +173,7 @@ def test_unmanaged_database_is_not_adopted(tmp_path):
     path = tmp_path / 'predictions' / 'regression.db'
     path.parent.mkdir()
     conn = sqlite3.connect(path)
-    conn.execute('CREATE TABLE sim_bets(id INTEGER PRIMARY KEY, stake REAL)')
+    conn.execute('CREATE TABLE sample_items(id INTEGER PRIMARY KEY, stake REAL)')
     conn.commit()
     conn.close()
     before = path.read_bytes()
@@ -219,10 +228,10 @@ def test_later_domain_failure_rolls_back_earlier_domain_and_keeps_backup(tmp_pat
     item = report['databases'][0]
     assert item['status'] == 'fail'
     assert any('已回滚' in error for error in item['errors'])
-    assert _versions(path) == {'sim_bets': 2, 'verification': 1}
+    assert _versions(path) == {'sample': 2, 'verification': 1}
     conn = connect(path, read_only=True)
     try:
-        assert 'legacy' not in {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
+        assert 'legacy' not in {row[1] for row in conn.execute('PRAGMA table_info(sample_items)')}
         assert 'run_id' not in {row[1] for row in conn.execute('PRAGMA table_info(verify_history)')}
     finally:
         conn.close()
@@ -260,6 +269,7 @@ def test_cli_plan_json_stdout_contains_only_json(tmp_path, monkeypatch, capsys):
 def test_cli_apply_writes_json_report_and_clean_stdout(tmp_path, monkeypatch, capsys):
     _path, definitions = _make_workspace(tmp_path)
     monkeypatch.setattr(storage_migrate, '_load_definitions', lambda: definitions)
+    monkeypatch.setattr(storage_migrate, 'DATABASE_DOMAINS', _sample_domains())
     monkeypatch.setattr(
         storage_migrate, 'DATABASES', (('regression', 'regression.db', True),))
 

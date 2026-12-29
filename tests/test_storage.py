@@ -91,7 +91,6 @@ def test_migration_rejects_changed_fingerprint():
 
 
 def test_schema_version_catalog_matches_current_definitions():
-    import v215_simulate as sim
     from scripts import build_historical_odds as historical
     from storage.schema import portal_migrations
     from verification.migrations import VERIFICATION_MIGRATIONS
@@ -103,7 +102,6 @@ def test_schema_version_catalog_matches_current_definitions():
         'pred_snapshots': pred_log._SCHEMA_MIGRATIONS,
         'snapshot_archive': snapshot_archive._SCHEMA_MIGRATIONS,
         'hhad_backtest': hhad_log._SCHEMA_MIGRATIONS,
-        'sim_bets': sim._SIM_MIGRATIONS,
         'verification': VERIFICATION_MIGRATIONS,
     }
     assert {domain: max(item.version for item in migrations)
@@ -591,28 +589,27 @@ def test_archive_domain_can_initialize_shared_database_first(tmp_path):
     rows = snapshots.execute('SELECT domain, version FROM schema_migrations ORDER BY domain, version').fetchall()
     assert rows == [('pred_snapshots', 1), ('pred_snapshots', 2), ('pred_snapshots', 3),
                     ('snapshot_archive', 1), ('snapshot_archive', 2),
-                    ('snapshot_archive', 3), ('snapshot_archive', 4)]
+                    ('snapshot_archive', 3), ('snapshot_archive', 4),
+                    ('snapshot_archive', 5)]
+    tables = {r[0] for r in snapshots.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'ticket_snapshots' not in tables
+    cols = {r[1] for r in snapshots.execute('PRAGMA table_info(snapshot_runs)')}
+    assert 'ticket_caliber' not in cols
     snapshots.close()
 
 
-def test_archive_write_failure_rolls_back_run_rows_and_tickets(tmp_path, monkeypatch):
+def test_archive_write_failure_rolls_back_run_rows(tmp_path, monkeypatch):
     path = tmp_path / 'pred_snapshots.db'
     pred_log.connect(str(path)).close()
     conn = snapshot_archive.connect(str(path))
     data = _prediction('A', '2026-11-25')
-    monkeypatch.setattr(snapshot_archive, 'build_candidates',
-                        lambda *_args: [{'key': 'A', 'option': '胜'}])
-    monkeypatch.setattr(snapshot_archive, 'build_all_bets', lambda *_args: [{
-        'kind': 'single', 'bet_type': '单关', 'legs': 1, 'stake': None,
-        'multiplier': None, 'total_odds': 2.0, 'potential_payout': None,
-        'matches': [{'key': 'A', 'market': 'HAD', 'option': '胜', 'odds': 2.0}],
-    }])
 
-    def fail_ticket(*_args):
-        raise RuntimeError('ticket failed')
+    def fail_stars(*_args, **_kwargs):
+        raise RuntimeError('star snapshot failed')
 
-    monkeypatch.setattr(snapshot_archive, '_ticket_key', fail_ticket)
-    with pytest.raises(RuntimeError, match='ticket failed'):
+    monkeypatch.setattr(snapshot_archive, 'build_star_inputs', fail_stars)
+    with pytest.raises(RuntimeError, match='star snapshot failed'):
         snapshot_archive.archive_pred_data(data, conn=conn)
     assert conn.execute('SELECT COUNT(*) FROM snapshot_runs').fetchone()[0] == 0
     assert conn.execute('SELECT COUNT(*) FROM star_snapshots').fetchone()[0] == 0
@@ -620,13 +617,11 @@ def test_archive_write_failure_rolls_back_run_rows_and_tickets(tmp_path, monkeyp
     conn.close()
 
 
-def test_archive_uses_caller_savepoint_without_committing_outer_transaction(tmp_path, monkeypatch):
+def test_archive_uses_caller_savepoint_without_committing_outer_transaction(tmp_path):
     path = tmp_path / 'pred_snapshots.db'
     pred_log.connect(str(path)).close()
     conn = snapshot_archive.connect(str(path))
     data = _prediction('A', '2026-11-25')
-    monkeypatch.setattr(snapshot_archive, 'build_candidates', lambda *_args: [])
-    monkeypatch.setattr(snapshot_archive, 'build_all_bets', lambda *_args: [])
     with pytest.raises(RuntimeError, match='outer failed'):
         with sqlite_store.transaction(conn, immediate=True):
             assert snapshot_archive.archive_pred_data(data, conn=conn)['reused'] is False
@@ -638,37 +633,15 @@ def test_archive_uses_caller_savepoint_without_committing_outer_transaction(tmp_
     conn.close()
 
 
-def test_ticket_caliber_requires_valid_changed_conf_old_and_valid_stars():
-    data = _star_prediction()
-    data['results'] = {'A': data['results']['A']}
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_MIXED
-
-    had = data['results']['A']['HAD']
-    had['conf_old'] = None
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_UNKNOWN
-    had['conf_old'] = 'not-stars'
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_UNKNOWN
-    had['conf_old'] = had['conf']
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_UNKNOWN
-
-    had['conf_old'] = '★★★★'
-    data['results']['A']['HHAD']['conf'] = 'not-stars'
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_POST_SWOT
-    had['conf'] = 'not-stars'
-    data['results']['A']['HHAD']['conf'] = '★★★★'
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_PRE_SWOT
-
-
 def test_archive_memory_defaults_to_pre_swot(tmp_path):
     path = tmp_path / 'pred_snapshots.db'
     pred_log.connect(str(path)).close()
     conn = snapshot_archive.connect(str(path))
     archived = snapshot_archive.archive_pred_data(_star_prediction(), conn=conn)
     row = conn.execute(
-        'SELECT stars_caliber, ticket_caliber FROM snapshot_runs WHERE run_id=?',
+        'SELECT stars_caliber FROM snapshot_runs WHERE run_id=?',
         (archived['run_id'],)).fetchone()
-    assert row == (pred_log.STARS_CALIBER_PRE_SWOT,
-                   snapshot_archive.TICKET_CALIBER_PRE_SWOT)
+    assert row == (pred_log.STARS_CALIBER_PRE_SWOT,)
     conn.close()
 
 
@@ -681,13 +654,10 @@ def test_archive_reuse_rejects_conflicting_calibers(tmp_path):
     with pytest.raises(ValueError, match='stars_caliber'):
         snapshot_archive.archive_pred_data(
             data, conn=conn, stars_caliber=pred_log.STARS_CALIBER_POST_SWOT)
-    with pytest.raises(ValueError, match='ticket_caliber'):
-        snapshot_archive.archive_pred_data(
-            data, conn=conn, ticket_caliber=snapshot_archive.TICKET_CALIBER_MIXED)
     assert conn.execute('SELECT COUNT(*) FROM snapshot_runs').fetchone()[0] == 1
     assert conn.execute(
-        'SELECT stars_caliber, ticket_caliber FROM snapshot_runs WHERE run_id=?',
-        (archived['run_id'],)).fetchone() == ('pre_swot', 'pre_swot')
+        'SELECT stars_caliber FROM snapshot_runs WHERE run_id=?',
+        (archived['run_id'],)).fetchone() == ('pre_swot',)
     conn.close()
 
 
@@ -712,7 +682,7 @@ def test_archive_reuse_rejects_changed_source_content(tmp_path):
     conn.close()
 
 
-def test_archive_file_marks_each_market_caliber_and_special_ticket_not_applicable(tmp_path):
+def test_archive_file_marks_each_market_caliber(tmp_path):
     path = tmp_path / 'pred_snapshots.db'
     pred_log.connect(str(path)).close()
     conn = snapshot_archive.connect(str(path))
@@ -739,27 +709,6 @@ def test_archive_file_marks_each_market_caliber_and_special_ticket_not_applicabl
         pred_log.STARS_CALIBER_POST_SWOT}
     assert {value['hhad_stars_caliber'] for value in inputs.values()} == {
         pred_log.STARS_CALIBER_PRE_SWOT}
-    assert conn.execute(
-        'SELECT ticket_caliber FROM snapshot_runs WHERE run_id=?', (run_id,)).fetchone()[0] == \
-        snapshot_archive.TICKET_CALIBER_MIXED
-
-    special = conn.execute(
-        "SELECT members_json, ticket_caliber FROM ticket_snapshots "
-        "WHERE run_id=? AND kind='special'", (run_id,)).fetchall()
-    assert len(special) == 3
-    for raw, caliber in special:
-        members = json.loads(raw)
-        assert caliber is None
-        assert len(members) == 4
-        assert all(member['conf'] is None and member['star_score'] is None
-                   for member in members)
-        assert all(member['prob'] is not None for member in members)
-    assert snapshot_archive.detect_ticket_caliber(
-        data, pred_log.STARS_CALIBER_POST_SWOT) == snapshot_archive.TICKET_CALIBER_MIXED
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_MIXED
-    for result in data['results'].values():
-        del result['HAD']['conf_old']
-    assert snapshot_archive.detect_ticket_caliber(data) == snapshot_archive.TICKET_CALIBER_UNKNOWN
     conn.close()
 
 
@@ -769,15 +718,13 @@ def test_archive_production_memory_marks_had_and_hhad_pre_swot(tmp_path):
     conn = snapshot_archive.connect(str(path))
     data = _star_prediction('2026-11-25 12:01:00')
     archived = snapshot_archive.archive_pred_data(
-        data, conn=conn, stars_caliber=pred_log.STARS_CALIBER_PRE_SWOT,
-        ticket_caliber=snapshot_archive.TICKET_CALIBER_PRE_SWOT)
+        data, conn=conn, stars_caliber=pred_log.STARS_CALIBER_PRE_SWOT)
     rows = conn.execute(
         "SELECT market, stars_caliber FROM star_snapshots "
         "WHERE run_id=? AND market IN ('HAD', 'HHAD')", (archived['run_id'],)).fetchall()
     assert len(rows) == 8
     assert {market: caliber for market, caliber in rows} == {
         'HAD': 'pre_swot', 'HHAD': 'pre_swot'}
-    assert archived['ticket_caliber'] == snapshot_archive.TICKET_CALIBER_PRE_SWOT
     conn.close()
 
 
@@ -804,27 +751,27 @@ def test_memory_and_file_archives_keep_distinct_runs_for_same_batch(tmp_path):
     json_store.atomic_write_json(source, data)
 
     memory = snapshot_archive.archive_pred_data(
-        data, conn=conn, stars_caliber='pre_swot', ticket_caliber='pre_swot')
+        data, conn=conn, stars_caliber='pre_swot')
     file_run = snapshot_archive.archive_pred_data(
         data, source_path=str(source), conn=conn, stars_caliber='post_swot')
     assert memory['run_id'] != file_run['run_id']
     rows = conn.execute(
-        'SELECT run_id, source_type, source_path, stars_caliber, ticket_caliber '
+        'SELECT run_id, source_type, source_path, stars_caliber '
         'FROM snapshot_runs').fetchall()
-    by_run = {row[0]: (row[1], row[2], row[3], row[4]) for row in rows}
-    assert by_run[memory['run_id']] == ('pred_data', None, 'pre_swot', 'pre_swot')
-    assert by_run[file_run['run_id']] == ('pred_file', str(source), 'post_swot', 'mixed')
+    by_run = {row[0]: (row[1], row[2], row[3]) for row in rows}
+    assert by_run[memory['run_id']] == ('pred_data', None, 'pre_swot')
+    assert by_run[file_run['run_id']] == ('pred_file', str(source), 'post_swot')
     conn.close()
 
 
-def test_archive_v3_migration_corrects_only_provable_hhad_and_special_rows(tmp_path):
+def test_archive_v5_retires_ticket_snapshots_and_fixes_hhad_caliber(tmp_path):
     path = tmp_path / 'pred_snapshots.db'
     pred_log.connect(str(path)).close()
     conn = sqlite_store.connect(path)
     conn.execute(snapshot_archive._SCHEMA)
     conn.execute(snapshot_archive._STAR_SCHEMA)
     conn.execute(snapshot_archive._ROW_SCHEMA)
-    conn.execute(snapshot_archive._TICKET_SCHEMA)
+    conn.execute(snapshot_archive._LEGACY_TICKET_SCHEMA)
     migrate(conn, snapshot_archive._SCHEMA_MIGRATIONS[:2], domain='snapshot_archive')
     conn.executemany(
         'INSERT INTO snapshot_runs(run_id, created_at, archived_at, source_type, '
@@ -840,12 +787,6 @@ def test_archive_v3_migration_corrects_only_provable_hhad_and_special_rows(tmp_p
          ('post_run', 'A', 'HHAD', 4.0, 'post_swot'),
          ('post_run', 'A', 'TTG', 2.5, 'post_swot'),
          ('pre_run', 'A', 'HHAD', 4.0, 'pre_swot')])
-    conn.executemany(
-        'INSERT INTO ticket_snapshots(run_id, ticket_key, kind, ticket_caliber) '
-        'VALUES(?,?,?,?)',
-        [('post_run', 'special-1', 'special', 'mixed'),
-         ('post_run', 'coverage-1', 'coverage', 'mixed'),
-         ('pre_run', 'special-2', 'special', 'pre_swot')])
     conn.commit()
     conn.close()
 
@@ -857,221 +798,11 @@ def test_archive_v3_migration_corrects_only_provable_hhad_and_special_rows(tmp_p
                     ('post_run', 'HHAD', 'pre_swot'),
                     ('post_run', 'TTG', 'post_swot'),
                     ('pre_run', 'HHAD', 'pre_swot')]
-    tickets = conn.execute(
-        'SELECT ticket_key, ticket_caliber FROM ticket_snapshots '
-        'ORDER BY ticket_key').fetchall()
-    assert tickets == [('coverage-1', 'mixed'), ('special-1', None), ('special-2', None)]
-    cols = {row[1] for row in conn.execute('PRAGMA table_info(ticket_snapshots)')}
-    assert not (cols & {'stake', 'multiplier', 'potential_payout'})
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
-    conn.close()
-
-
-def test_diff_post_caliber_excludes_hhad_but_compares_special_tickets(tmp_path, capsys):
-    path = tmp_path / 'pred_snapshots.db'
-    pred_log.connect(str(path)).close()
-    conn = snapshot_archive.connect(str(path))
-    data_a = _star_prediction()
-    data_b = _star_prediction('2026-11-25 12:01:00')
-    data_b['results']['D']['sporttery_pools']['ttg'][0]['odds'] = 9.0
-    for result in data_b['results'].values():
-        result['sporttery_pools'].pop('hafu')
-    run_a = snapshot_archive.archive_pred_data(
-        data_a, conn=conn, stars_caliber='post_swot')['run_id']
-    run_b = snapshot_archive.archive_pred_data(
-        data_b, conn=conn, stars_caliber='post_swot',
-        ticket_caliber=snapshot_archive.TICKET_CALIBER_UNKNOWN)['run_id']
-
-    diff = snapshot_archive.diff_runs(conn, run_a, run_b, caliber='post_swot')
-    assert diff['stars']['counts']['same'] == 4
-    assert diff['stars']['counts']['caliber_na'] == 4
-    assert diff['stars']['counts']['none'] == 12
-    assert diff['stars']['by_market']['HAD']['same'] == 4
-    assert diff['stars']['by_market']['HHAD']['caliber_na'] == 4
-    assert diff['tickets']['comparable'] is False
-    pairs = {pair['slot']: pair for pair in diff['tickets']['pairs']}
-    assert pairs['coverage']['status'] == 'caliber_na'
-    assert pairs['special:总进球']['status'] == 'changed'
-    assert pairs['special:半全场']['status'] == 'only_a'
-    assert pairs['special:比分']['status'] == 'same'
-    assert diff['tickets']['counts'] == {
-        'same': 1, 'changed': 1, 'only_a': 1, 'only_b': 0, 'caliber_na': 1}
-    assert not snapshot_archive._ticket_pair_comparable(
-        {'kind': 'special', 'ticket_caliber': 'mixed'}, None, False)
-
-    from scripts import star_ticket_diff
-
-    star_ticket_diff._print_diff(diff)
-    output = capsys.readouterr().out
-    assert '变化 1 / 一致 1 / 仅A 1 / 仅B 0 / 口径缺失 1' in output
-    assert '[special:半全场] 整票移除' in output
-    assert '[special:总进球]' in output and '总赔率' in output
-    assert '[coverage] 口径缺失, 不判变化' in output
-    assert '个槽位记为口径缺失' not in output
-    conn.close()
-
-
-def test_ticket_diff_keeps_missing_odds_distinct_from_zero(capsys):
-    ticket = {
-        'kind': 'single', 'bet_type': '单关', 'legs': 1, 'n_bets': 1,
-        'stake': None, 'total_odds': None,
-        'members': [{'match_date': '2026-11-25', 'key': 'A', 'market': 'HAD',
-                     'option': '胜', 'odds': None}],
-    }
-    zero_odds = dict(ticket, total_odds=0.0)
-    assert snapshot_archive._diff_ticket(ticket, ticket)['status'] == 'same'
-    pair = snapshot_archive._diff_ticket(ticket, zero_odds)
-    assert pair['status'] == 'changed'
-    assert pair['total_odds'] == (None, 0.0)
-
-    from scripts import star_ticket_diff
-
-    result = {
-        'run_a': 'a', 'run_b': 'b', 'caliber': 'pre_swot',
-        'stars': {'by_market': {}, 'rows': [], 'caliber_check': {}},
-        'tickets': {
-            'caliber_a': 'pre_swot', 'caliber_b': 'pre_swot', 'comparable': True,
-            'counts': {'same': 0, 'changed': 1, 'only_a': 0, 'only_b': 0,
-                       'caliber_na': 0},
-            'pairs': [pair],
-        },
-    }
-    star_ticket_diff._print_diff(result)
-    assert '总赔率 None→0.0' in capsys.readouterr().out
-
-
-def test_offline_replay_ticket_diff_keeps_missing_odds_distinct_from_zero():
-    from data import offline_replay
-
-    ticket = {
-        'kind': 'single', 'bet_type': '单关', 'n_bets': 1, 'stake': None,
-        'total_odds': None,
-        'matches': [{'key': 'A', 'market': 'HAD', 'option': '胜', 'odds': None}],
-    }
-    zero_odds = dict(ticket, total_odds=0.0)
-    assert offline_replay.ticket_diff([ticket], [ticket]) == []
-    diffs = offline_replay.ticket_diff([ticket], [zero_odds])
-    assert len(diffs) == 1
-    assert diffs[0]['changed'] is True
-    assert diffs[0]['total_odds'] == (None, 0.0)
-
-
-def test_ticket_diff_detects_member_odds_when_total_odds_is_missing(capsys):
-    from data import offline_replay
-    from scripts import star_ticket_diff
-
-    ticket = {
-        'kind': 'single', 'bet_type': '单关', 'legs': 1, 'n_bets': 1,
-        'stake': None, 'total_odds': None,
-        'members': [{'match_date': '2026-11-25', 'key': 'A', 'market': 'HAD',
-                     'option': '胜', 'odds': None}],
-    }
-    changed = dict(ticket, members=[dict(ticket['members'][0], odds=0.0)])
-    pair = snapshot_archive._diff_ticket(ticket, changed)
-    assert pair['status'] == 'changed'
-    assert pair['total_odds'] == (None, None)
-    assert pair['member_odds_changed'] == ['2026-11-25 A HAD胜赔率缺失→赔率缺失']
-
-    result = {
-        'run_a': 'a', 'run_b': 'b', 'caliber': 'pre_swot',
-        'stars': {'by_market': {}, 'rows': [], 'caliber_check': {}},
-        'tickets': {
-            'caliber_a': 'pre_swot', 'caliber_b': 'pre_swot', 'comparable': True,
-            'counts': {'same': 0, 'changed': 1, 'only_a': 0, 'only_b': 0,
-                       'caliber_na': 0},
-            'pairs': [pair],
-        },
-    }
-    star_ticket_diff._print_diff(result)
-    assert '成员赔率 2026-11-25 A HAD胜赔率缺失→赔率缺失' in capsys.readouterr().out
-
-    replay_a = dict(ticket, matches=ticket['members'])
-    replay_b = dict(changed, matches=changed['members'])
-    diffs = offline_replay.ticket_diff([replay_a], [replay_b])
-    assert len(diffs) == 1
-    assert diffs[0]['member_odds_changed'] == ['A HAD胜赔率缺失→赔率缺失']
-
-
-def test_replay_ticket_summary_labels_missing_member_odds():
-    from scripts.replay_offline import _fmt_ticket
-
-    text = _fmt_ticket({
-        'bet_type': '单关', 'n_bets': 1, 'stake': None, 'total_odds': None,
-        'matches': [{'key': 'A', 'option': 'HAD胜', 'odds': None}],
-    })
-    assert '赔率缺失' in text
-    assert '@None' not in text
-
-
-def test_star_ticket_requires_provable_matching_row_caliber():
-    coverage = {'kind': 'coverage', 'ticket_caliber': 'pre_swot'}
-    assert snapshot_archive._ticket_pair_comparable(coverage, coverage, True)
-    assert not snapshot_archive._ticket_pair_comparable(
-        dict(coverage, ticket_caliber=None), coverage, True)
-    assert not snapshot_archive._ticket_pair_comparable(
-        coverage, dict(coverage, ticket_caliber='post_swot'), True)
-    assert snapshot_archive._ticket_pair_comparable(None, coverage, True)
-    assert not snapshot_archive._ticket_pair_comparable(None, coverage, False)
-
-
-def test_regression_domains_coexist_and_drop_sim_bets_money(tmp_path, monkeypatch):
-    import v215_simulate
-    import v215_verify
-
-    path = tmp_path / 'regression.db'
-    conn = sqlite_store.connect(path)
-    v215_simulate._create_sim_schema(conn)
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake) VALUES('legacy', 'pending', 20)")
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake) VALUES('clean', 'pending', NULL)")
-    conn.commit()
-    conn.close()
-    monkeypatch.setattr(v215_simulate, 'DB_PATH', str(path))
-    monkeypatch.setattr(v215_verify, 'DB_PATH', str(path))
-
-    v215_simulate.init_sim_db()
-    v215_verify.init_db()
-    v215_verify.init_db()
-
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute(
-        'SELECT domain, version FROM schema_migrations ORDER BY domain, version').fetchall() == [
-            ('sim_bets', 1), ('sim_bets', 2), ('sim_bets', 3), ('sim_bets', 4),
-            ('sim_bets', 5), ('verification', 1)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
-    cols = {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
-    assert not (cols & {'stake', 'multiplier', 'potential_payout',
-                        'actual_payout', 'profit', 'legacy'})
-    assert conn.execute(
-        'SELECT bet_id, status FROM sim_bets ORDER BY bet_id').fetchall() == [
-            ('clean', 'pending'), ('legacy', 'pending')]
-    indexes = {row[1] for row in conn.execute('PRAGMA index_list(verify_history)')}
-    assert {'idx_vh_match_date', 'idx_vh_run_verify', 'idx_vh_league_date'} <= indexes
-    conn.close()
-
-
-def test_sim_bets_v5_preserves_rows_and_status(tmp_path, monkeypatch):
-    import v215_simulate
-
-    path = tmp_path / 'regression.db'
-    conn = sqlite_store.connect(path)
-    v215_simulate._create_sim_schema(conn)
-    conn.executemany(
-        'INSERT INTO sim_bets(bet_id, created_at, status, stake, multiplier, potential_payout) '
-        'VALUES(?, ?, ?, ?, ?, ?)',
-        [
-            ('old_no_money', '20261125_141834_771720', 'partial', None, None, None),
-            ('old_with_money', '20261108_191650_599859', 'lost', 20.0, 10, 200.0),
-            ('new_no_money', '20261229_200000_000001', 'won', 200.0, 50, 400.0),
-        ])
-    conn.commit()
-    conn.close()
-    monkeypatch.setattr(v215_simulate, 'DB_PATH', str(path))
-    v215_simulate.init_sim_db()
-
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute(
-        'SELECT bet_id, status FROM sim_bets ORDER BY bet_id').fetchall() == [
-            ('new_no_money', 'won'), ('old_no_money', 'partial'), ('old_with_money', 'lost')]
+    tables = {row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'ticket_snapshots' not in tables
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(snapshot_runs)')}
+    assert 'ticket_caliber' not in cols
     assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
     conn.close()
 
@@ -1475,223 +1206,6 @@ def test_verification_missing_primary_odds_writes_null(tmp_path, monkeypatch):
         ('C', None, None, None, None, None, None, None, None, None, None, None),
     ]
     conn.close()
-
-
-def test_simulation_persists_without_money_columns(tmp_path, monkeypatch):
-    import v215_simulate as sim
-
-    pred_dir = tmp_path / 'predictions'
-    pred_dir.mkdir()
-    pred_file = pred_dir / 'pred_20261125_周三.json'
-    data = _prediction('A', '2026-11-25')
-    data['meta']['A']['betting_single'] = True
-    data['results']['A']['HAD']['conf'] = '★★★★'
-    json_store.atomic_write_json(pred_file, data)
-    monkeypatch.setattr(sim, 'PRED_DIR', str(pred_dir))
-    monkeypatch.setattr(sim, 'DB_PATH', str(pred_dir / 'regression.db'))
-
-    sim.run_simulation()
-    sim.init_sim_db()
-
-    conn = sqlite_store.connect(pred_dir / 'regression.db', read_only=True)
-    cols = [row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')]
-    assert not ({'stake', 'multiplier', 'potential_payout',
-                 'actual_payout', 'profit', 'legacy'} & set(cols))
-    rows = conn.execute('SELECT bet_type, total_odds, status FROM sim_bets').fetchall()
-    assert rows == [('单关', 2.0, 'pending')]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
-    conn.close()
-
-
-def test_sim_bet_and_verification_writes_roll_back_as_one_unit(tmp_path, monkeypatch):
-    import v215_simulate
-    import v215_verify
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(v215_simulate, 'DB_PATH', str(path))
-    monkeypatch.setattr(v215_verify, 'DB_PATH', str(path))
-    v215_simulate.init_sim_db()
-    v215_verify.init_db()
-    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': []}
-    v215_simulate.save_bet(parlay, 'pred_20261125.json', {})
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute('SELECT bet_type, total_odds, status FROM sim_bets').fetchone() == (
-        '单关', 2.0, 'pending')
-    conn.close()
-
-    def fail_after_write(conn, *_args):
-        conn.execute("INSERT INTO verify_history(verify_date, match_key) VALUES('2026-11-25', 'A')")
-        raise RuntimeError('commit failed')
-
-    monkeypatch.setattr(v215_verify, 'backup_db', lambda *_args: None)
-    monkeypatch.setattr(v215_verify, '_save_to_db', fail_after_write)
-    with pytest.raises(RuntimeError, match='commit failed'):
-        v215_verify.save_to_db([], {}, '2026-11-25', '')
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute('SELECT COUNT(*) FROM verify_history').fetchone()[0] == 0
-    conn.close()
-
-
-def test_settlement_commits_hit_and_rolls_back_failures(tmp_path, monkeypatch):
-    import v215_simulate
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(v215_simulate, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'backup_db', lambda *_args: None)
-    v215_simulate.init_sim_db()
-    leg = {'key': 'A', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
-           'bet_dir': '胜', 'option': '胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
-    bet_id = v215_simulate.save_bet(parlay, 'pred_20261125.json', {})
-    settlement.settle_sim_bets([{'key': 'A', 'actual_had': '胜', 'actual_score': '1-0'}])
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute(
-        'SELECT status, verified_at FROM sim_bets WHERE bet_id=?',
-        (bet_id,)).fetchone()[0] == 'won'
-    assert conn.execute(
-        'SELECT verified_at FROM sim_bets WHERE bet_id=?', (bet_id,)).fetchone()[0]
-    conn.close()
-
-    parlay['matches'] = [dict(leg, key='B')]
-    pending_id = v215_simulate.save_bet(parlay, 'pred_20261125.json', {})
-
-    def fail_settlement(conn, _pending, _verified):
-        conn.execute("UPDATE sim_bets SET status='lost' WHERE bet_id=?", (pending_id,))
-        raise RuntimeError('settlement failed')
-
-    monkeypatch.setattr(settlement, '_settle_pending', fail_settlement)
-    with pytest.raises(RuntimeError, match='settlement failed'):
-        settlement.settle_sim_bets([{'key': 'B', 'actual_had': '负', 'actual_score': '0-1'}])
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute(
-        'SELECT status FROM sim_bets WHERE bet_id=?', (pending_id,)).fetchone()[0] == 'pending'
-    conn.close()
-
-
-def test_settlement_matches_reused_key_by_date_or_unique_identity(tmp_path, monkeypatch):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'backup_db', lambda *_args: None)
-    sim.init_sim_db()
-    leg = {'key': '周六001', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
-           'bet_dir': '胜', 'option': 'HAD胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
-    old_id = sim.save_bet(parlay, '', {})
-    new_id = sim.save_bet(parlay, '', {})
-    ambiguous_id = sim.save_bet(parlay, '', {})
-    conn = sqlite_store.connect(path)
-    conn.execute("UPDATE sim_bets SET bet_date='20261123' WHERE bet_id=?", (old_id,))
-    conn.execute("UPDATE sim_bets SET bet_date='20261125' WHERE bet_id=?", (new_id,))
-    conn.execute("UPDATE sim_bets SET bet_date='20261126' WHERE bet_id=?", (ambiguous_id,))
-    conn.commit()
-    conn.close()
-
-    settlement.settle_sim_bets([
-        {'key': '周六001', 'verify_date': '2026-11-23',
-         'actual_had': '胜', 'actual_score': '1-0'},
-        {'key': '周六001', 'verify_date': '2026-11-25',
-         'actual_had': '负', 'actual_score': '0-1'},
-    ])
-
-    conn = sqlite_store.connect(path, read_only=True)
-    rows = dict(conn.execute('SELECT bet_id, status FROM sim_bets').fetchall())
-    conn.close()
-    assert rows == {old_id: 'won', new_id: 'lost', ambiguous_id: 'pending'}
-
-
-def test_settlement_matches_reused_key_by_pred_file(tmp_path, monkeypatch):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'backup_db', lambda *_args: None)
-    sim.init_sim_db()
-    leg = {'key': '周六001', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
-           'bet_dir': '胜', 'option': 'HAD胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
-    old_id = sim.save_bet(parlay, 'pred_20261124_周二.json', {})
-    new_id = sim.save_bet(parlay, 'pred_20261125_周三.json', {})
-
-    settlement.settle_sim_bets([
-        {'key': '周六001', 'verify_date': '2026-11-23',
-         'pred_file': r'predictions\pred_20261124_周二.json',
-         'actual_had': '胜', 'actual_score': '1-0'},
-        {'key': '周六001', 'verify_date': '2026-11-25',
-         'pred_file': 'pred_20261125_周三.json',
-         'actual_had': '负', 'actual_score': '0-1'},
-    ])
-
-    conn = sqlite_store.connect(path, read_only=True)
-    rows = dict(conn.execute('SELECT bet_id, status FROM sim_bets').fetchall())
-    conn.close()
-    assert rows == {old_id: 'won', new_id: 'lost'}
-
-
-def test_special_parlay_settlement_prints_market_result(tmp_path, monkeypatch, capsys):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'backup_db', lambda *_args: None)
-    sim.init_sim_db()
-    matches = [{
-        'key': key, 'home': 'Home', 'away': 'Away', 'market': '总进球',
-        'bet_dir': '1球', 'option': '1球', 'odds': 1.2,
-    } for key in ('A', 'B', 'C', 'D')]
-    parlay = {'bet_type': '4串5', 'legs': 4, 'n_bets': 5,
-              'total_odds': 2.0736, 'matches': matches}
-    bet_id = sim.save_bet(parlay, 'pred_20261125_周三.json', {})
-
-    settlement.settle_sim_bets([{
-        'key': key, 'pred_file': 'pred_20261125_周三.json', 'actual_had': '胜',
-        'actual_score': '1-0', 'actual_tg': '1' if key != 'D' else '2',
-    } for key in ('A', 'B', 'C', 'D')])
-
-    conn = sqlite_store.connect(path, read_only=True)
-    status = conn.execute(
-        'SELECT status FROM sim_bets WHERE bet_id=?', (bet_id,)).fetchone()[0]
-    conn.close()
-    assert status == 'partial'
-    out = capsys.readouterr().out
-    assert '(实际1)' in out
-    assert '(实际2)' in out
-
-
-def test_simulation_stats_report_hits_and_average_odds_only(tmp_path, monkeypatch, capsys):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    sim.init_sim_db()
-    conn = sqlite_store.connect(path)
-    conn.executemany(
-        'INSERT INTO sim_bets(bet_id, status, total_odds) VALUES(?, ?, ?)',
-        [('won_1', 'won', 2.0), ('lost_1', 'lost', 3.0),
-         ('partial_1', 'partial', 4.0), ('pending_1', 'pending', 5.0)])
-    conn.commit()
-    conn.close()
-
-    settlement.show_sim_stats()
-    sim.show_history()
-    out = capsys.readouterr().out
-    assert '1中/1未中/1保本/1待结' in out
-    assert '已结算平均总赔率3.00' in out
-    assert '总注数: 4' in out
-    assert '元' not in out
-    assert 'ROI' not in out
-    assert '盈亏' not in out
 
 
 def test_hhad_single_scores_normalize_probability_vector(tmp_path, monkeypatch):

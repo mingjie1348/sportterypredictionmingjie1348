@@ -133,7 +133,7 @@ def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement,
     综合评估一场比赛的可预测性, 用于:
       1. 调整置信度星级
       2. 决定是否推荐(低可预测性 → 谨慎推荐)
-      3. 模拟投注选场(高可预测性 → 优先选入串关)
+      3. 置信度分层与复盘分析(高可预测性 → 更高星级参考)
 
     评分维度:
       1. 概率差距 (30%): top1-top2 概率差越大越可预测

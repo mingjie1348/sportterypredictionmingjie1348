@@ -12,20 +12,15 @@ bookmaker_intent / historical_feedback / sporttery_pools), 在"同一份输入"�
     记入 missing, 不填 0/均值/估算。还原不了星级就明确标注, 不用展示字段冒充。
     口径 = pre_swot (SWOT 融合前的生产星级), 与 pred_snapshots.stars_caliber
     为 pre_swot 的行同源; 不读取预测文件里 SWOT 融合后的 HAD.conf。
-  - 票单: 生产 build_candidates + build_all_bets 同一路径; 仅把 HHAD 方向/赔率/
-    星级替换为变体值, 不改 2/3/5 串关结构; 不含金额字段。
   - 变体赔率: 只从"同分布同盘口"的另一份落盘快照读取 (had.final 与
     hhad.final_probs 均在 1e-6 内一致); 找不到就保持 None 并标注, 不估算。
 """
-import copy
 import json
 from datetime import datetime
 
 from data.pred_log import _pct_vec, _hhad_key, _stars
-from engine.bet_decision import build_all_bets, build_candidates
 from engine.confidence import compute_confidence
 from engine.cross_market import _hhad_display_label
-from engine.formatting import format_odds_display
 from engine.hhad_pipeline import apply_draw_coverage
 
 HHAD_DIRS = ('让胜', '让平', '让负')
@@ -221,125 +216,6 @@ def infer_rule_from_inputs(si):
     return 'on'
 
 
-def _sel_type(idx, handicap):
-    """与 cross_market 伪单选口径一致 (仅用于替换展示字段)"""
-    try:
-        h = float(handicap)
-    except (TypeError, ValueError):
-        return None, None, None
-    if h == int(h):
-        if h > 0 and idx == 0:
-            return '伪单选', '胜+平', '2元覆盖HAD胜平双选(4元), 省一半成本'
-        if h < 0 and idx == 2:
-            return '伪单选', '平+负', '2元覆盖HAD平负双选(4元), 省一半成本'
-    return '真单选', ('胜', '平', '负')[idx], None
-
-
-def variant_result(result, replay):
-    """把重放结果写回结果副本的 HHAD / cross_market 主推字段 (票单口径所需)"""
-    r = copy.deepcopy(result)
-    h = r.setdefault('HHAD', {})
-    h['dir'] = replay['pick']
-    h['odds'] = replay['pick_odds']
-    h['conf'] = replay['hhad_conf']
-    cm = r.setdefault('cross_market', {})
-    idx = replay['hhad_idx']
-    handicap = h.get('handicap')
-    for field in ('hhad_primary_bet', 'primary_bet'):
-        pb = cm.get(field)
-        if not pb or not str(pb.get('option', '')).startswith('HHAD'):
-            continue
-        sel, coverage, adv = _sel_type(idx, handicap)
-        prob = round(replay['hhad_probs'][idx] * 100, 1)
-        odds = replay['pick_odds']
-        pb = dict(pb)
-        pb.update({'option': 'HHAD' + replay['pick'], 'prob': prob, 'odds': odds,
-                   'ev_pct': round((replay['hhad_probs'][idx] * odds - 1) * 100, 1)
-                   if odds else None,
-                   'selection_type': sel, 'coverage': coverage, 'cost_advantage': adv})
-        cm[field] = pb
-    return r
-
-
-def build_tickets(results, meta):
-    """生产同路径重建票单 (不写库)"""
-    candidates = build_candidates(results, meta)
-    return build_all_bets(candidates, results, meta)
-
-
-def _member_sig(bet):
-    return tuple(sorted((m.get('key'), m.get('market'), m.get('option'))
-                        for m in bet.get('matches') or []))
-
-
-def _slot(bet):
-    kind = bet.get('kind')
-    if kind == 'special':
-        return f"special:{bet.get('special_market') or ''}"
-    if kind == 'single':
-        sig = _member_sig(bet)
-        return f"single:{sig[0] if sig else ''}"
-    return str(kind)
-
-
-def _odds_key(value):
-    return None if value is None else round(float(value), 4)
-
-
-def _diff_ticket(a, b):
-    am = {(m.get('key'), m.get('market'), m.get('option')): m for m in a.get('matches') or []}
-    bm = {(m.get('key'), m.get('market'), m.get('option')): m for m in b.get('matches') or []}
-    added = [f"{k} {mk}{op}{format_odds_display(bm[(k, mk, op)].get('odds'))}"
-             for (k, mk, op) in bm if (k, mk, op) not in am]
-    removed = [f"{k} {mk}{op}{format_odds_display(am[(k, mk, op)].get('odds'))}"
-               for (k, mk, op) in am if (k, mk, op) not in bm]
-    member_odds_changed = [
-        f"{k} {mk}{op}{format_odds_display(am[(k, mk, op)].get('odds'))}"
-        f"→{format_odds_display(bm[(k, mk, op)].get('odds'))}"
-        for (k, mk, op) in am if (k, mk, op) in bm
-        and _odds_key(am[(k, mk, op)].get('odds')) != _odds_key(bm[(k, mk, op)].get('odds'))
-    ]
-    odds_a, odds_b = a.get('total_odds'), b.get('total_odds')
-    return {
-        'slot': _slot(b), 'status': 'changed',
-        'added': added, 'removed': removed,
-        'member_odds_changed': member_odds_changed,
-        'bet_type': (a.get('bet_type'), b.get('bet_type')),
-        'n_bets': (a.get('n_bets'), b.get('n_bets')),
-        'total_odds': (odds_a, odds_b),
-        'changed': bool(added or removed or member_odds_changed
-                        or a.get('bet_type') != b.get('bet_type')
-                        or a.get('n_bets') != b.get('n_bets')
-                        or _odds_key(odds_a) != _odds_key(odds_b)),
-    }
-
-
-def ticket_diff(a_bets, b_bets):
-    """按槽位配对比较两套票单; 只返回有差异的项"""
-    a_slots, b_slots = {}, {}
-    for t in a_bets:
-        a_slots.setdefault(_slot(t), t)
-    for t in b_bets:
-        b_slots.setdefault(_slot(t), t)
-    out = []
-    for slot in sorted(set(a_slots) | set(b_slots)):
-        a, b = a_slots.get(slot), b_slots.get(slot)
-        if a and b:
-            d = _diff_ticket(a, b)
-            if d['changed']:
-                out.append(d)
-        else:
-            t = b or a
-            out.append({'slot': slot, 'status': 'only_b' if b else 'only_a',
-                        'added': [], 'removed': [],
-                        'bet_type': (None, t.get('bet_type')) if b else (t.get('bet_type'), None),
-                        'n_bets': (None, t.get('n_bets')) if b else (t.get('n_bets'), None),
-                        'total_odds': (None, t.get('total_odds')) if b else (t.get('total_odds'), None),
-                        'changed': True, 'members': [f"{m.get('key')} {m.get('market')}{m.get('option')}"
-                                                     for m in t.get('matches') or []]})
-    return out
-
-
 def _hhad_needs_alt(result, rule):
     """该场在指定规则下是否需要外部变体赔率 (与存储主推不同向)"""
     probs = _hhad_probs(result)
@@ -467,10 +343,10 @@ def _alt_reason(d, need):
 
 
 def replay_batch(data, rule='on', alt_index=None, alt_diag=None):
-    """整批重放: 每场星级/pick + 两套票单; 缺输入的场次原样跳过并列出缺失项"""
+    """整批重放: 每场星级/pick; 缺输入的场次原样跳过并列出缺失项"""
     results = data.get('results') or {}
     meta = data.get('meta') or {}
-    per_match, variant_results = {}, {}
+    per_match = {}
     for key, res in results.items():
         m = meta.get(key) or {}
         md = m.get('match_date')
@@ -493,7 +369,4 @@ def replay_batch(data, rule='on', alt_index=None, alt_diag=None):
             out['alt_reason'] = _alt_reason((alt_diag or {}).get((md, key)), need)
         out['alt_need_idx'] = need
         per_match[key] = out
-        if out['ok']:
-            variant_results[key] = variant_result(res, out)
-    tickets = build_tickets(variant_results, meta) if variant_results else []
-    return {'matches': per_match, 'tickets': tickets}
+    return {'matches': per_match}

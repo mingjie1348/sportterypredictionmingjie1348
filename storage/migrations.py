@@ -21,9 +21,8 @@ SCHEMA_VERSION_CATALOG = {
     'historical_base': 2,
     'historical_derived': 3,
     'pred_snapshots': 3,
-    'snapshot_archive': 4,
+    'snapshot_archive': 5,
     'hhad_backtest': 1,
-    'sim_bets': 5,
     'verification': 1,
 }
 

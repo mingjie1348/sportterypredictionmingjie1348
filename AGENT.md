@@ -8,7 +8,7 @@
 
 ## 一、Agent 概述
 
-本 Agent 实现竞彩足球比赛的**端到端全自动预测**：以体彩(sporttery.cn)开盘场次为唯一预测目标，自动获取体彩官方赔率与统计数据，通过多源概率融合模型生成 HAD/HHAD/比分/半全场/总进球五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环与模拟投注；不生成 PDF/HTML 报告文件。
+本 Agent 实现竞彩足球比赛的**端到端全自动预测**：以体彩(sporttery.cn)开盘场次为唯一预测目标，自动获取体彩官方赔率与统计数据，通过多源概率融合模型生成 HAD/HHAD/比分/半全场/总进球五大玩法预测，融合 SWOT 情报增强，输出结构化预测数据（JSON / SQLite / 只读门户），并支持赛果验证闭环；不生成 PDF/HTML 报告文件，也不包含模拟投注/串关功能。
 
 > **架构核心**: 所有预测围绕体彩展开。Sporttery 是预测目标+赔率基准+场次范围;
 > nowscore/500.com/leisu 均为辅助数据源，为体彩预测提供统计增强。
@@ -49,12 +49,11 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ├── run.py                   # 环境自检入口 (doctor, 供监控/CI 调用)
 ├── scripts/pipeline.py      # 自动流水线编排器 (唯一业务执行入口)
 ├── scripts/commands.py      # 流水线内部动作白名单与 argv 命令构建
-├── predict.py / verify.py / update.py / simulate.py  # 去版本号 wrapper (按 __file__ 定位目标脚本)
+├── predict.py / verify.py / update.py  # 去版本号 wrapper (按 __file__ 定位目标脚本)
 ├── requirements.txt         # Python 依赖清单
 ├── v215_e2e.py              # 核心预测入口 (取数 + 编排 engine.predict)
 ├── v215_update.py           # 增量更新模块 (趋势+警报+缓存)
 ├── v215_verify.py           # 赛果验证 CLI (取数/入库/统计编排)
-├── v215_simulate.py         # 模拟投注 (选场+串关+结算)
 ├── engine/                  # 预测算法分层 (纯函数为主, 不反向依赖 data/presentation)
 │   ├── predict.py           #   predict_match 编排入口
 │   ├── fusion_pipeline.py / lambda_pipeline.py / hhad_pipeline.py
@@ -64,7 +63,6 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ├── verification/            # 验证脚本拆分模块 (行为与 CLI 不变)
 │   ├── core.py              #   单场验证/ROI/置信度校准/RPS
 │   ├── stats.py             #   统计、校准、显著性、贝叶斯、技能分
-│   ├── settlement.py        #   模拟投注结算
 │   ├── lessons.py           #   纯文本回归分析 (写入 verify_stats.lessons)
 │   ├── directions.py / paths.py / db_utils.py
 ├── data/                    # 数据源封装与反馈 (sporttery/nowscore/500/leisu/offline_replay...)
@@ -140,27 +138,10 @@ python verify "2026-07-26 201,202,203,204"
 # 或: python verify 261101 (只给开盘日期 = 该批次)
 # → 500.com比分 + sporttery赔率 → 逐场验证
 # → HAD/HHAD/比分/总进球/半全场命中率 + Brier/RPS/LogLoss/ECE
-# → SQLite入库 (regression.db, 写前自动备份) → 模拟投注自动结算
+# → SQLite入库 (regression.db, 写前自动备份) → 预测快照自动结算
 ```
 
-### 3.4 模拟投注
-
-```bash
-python simulate              # 自动选最新预测
-python simulate 周六          # 指定周几
-python simulate 2026-07-26   # 指定日期
-# → 按置信度选场 → 串关决策(2串1~5串1) → 仅记录注单结构与总赔率(不含金额) → SQLite存储
-```
-
-### 3.5 M串N复式模拟
-
-```bash
-python msn_simulator.py predictions/pred_YYYYMMDD_周X.json
-# → 32种官方容错过关组合 → 泊松二项分布DP
-# → 各组合中奖概率/期望盈亏/ROI
-```
-
-### 3.6 自动流水线（唯一业务执行入口）
+### 3.4 自动流水线（唯一业务执行入口）
 
 ```bash
 python scripts/pipeline.py --stage cloud
@@ -173,7 +154,7 @@ python run.py doctor --json --offline        # 运维/CI 环境自检
 - 不提供 Web 控制台、菜单启动器或人工命令分发
 - 测试: `python -m pytest tests/test_commands.py -q` (白名单校验与命令构建)
 
-### 3.7 V2 贝叶斯超参数寻优 (离线影子)
+### 3.5 V2 贝叶斯超参数寻优 (离线影子)
 
 ```bash
 python scripts/tune_v2_bayes.py --markets HAD --trials 24
@@ -378,7 +359,6 @@ leisu.com使用阿里云WAF (acw_sc__v2 cookie挑战):
 
 - `verify_history`: 逐场验证记录 (含Brier/ROI/各玩法命中)
 - `verify_stats`: 批次统计 (含累计命中率/平均Brier)
-- `sim_bets`: 模拟投注记录 (注单结构/总赔率 + pending/won/lost/partial, 不含金额)
 - 使用 `INSERT OR REPLACE` 避免重复
 
 ### 贝叶斯反馈闭环
@@ -415,17 +395,7 @@ Agent操作:
 Agent操作:
 1. 运行: python verify 261101
 2. 查看命中率/Brier/RPS/ROI统计 (+ 自动重训提示)
-3. 模拟投注自动结算 (写库前自动备份)
-```
-
-### 示例3: M串N模拟
-
-```
-用户: 模拟M串N
-
-Agent操作:
-1. 运行: python msn_simulator.py predictions/pred_YYYYMMDD_周X.json
-2. 查看32种组合的中奖概率/期望盈亏/ROI
+3. 预测快照自动结算 (写库前自动备份)
 ```
 
 ---
@@ -437,7 +407,7 @@ Agent操作:
 3. **500.com编码**: gb2312, 非UTF-8
 4. **ouzhi API返还率**: 临近开赛时返回返还率(<1.0)而非赔率(>1.0), 需检测并回退
 5. **WAF依赖jsdom**: leisu.com的阿里云WAF需要真实DOM环境执行挑战脚本, jsdom是必需依赖
-6. **全数据模式**: 不生成 PDF/HTML 报告文件, 所有产物为 JSON/SQLite/门户数据
+6. **全数据模式**: 不生成 PDF/HTML 报告文件, 所有产物为 JSON/SQLite/门户数据; 不含模拟投注与串关票单
 7. **路径通用**: 所有脚本通过 `SPORTTERY_WORKSPACE` 环境变量或脚本所在目录定位, 无硬编码绝对路径
 8. **增量合并**: 保存预测时先加载已有文件, 新场次追加, 同场次覆盖, 未更新的旧场次保留
 9. **历史比赛**: >1天的比赛自动跳过nowscore (bf1.js只覆盖今日+明日)

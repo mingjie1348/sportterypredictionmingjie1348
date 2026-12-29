@@ -75,10 +75,7 @@ def test_ab_rows_verdict_actions():
     assert by['HHAD让平覆盖']['action'] == '可提交复核'
 
 
-def test_selection_and_bayes_rows():
-    rows = ss.from_selection({'B': {'n': 109, 'mcnemar_p': 0.63,
-                                    'verdict': '不显著: 维持现行星级'}})
-    assert rows[0]['n'] == 109 and rows[0]['action'] == '维持现状'
+def test_bayes_rows():
     rows = ss.from_bayes({
         'n': 11510,
         'diffs': {'post_vs_market': {'dbrier': 0.0094,

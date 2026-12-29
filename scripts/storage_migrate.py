@@ -34,7 +34,6 @@ STATUS_LABELS = {
 
 
 def _load_definitions() -> dict[str, Sequence[Migration]]:
-    import v215_simulate as sim
     from data import hhad_log, pred_log, snapshot_archive
     from scripts import build_historical_odds as historical
     from storage.schema import portal_migrations
@@ -47,7 +46,6 @@ def _load_definitions() -> dict[str, Sequence[Migration]]:
         'pred_snapshots': pred_log._SCHEMA_MIGRATIONS,
         'snapshot_archive': snapshot_archive._SCHEMA_MIGRATIONS,
         'hhad_backtest': hhad_log._SCHEMA_MIGRATIONS,
-        'sim_bets': sim._SIM_MIGRATIONS,
         'verification': VERIFICATION_MIGRATIONS,
     }
     versions = {}

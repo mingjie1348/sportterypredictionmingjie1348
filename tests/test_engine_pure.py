@@ -8,9 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from engine.bet_decision import (_leg_ev_pct, add_risk_profile,
-                                 build_candidates, build_single_bet,
-                                 build_special_parlays, decide_max_legs)
 from engine.advanced_calibration import apply_advanced_calibration, apply_model_calibration
 from engine.formatting import format_stars, stars_to_score
 from engine.fusion_pipeline import (lambda_direction_conflict,
@@ -146,14 +143,6 @@ def test_engine_has_no_reverse_dependency_on_data_or_presentation():
             if re.search(rf"^from {mod}[.\s]|^import {mod}[.\s]", text, re.M):
                 violations.append(f"{path.name} -> {mod}")
     assert violations == []
-
-
-def test_leg_ev_pct_is_dimensionless_and_rejects_bad_input():
-    assert _leg_ev_pct(50, 2.2) == pytest.approx(10.0)
-    assert _leg_ev_pct(63, 1.46) == pytest.approx(-8.0)
-    assert _leg_ev_pct(None, 2.0) is None
-    assert _leg_ev_pct(150, 2.0) is None
-    assert _leg_ev_pct(50, 1.0) is None
 
 
 @pytest.mark.parametrize(('text', 'score'), [
@@ -305,17 +294,6 @@ def test_verification_roi_requires_odds_and_determined_result():
     assert calculate_roi({'pred_had_odds': 2.0, 'had_hit': False})['roi'] == -100.0
 
 
-def test_simulator_market_extraction_preserves_missing_conf_and_ev():
-    from msn_simulator import _extract_market_bet
-
-    bet = _extract_market_bet({
-        'HAD': {'dir': '胜', 'odds': 2.0, 'p': '50%/30%/20%'},
-        'kelly': {'HAD': {'stake_pct': None, 'ev': None, 'value': None}},
-    }, 'A', {'home': 'Home', 'away': 'Away'}, 'HAD')
-    assert bet['conf'] is None
-    assert bet['ev_pct'] is None
-
-
 def test_kelly_verification_skips_unavailable_stake():
     from verification.stats import verify_kelly_bets
 
@@ -324,26 +302,6 @@ def test_kelly_verification_skips_unavailable_stake():
         'prediction': {'kelly': {'HAD': {'stake_pct': None, 'ev': None, 'value': None}}},
     }]
     assert verify_kelly_bets(rows) is None
-
-
-def test_msn_simulator_displays_missing_star_label(tmp_path, monkeypatch, capsys):
-    import msn_simulator as simulator
-
-    pred = tmp_path / 'pred_test.json'
-    pred.write_text(json.dumps({
-        'meta': {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test'}},
-        'results': {'A': {
-            'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                    'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        }},
-    }, ensure_ascii=False), encoding='utf-8')
-    monkeypatch.setattr(sys, 'argv', ['msn_simulator.py', str(pred)])
-
-    simulator.main()
-
-    output = capsys.readouterr().out
-    assert '星级缺失' in output
-    assert ' None' not in output
 
 
 def test_high_confidence_feedback_rejects_malformed_star_text():
@@ -373,7 +331,6 @@ def test_cup_penalty_note_uses_standard_half_star_format(tmp_path, monkeypatch):
 
 def test_swot_cup_cap_advice_matches_actual_half_star_cap(tmp_path, monkeypatch):
     import swot_fusion_v3 as swot
-    from data.snapshot_archive import detect_ticket_caliber
 
     pred = tmp_path / 'pred_test.json'
     pred.write_text(json.dumps({
@@ -398,7 +355,6 @@ def test_swot_cup_cap_advice_matches_actual_half_star_cap(tmp_path, monkeypatch)
     assert result['HAD']['conf'] == '★★★½'
     assert result['HAD']['conf_old'] == '★★★★★'
     assert '杯赛惩罚封顶★★★½' in result['swot']['fusion_advice']
-    assert detect_ticket_caliber({'results': {'A': result}}) == 'mixed'
 
 
 def test_swot_syncs_had_probability_metadata_and_kelly():
@@ -700,133 +656,6 @@ def test_update_star_alerts_skip_missing_and_summary_labels_it():
     })
     assert summary.count('星级缺失') == 2
     assert 'None' not in summary
-
-
-def _special_fixture():
-    results, meta = {}, {}
-    for index in range(1, 6):
-        key = f'K{index}'
-        meta[key] = {'home': f'Home{index}', 'away': f'Away{index}', 'league': 'Test'}
-        results[key] = {'sporttery_pools': {
-            'ttg': [{'option': '2球', 'prob': 14.0 + index, 'odds': 2.0 + index / 10},
-                    {'option': '3球', 'prob': 5.0, 'odds': 8.0}],
-            'hafu': [{'option': '胜胜', 'prob': 29.0 + index, 'odds': 3.0 + index / 10},
-                     {'option': '平负', 'prob': 5.0, 'odds': 12.0}],
-            'crs': [{'option': '1-0', 'prob': 5.0 + index, 'odds': 5.0 + index / 10},
-                    {'option': '0-0', 'prob': 2.0, 'odds': 15.0}],
-        }}
-    return results, meta
-
-
-def test_special_parlays_keep_probability_and_ev_but_never_invent_stars():
-    results, meta = _special_fixture()
-    bets = build_special_parlays(results, meta)
-    assert len(bets) == 3
-    for bet in bets:
-        assert (bet['legs'], bet['bet_type'], bet['n_bets']) == (4, '4串5', 5)
-        assert [leg['key'] for leg in bet['matches']] == ['K5', 'K4', 'K3', 'K2']
-        assert bet['total_odds'] == round(
-            bet['matches'][0]['odds'] * bet['matches'][1]['odds']
-            * bet['matches'][2]['odds'] * bet['matches'][3]['odds'], 2)
-        assert not {'stake', 'multiplier', 'potential_payout'} & set(bet)
-        for leg in bet['matches']:
-            assert leg['conf'] is None
-            assert leg['prob'] is not None
-            assert leg['ev_pct'] == round((leg['prob'] * leg['odds'] - 100.0), 1)
-
-
-def test_candidates_accept_half_stars_and_reject_malformed_conf():
-    result = {'HAD': {'dir': '胜', 'odds': 2.0, 'conf': '★★½',
-                      'p': '50.0% 30.0% 20.0%', 'had_open': True}}
-    meta = {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test'}}
-    candidate = build_candidates({'A': result}, meta)[0]
-    assert candidate['star_score'] == 2.5
-    result['HAD']['conf'] = '★★junk'
-    assert build_candidates({'A': result}, meta) == []
-
-
-def test_candidate_star_gate_does_not_turn_missing_reference_into_zero():
-    meta = {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test'}}
-    result = {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': '★★★',
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 2.3, 'conf': None,
-                 'p': '20.0% 30.0% 50.0%'},
-        'cross_market': {'primary_bet': {'option': 'HAD胜', 'odds': 2.0, 'prob': 50.0}},
-    }
-    candidate = build_candidates({'A': result}, meta)[0]
-    assert candidate['market'] == 'HAD'
-    assert candidate['star_score'] == 3.0
-
-
-def test_candidate_missing_primary_star_falls_back_without_zero_score():
-    meta = {'A': {'home': 'Home', 'away': 'Away', 'league': 'Test'}}
-    result = {
-        'HAD': {'dir': '胜', 'odds': 2.0, 'conf': None,
-                'p': '50.0% 30.0% 20.0%', 'had_open': True},
-        'HHAD': {'dir': '让负', 'odds': 2.3, 'conf': '★★★',
-                 'p': '20.0% 30.0% 50.0%'},
-        'cross_market': {'primary_bet': {'option': 'HAD胜', 'odds': 2.0, 'prob': 50.0}},
-    }
-    candidate = build_candidates({'A': result}, meta)[0]
-    assert candidate['market'] == 'HHAD'
-    assert candidate['star_score'] == 3.0
-
-
-def test_max_legs_missing_star_uses_conservative_default_not_zero():
-    assert decide_max_legs([{'star_score': None}]) == 2
-    assert decide_max_legs([{'star_score': 5.0}]) == 1
-
-
-def _candidate_fixture():
-    results = {
-        '周六001': {
-            'HAD': {'dir': '负', 'odds': 1.10, 'conf': '★★★',
-                    'conf_hit_rate': 81.9, 'had_open': False},
-            'HHAD': {'dir': '受让负', 'odds': 1.46, 'conf': '★★★★',
-                     'conf_hit_rate': 50.4, 'p': '12.0% 25.0% 63.0%'},
-            'cross_market': {
-                'primary_bet': {'option': 'HAD负', 'odds': 1.10, 'prob': 81.9},
-                'hhad_primary_bet': {'option': 'HHAD受让负', 'trap_risk': True,
-                                     'trap_note': '历史同侧 EV 偏负'},
-            },
-            'v611_flags': {'market_anchor_degraded': True},
-        },
-    }
-    return results, {'周六001': {'home': '帕尔马', 'away': '罗马', 'league': '意甲'}}
-
-
-def test_build_candidates_propagates_trap_alt_and_data_quality():
-    results, meta = _candidate_fixture()
-    cands = build_candidates(results, meta)
-    assert len(cands) == 1
-    c = cands[0]
-    assert c['market'] == 'HHAD' and c['option'] == 'HHAD受让负'
-    assert c['trap_risk'] is True and c['trap_note'] == '历史同侧 EV 偏负'
-    assert c['conf_hit_rate'] == pytest.approx(50.4)
-    assert c['data_quality'] == ['HAD未开盘', '市场锚降级']
-    assert c['primary_alt']['option'] == 'HAD负'
-    assert c['primary_alt']['prob'] == pytest.approx(81.9)
-
-
-def test_risk_profile_fills_ev_roi_but_never_money():
-    results, meta = _candidate_fixture()
-    bet = add_risk_profile(build_single_bet(build_candidates(results, meta)[0]))
-    assert bet['ev'] is not None and bet['roi'] is not None
-    assert bet['p_win'] == pytest.approx(63.0)
-    assert not {'stake', 'multiplier', 'potential_payout'} & set(bet)
-    leg = bet['matches'][0]
-    assert leg['ev_pct'] == pytest.approx(-8.0)
-    assert leg['trap_risk'] is True
-    assert leg['primary_alt']['option'] == 'HAD负'
-
-
-def test_simulation_has_no_amount_api():
-    import v215_simulate as sim
-
-    for name in ('apply_simulation_amount', '_potential_payout',
-                 '_normalize_stake', 'DEFAULT_STAKE_PER_BET'):
-        assert not hasattr(sim, name)
 
 
 def test_wilson_ci_small_sample_not_zero():
@@ -1346,32 +1175,6 @@ def test_star_statistics_do_not_treat_missing_as_zero():
     assert [item['name'] for item in confidence['items']] == ['★★★']
 
 
-def test_sim_bets_migration_drops_money_columns_without_deleting_rows(tmp_path, monkeypatch):
-    import v215_simulate as sim
-    from storage import sqlite as sqlite_store
-    from storage.migrations import migrate
-
-    db = tmp_path / 'reg.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(db))
-    conn = sqlite_store.connect(db)
-    sim._create_sim_schema(conn)
-    migrate(conn, sim._SIM_MIGRATIONS[:2], domain='sim_bets')
-    conn.execute("INSERT INTO sim_bets (bet_id, stake, status, total_odds) "
-                 "VALUES ('OLD_1', 20.0, 'lost', 3.4)")
-    conn.execute("INSERT INTO sim_bets (bet_id, stake, status, total_odds) "
-                 "VALUES ('NEW_1', 200.0, 'won', 2.0)")
-    conn.commit()
-    conn.close()
-    sim.init_sim_db()
-    conn = sqlite_store.connect(db, read_only=True)
-    cols = {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
-    assert not (cols & {'stake', 'multiplier', 'potential_payout',
-                        'actual_payout', 'profit', 'legacy'})
-    rows = dict(conn.execute('SELECT bet_id, status FROM sim_bets').fetchall())
-    assert rows == {'OLD_1': 'lost', 'NEW_1': 'won'}
-    conn.close()
-
-
 def test_shadow_pair_summary_and_mcnemar():
     from scripts.shadow_ab import _mcnemar_exact, _pair_summary
     pairs = [('a', 1, 1), ('b', 1, 0), ('c', 0, 1), ('d', 0, 0), ('e', 1, 1)]
@@ -1381,39 +1184,6 @@ def test_shadow_pair_summary_and_mcnemar():
     assert _mcnemar_exact(0, 0) is None
     assert _mcnemar_exact(1, 1) == pytest.approx(1.0)
     assert _mcnemar_exact(0, 6) < 0.05
-
-
-def test_simulation_selection_is_strict_and_accepts_explicit_json(tmp_path, monkeypatch):
-    import v215_simulate as sim
-
-    pred_dir = tmp_path / 'predictions'
-    pred_dir.mkdir()
-    selected = pred_dir / 'pred_20261125_周三.json'
-    other = pred_dir / 'pred_20261124_周二.json'
-    selected.write_text('{}', encoding='utf-8')
-    other.write_text('{}', encoding='utf-8')
-    monkeypatch.setattr(sim, 'PRED_DIR', str(pred_dir))
-
-    assert sim.find_pred_files('2026-11-25') == [selected]
-    assert sim.find_pred_files('2026-11-25', '周三') == [selected]
-    assert sim.find_pred_files('2026-11-25', '周二') == []
-    assert sim.find_pred_files('2026-11-23') == []
-    assert sim.find_pred_files('2026-13-40') == []
-    assert sim.find_pred_files(pred_file=selected.name) == [selected]
-
-    explicit = tmp_path / 'custom_prediction.json'
-    explicit.write_text('{}', encoding='utf-8')
-    assert sim.find_pred_files(pred_file=str(explicit)) == [explicit]
-
-
-def test_simulation_main_routes_json_path_without_writing(tmp_path, monkeypatch):
-    import v215_simulate as sim
-
-    captured = {}
-    monkeypatch.setattr(sim, 'run_simulation', lambda **kwargs: captured.update(kwargs))
-    target = str(tmp_path / 'pred_20261125_周三.json')
-    assert sim.main([target]) == 0
-    assert captured == {'pred_file': target}
 
 
 def test_verify_cli_keeps_all_positional_arguments(monkeypatch):

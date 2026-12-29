@@ -41,7 +41,7 @@ SECONDARY_DB_FILENAMES: Dict[str, str] = {
 # 业务库 → 迁移域 (与 storage.migrations.SCHEMA_VERSION_CATALOG 对齐)
 DATABASE_DOMAINS: Dict[str, tuple] = {
     'historical_odds.db': ('historical_base', 'historical_derived'),
-    'regression.db': ('sim_bets', 'verification'),
+    'regression.db': ('verification',),
     'pred_snapshots.db': ('pred_snapshots', 'snapshot_archive'),
     'hhad_backtest.db': ('hhad_backtest',),
 }

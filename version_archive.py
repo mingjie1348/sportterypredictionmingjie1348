@@ -220,7 +220,7 @@ def record_archive_failure(pred_file, stage, error, expected_keys=None,
                            match_keys=None):
     """记录一次归档失败 (JSONL 追加, 幂等失败静默)。绝不抛出。
 
-    stage: 'version' (覆盖前版本快照) / 'snapshot' (星级票单归档)
+    stage: 'version' (覆盖前版本快照) / 'snapshot' (星级快照归档)
     返回写入记录 dict; 写入失败返回 None。
     """
     try:
