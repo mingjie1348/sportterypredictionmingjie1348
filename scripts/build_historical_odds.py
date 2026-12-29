@@ -968,12 +968,14 @@ def run_collect(args, cache_dir, limiter, stats):
             break
 
     # 清理无主赔率行: 早期版本对未入 historical_matches 的场次写入了 match_db_id=0,
-    # 这些行无法归属任何比赛, 且会让 seq 连续性校验(mn!=0)恒失败, 阻塞增量替换
+    # 这些行无法归属任何比赛, 且会让 seq 连续性校验(mn!=0)恒失败, 阻塞增量替换。
+    # v215_e2e._persist_ou_snapshot 按设计写入 match_db_id=0 的 ou 临场盘口
+    # (按 date/home/away 关联), 必须保留, 不得随无主行一并删除。
     with sqlite_store.transaction(conn, immediate=True):
         _orphan = conn.execute(
-            "DELETE FROM odds_change_history WHERE match_db_id=0").rowcount
+            "DELETE FROM odds_change_history WHERE match_db_id=0 AND odds_type!='ou'").rowcount
     if _orphan:
-        print(f"      已清理无主赔率行 match_db_id=0: {_orphan}")
+        print(f"      已清理无主赔率行 match_db_id=0 (ou 除外): {_orphan}")
 
     print("[4/4] 回读校验")
     rep = verify(conn)

@@ -46,6 +46,8 @@ _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.ab
 PRED_DIR = os.path.join(_WORKSPACE, 'predictions')
 DB_PATH = os.path.join(PRED_DIR, 'regression.db')
 DEFAULT_STAKE_PER_BET = 100.0
+# 模拟层金额配置启用点 (created_at 字典序紧随最后一批无金额历史注单)
+MONEY_CONFIG_CUTOVER = '20261125_141835'
 
 
 def _normalize_stake(value):
@@ -175,6 +177,15 @@ def _mark_legacy_money(conn):
                         OR potential_payout IS NOT NULL)''')
 
 
+def _mark_unconfigured_legacy(conn):
+    """金额配置启用前创建的无金额历史注单归入 legacy 口径（不伪造金额）"""
+    conn.execute('''UPDATE sim_bets SET legacy=1
+                 WHERE COALESCE(legacy,0)=0
+                   AND (stake IS NULL OR multiplier IS NULL OR potential_payout IS NULL)
+                   AND created_at IS NOT NULL AND created_at < ?''',
+                 (MONEY_CONFIG_CUTOVER,))
+
+
 _SIM_MIGRATIONS = (
     Migration(1, 'legacy_money_marker', apply=_mark_legacy_money,
               fingerprint='sim_bets.legacy_money_marker.v1'),
@@ -184,6 +195,8 @@ _SIM_MIGRATIONS = (
     )),
     Migration(3, 'configured_money_cutover', apply=_mark_legacy_money,
               fingerprint='sim_bets.configured_money_cutover.v1'),
+    Migration(4, 'unconfigured_legacy_money', apply=_mark_unconfigured_legacy,
+              fingerprint='sim_bets.unconfigured_legacy_money.v1'),
 )
 
 

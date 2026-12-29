@@ -23,7 +23,7 @@ SCHEMA_VERSION_CATALOG = {
     'pred_snapshots': 3,
     'snapshot_archive': 3,
     'hhad_backtest': 1,
-    'sim_bets': 3,
+    'sim_bets': 4,
     'verification': 1,
 }
 

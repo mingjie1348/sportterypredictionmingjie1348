@@ -460,8 +460,11 @@ def test_health_reports_orphans_without_mutating_database(tmp_path):
     path = tmp_path / 'historical_odds.db'
     conn = sqlite_store.connect(path)
     conn.execute('CREATE TABLE historical_matches(id INTEGER PRIMARY KEY)')
-    conn.execute('CREATE TABLE odds_change_history(match_db_id INTEGER)')
-    conn.execute('INSERT INTO odds_change_history VALUES(999)')
+    conn.execute('CREATE TABLE odds_change_history(match_db_id INTEGER, odds_type TEXT)')
+    conn.execute("INSERT INTO odds_change_history VALUES(999, 'had')")
+    # _persist_ou_snapshot 写入的 match_db_id=0 ou 临场盘口属受控哨兵, 不算孤儿
+    conn.execute("INSERT INTO odds_change_history VALUES(0, 'ou')")
+    conn.execute("INSERT INTO odds_change_history VALUES(0, 'had')")
     conn.commit()
     conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
     before = path.read_bytes()
@@ -470,7 +473,7 @@ def test_health_reports_orphans_without_mutating_database(tmp_path):
     report = inspect_database(path, 'historical_odds')
     orphan = next(item for item in report['orphan_checks']
                   if item['name'] == 'odds_change_history_missing_match')
-    assert orphan['count'] == 1
+    assert orphan['count'] == 2
     assert report['status'] == 'warn'
     assert path.read_bytes() == before
 
@@ -1030,13 +1033,40 @@ def test_regression_domains_coexist_and_mark_legacy_money(tmp_path, monkeypatch)
     conn = sqlite_store.connect(path, read_only=True)
     assert conn.execute(
         'SELECT domain, version FROM schema_migrations ORDER BY domain, version').fetchall() == [
-            ('sim_bets', 1), ('sim_bets', 2), ('sim_bets', 3), ('verification', 1)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+            ('sim_bets', 1), ('sim_bets', 2), ('sim_bets', 3), ('sim_bets', 4), ('verification', 1)]
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
     assert conn.execute(
         'SELECT bet_id, legacy FROM sim_bets ORDER BY bet_id').fetchall() == [
             ('clean', 0), ('legacy', 1)]
     indexes = {row[1] for row in conn.execute('PRAGMA index_list(verify_history)')}
     assert {'idx_vh_match_date', 'idx_vh_run_verify', 'idx_vh_league_date'} <= indexes
+    conn.close()
+
+
+def test_sim_bets_unconfigured_pre_cutover_marked_legacy(tmp_path, monkeypatch):
+    import v215_simulate
+
+    path = tmp_path / 'regression.db'
+    conn = sqlite_store.connect(path)
+    v215_simulate._create_sim_schema(conn)
+    conn.executemany(
+        'INSERT INTO sim_bets(bet_id, created_at, stake, multiplier, potential_payout) '
+        'VALUES(?, ?, ?, ?, ?)',
+        [
+            ('old_no_money', '20261125_141834_771720', None, None, None),
+            ('old_with_money', '20261108_191650_599859', 20.0, 10, 200.0),
+            ('new_no_money', '20261229_200000_000001', None, None, None),
+        ])
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(v215_simulate, 'DB_PATH', str(path))
+    v215_simulate.init_sim_db()
+
+    conn = sqlite_store.connect(path, read_only=True)
+    assert conn.execute(
+        'SELECT bet_id, legacy FROM sim_bets ORDER BY bet_id').fetchall() == [
+            ('new_no_money', 0), ('old_no_money', 1), ('old_with_money', 1)]
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
     conn.close()
 
 
@@ -1461,7 +1491,7 @@ def test_simulation_persists_default_money_without_legacy_marking(tmp_path, monk
     row = conn.execute(
         'SELECT stake, multiplier, potential_payout, legacy FROM sim_bets').fetchone()
     assert row == (100, 50, 200, 0)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
     conn.close()
 
 
