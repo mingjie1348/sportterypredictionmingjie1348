@@ -1,8 +1,9 @@
 {
   "available": true,
-  "engine": "duckdb 1.5.6",
+  "engine": "duckdb 2.0.1",
   "source": "portal.db",
-  "generated_at": "2026-12-28T09:30:10+00:00",
+  "lake_source": "parquet:data/lake/databases",
+  "generated_at": "2026-12-28T13:16:35+00:00",
   "tables": {
     "batches": 50,
     "matches": 588,
@@ -54,7 +55,7 @@
           "hhad_rate": 50.0,
           "score_rate": 38.2,
           "avg_roi": -0.06,
-          "avg_rps": 0.1844
+          "avg_rps": 0.1845
         },
         {
           "dim": "欧冠",
@@ -418,7 +419,7 @@
       "hhad_rate": 43.8,
       "score_rate": 12.5,
       "avg_roi": -0.24,
-      "avg_rps": 0.2143
+      "avg_rps": 0.2142
     },
     {
       "date": "2026-11-21",

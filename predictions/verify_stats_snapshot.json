@@ -1,7 +1,19 @@
 {
-  "generated_at": "2026-12-28T09:29:32+00:00",
+  "generated_at": "2026-12-29T09:09:02+00:00",
   "source": "regression.db.verify_stats",
   "rows": [
+    {
+      "date": "2026-12-28",
+      "total": 4,
+      "has_pred": 4,
+      "had_rate": 33.3,
+      "hhad_rate": 75.0,
+      "roi": -51.0,
+      "rps": 0.1372,
+      "guide_rate": 50.0,
+      "primary_rate": 25.0,
+      "brier": 0.6429
+    },
     {
       "date": "2026-12-27",
       "total": 6,
