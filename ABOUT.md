@@ -119,7 +119,7 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 | Step 4 | 对赛战绩修正 | P1 更新 + h2h 进球趋势 | 历史交锋特征 |
 | Step 5 | 盘口 + 动态主场优势 | λ_h, λ_a 泊松参数 | 贝叶斯收缩 + 联赛系数 |
 | Step 6 | Dixon-Coles 泊松 | 比分 Top3 + 大小球 | 负二项分布 + DC τ 修正 |
-| Step 7 | 多维交叉验证 + Kelly | 置信度 + EV + 数据质量 | 六维度校验 |
+| Step 7 | 多维交叉验证 | 置信度 + 概率 + 数据质量 | 六维度校验 |
 
 ### 4.3 Dixon-Coles 低分修正
 
@@ -134,15 +134,9 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 
 对低进球联赛（韩职、中超）效果尤为显著。
 
-### 4.4 Kelly 投注公式
+### 4.4 赔率水位（仅用于概率去水/融合）
 
-```python
-kelly_criterion(prob, odds, bankroll=100)
-# f* = (bp - q) / b, 其中 b=odds-1, p=胜率, q=1-p
-# 使用四分之一 Kelly（更保守）: stake = f * 0.25 * 100
-```
-
-对 HAD 和 HHAD 分别计算 Kelly 值，标记是否有投注价值（`value=True` 表示正向 EV）。
+`engine.math.pool_margin(odds_list)` 计算 `margin = 1 - 1/Σ(1/o)`，仅用于市场概率去水与融合；不涉及仓位、收益或投注建议。
 
 ### 4.5 动态主场优势
 

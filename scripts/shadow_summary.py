@@ -125,14 +125,10 @@ def from_rules(rep):
 
 def from_shadow_ab(rep):
     out = []
-    for key, label in (('guide_verdict', '指南四档主推'),
-                       ('hhad_nopull_verdict', 'HHAD可靠性降权')):
-        v = rep.get(key)
-        if not v:
-            continue
-        stat = (rep.get('guide_vs_primary') if key == 'guide_verdict'
-                else rep.get('hhad_vs_nopull')) or {}
-        out.append(_item(label, 'shadow_ab', stat.get('n', 0),
+    v = rep.get('hhad_nopull_verdict')
+    if v:
+        stat = rep.get('hhad_vs_nopull') or {}
+        out.append(_item('HHAD可靠性降权', 'shadow_ab', stat.get('n', 0),
                          f"p={stat.get('mcnemar_p')}", v,
                          _act_from_text(v)))
     st = rep.get('hhad_vs_argmax') or {}

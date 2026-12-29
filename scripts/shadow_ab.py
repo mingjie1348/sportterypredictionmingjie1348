@@ -3,11 +3,9 @@
 """影子 A/B 评估 (只读, 不改生产选场/概率)
 
 对比:
-  1. 旧四档参考 (guide_hit) vs PDF 主推 (primary_hit)
-     —— 两者都不是当前方案 B 指南；仅作 verify_history 同场历史对照
-  2. HHAD 现行(可靠性降权) vs HHAD_NOPULL 影子
+  1. HHAD 现行(可靠性降权) vs HHAD_NOPULL 影子
      —— pred_snapshots 同一比赛同盘口的两个市场行
-  3. (附) HHAD vs HHAD_ARGMAX —— 让平覆盖规则影子
+  2. (附) HHAD vs HHAD_ARGMAX —— 让平覆盖规则影子
 
 判定口径:
   - 只在两侧都有有效命中(非 NULL)的同一批比赛上比较, 缺失不补 0。
@@ -32,9 +30,7 @@ WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or ROOT
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from verification.db_utils import latest_verified_history_filter  # noqa: E402
-from verification.paths import DB_PATH as REG_DB  # noqa: E402
-from verification.stats import _wilson_ci, recompute_primary_hit  # noqa: E402
+from verification.stats import _wilson_ci  # noqa: E402
 
 SNAP_DB = os.path.join(WORKSPACE, 'predictions', 'pred_snapshots.db')
 
@@ -100,29 +96,6 @@ def _verdict(stat, min_n, a_name, b_name):
     return f'discordant 不显著 (p={p}): 维持 {a_name}'
 
 
-def guide_vs_primary(conn, min_n):
-    latest_history = latest_verified_history_filter()
-    rows = conn.execute(
-        'SELECT verify_date, match_key, guide_hit, guide_level, primary_market, '
-        'primary_bet, pb_option, actual_had, actual_hhad '
-        'FROM verify_history WHERE guide_hit IS NOT NULL AND ' + latest_history
-    ).fetchall()
-    valid = []
-    for row in rows:
-        hit = recompute_primary_hit(dict(row))
-        if hit is not None:
-            valid.append((row, hit))
-    pairs = [(f"{r['verify_date']} {r['match_key']}", r['guide_hit'], hit)
-             for r, hit in valid]
-    stat = _pair_summary(pairs)
-    stat['by_level'] = {}
-    for lv in sorted({r['guide_level'] or '?' for r, _ in valid}):
-        lv_pairs = [(f"{r['verify_date']} {r['match_key']}", r['guide_hit'], hit)
-                    for r, hit in valid if (r['guide_level'] or '?') == lv]
-        stat['by_level'][lv] = _pair_summary(lv_pairs)
-    return stat
-
-
 def hhad_market_ab(conn):
     """比较 pred_snapshots 的 HHAD 与影子行 (同 match_date+match_key)。"""
     def load(market):
@@ -159,15 +132,6 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
 
-    reg, err = _connect(REG_DB, ['verify_history', 'verify_stats'])
-    if err:
-        print(f'[错误] {err}', file=sys.stderr)
-        return 1
-    try:
-        guide = guide_vs_primary(reg, args.min_n)
-    finally:
-        reg.close()
-
     snap, err = _connect(SNAP_DB, ['pred_snapshots'])
     if err:
         print(f'[警告] {err}，跳过 HHAD A/B', file=sys.stderr)
@@ -179,8 +143,6 @@ def main(argv=None):
             snap.close()
 
     report = {
-        'guide_vs_primary': guide,
-        'guide_verdict': _verdict(guide, args.min_n, '旧四档参考', 'PDF主推'),
         'hhad_vs_nopull': hhad.get('HHAD_NOPULL', _pair_summary([])),
         'hhad_vs_argmax': hhad.get('HHAD_ARGMAX', _pair_summary([])),
     }
@@ -193,12 +155,7 @@ def main(argv=None):
         return 0
 
     print('=== 影子 A/B (只读, 不改变生产) ===')
-    print('\n[1] 旧四档参考 (A) vs PDF 主推 (B)，非当前方案 B 指南')
-    print('   ' + _fmt_rate(guide))
-    print('   ' + report['guide_verdict'])
-    for lv, st in guide['by_level'].items():
-        print(f"   档位 {lv}: " + _fmt_rate(st))
-    print('\n[2] HHAD 现行(可靠性降权, A) vs HHAD_NOPULL (B)')
+    print('\n[1] HHAD 现行(可靠性降权, A) vs HHAD_NOPULL (B)')
     print('   ' + _fmt_rate(report['hhad_vs_nopull']))
     if 'hhad_nopull_verdict' in report:
         print('   ' + report['hhad_nopull_verdict'])

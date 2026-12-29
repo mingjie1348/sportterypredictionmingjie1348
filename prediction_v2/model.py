@@ -7,16 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from prediction_v2.selection import (
-    SelectionPolicy, evaluate_rows, summarize_outcomes,
-)
-
 WEIGHT_GRID = (0.0, 0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0)
-SELECTION_POLICIES = (
-    ('value', SelectionPolicy()),
-    ('confidence', SelectionPolicy(min_ev=-1.0)),
-    ('low_odds', SelectionPolicy(min_ev=-1.0, max_odds=1.80)),
-)
 MIN_HISTORICAL_LOGOSS_GAIN = 0.002
 MIN_HISTORICAL_RPS_GAIN = 0.001
 
@@ -396,30 +387,7 @@ def _odds_band(odds):
            ('2.00-3.00' if odds <= 3.0 else ('3.00-5.00' if odds <= 5.0 else '>5.00')))
 
 
-def _selection_comparison(result, name, policy):
-    market = evaluate_rows(result.rows, 'market', policy)
-    candidate = evaluate_rows(result.rows, 'calibrated', policy)
-    mroi = np.asarray([0.0 if x['roi'] is None else x['roi'] for x in market])
-    croi = np.asarray([0.0 if x['roi'] is None else x['roi'] for x in candidate])
-    delta = croi - mroi
-    rng = np.random.default_rng(42)
-    idx = rng.integers(0, len(delta), size=(1000, len(delta)))
-    boot = delta[idx].mean(axis=1)
-    market_summary = summarize_outcomes(market)
-    candidate_summary = summarize_outcomes(candidate)
-    return {
-        'name': name, 'policy': policy.__dict__, 'probability_source': 'calibrated',
-        'market': market_summary, 'candidate': candidate_summary,
-        'sample_sufficient': min(market_summary['bets'], candidate_summary['bets']) >= 200,
-        'candidate_positive_roi': (candidate_summary['roi'] is not None
-                                   and candidate_summary['roi'] > 0),
-        'droi_per_match': round(float(delta.mean()), 6),
-        'droi_ci': [round(float(v), 6) for v in np.quantile(boot, [0.025, 0.975])],
-        'note': '探索性策略网格, 每场至多一注; 未下注记 0, 不构成独立前向验证或生产切换',
-    }
-
-
-def summarize(result, min_oos=200, selection_policies=SELECTION_POLICIES):
+def summarize(result, min_oos=200):
     if not result.rows:
         return {'market': result.market, 'n': 0, 'verdict': '无时间外样本'}
     y = np.asarray([r['target'] for r in result.rows])
@@ -493,8 +461,4 @@ def summarize(result, min_oos=200, selection_policies=SELECTION_POLICIES):
         'calibration_bins': calibration_bins(methods['calibrated'], y),
         'blend_vs_market': paired_delta(methods['market'], methods['blend'], y, clusters=dates),
         'calibrated_vs_market': delta,
-        'selection_comparisons': [
-            _selection_comparison(result, name, policy)
-            for name, policy in selection_policies
-        ],
     }

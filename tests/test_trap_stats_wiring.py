@@ -11,8 +11,8 @@ from scripts.rolling_trap_stats import _write_payload
 STATS = {
     'min_n': 100,
     'deep': {'n': 815, 'cover': 0.2957},
-    'let_win': {'n': 10543, 'ev': -0.1726},
-    'let_lose': {'n': 5384, 'ev': -0.1712},
+    'let_win': {'n': 10543, 'hit': 0.4827},
+    'let_lose': {'n': 5384, 'hit': 0.4911},
 }
 
 
@@ -25,9 +25,9 @@ def injected():
 
 def test_measured_text(injected):
     assert _hhad_trap_note('HHAD让胜', -1.0) == (
-        '让-1.0需净胜2+球,历史该侧EV-17.3%(n=10543),陷阱风险')
+        '让-1.0需净胜2+球,历史该侧命中率48.3%(n=10543),陷阱风险')
     assert _hhad_trap_note('HHAD让负', 1.0) == (
-        '受让+1.0需净负2+球,历史该侧EV-17.1%(n=5384),陷阱风险')
+        '受让+1.0需净负2+球,历史该侧命中率49.1%(n=5384),陷阱风险')
     assert _hhad_trap_note('HHAD让胜', -2.0) == (
         '深盘(让-2.0)历史穿盘率29.6%(n=815),让球侧陷阱风险高')
     assert _deep_core(2.0) == '深盘(让+2.0)历史穿盘率29.6%(n=815)'
@@ -35,8 +35,8 @@ def test_measured_text(injected):
 
 def test_small_sample_falls_back_to_qualitative(injected):
     configure_trap_stats({'min_n': 100, 'deep': {'n': 25, 'cover': 0.33},
-                          'let_win': {'n': 10, 'ev': -0.5},
-                          'let_lose': {'n': 5384, 'ev': -0.17}})
+                          'let_win': {'n': 10, 'hit': 0.2},
+                          'let_lose': {'n': 5384, 'hit': 0.49}})
     note = _hhad_trap_note('HHAD让胜', -2.0)
     assert '待补' in note
     assert '33' not in note
@@ -58,5 +58,5 @@ def test_write_payload(tmp_path):
     assert path.exists()
     saved = json.loads(path.read_text(encoding='utf-8'))
     assert saved['n'] == 1 and saved['deep']['cover'] == 1.0
-    assert saved['let_win']['ev'] == pytest.approx(2.0)
+    assert saved['let_win']['hit'] == pytest.approx(1.0)
     assert payload['range'] == ['2026-01-01', '2026-01-01']

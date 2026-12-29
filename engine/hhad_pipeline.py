@@ -229,7 +229,7 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
     # 让平覆盖规则 (2026-11-20): 纯 argmax 在三分天下下从不选让平, 而实际让平约32%。
     #   仅当模型自身 P(让平)>=0.30 时改推让平; 低于门槛维持原 argmax。
-    #   旧 argmax 方向保留到返回值, 由下游写 HHAD_ARGMAX 对照行, 生产星级/赔率/Kelly
+    #   旧 argmax 方向保留到返回值, 由下游写 HHAD_ARGMAX 对照行, 不影响生产星级/赔率
     #   一律按新 idx 取 (后续映射自动生效)。
     _hhad_argmax_idx = hhad_final_idx
     hhad_final_idx, _draw_cover = apply_draw_coverage(hhad_final_probs, hhad_final_idx)

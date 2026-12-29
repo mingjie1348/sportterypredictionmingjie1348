@@ -40,16 +40,16 @@ def _seed(db, store):
         ])
     conn.executemany(
         'INSERT INTO verify_detail(pred_file,match_key,verify_date,had_hit,'
-        'hhad_hit,score_hit,roi,rps) VALUES(?,?,?,?,?,?,?,?)', [
-            ('pred_260101.json', '周一001', '2026-01-02', 1, 0, 0, 1.5, 0.12),
-            ('pred_260101.json', '周一002', '2026-01-02', 0, 0, 0, -1.0, 0.28),
-            ('pred_260102.json', '周二001', '2026-01-03', 1, 1, 1, 2.0, 0.09),
+        'hhad_hit,score_hit,rps) VALUES(?,?,?,?,?,?,?)', [
+            ('pred_260101.json', '周一001', '2026-01-02', 1, 0, 0, 0.12),
+            ('pred_260101.json', '周一002', '2026-01-02', 0, 0, 0, 0.28),
+            ('pred_260102.json', '周二001', '2026-01-03', 1, 1, 1, 0.09),
         ])
     conn.executemany(
         'INSERT INTO verify_stats(verify_date,total,has_pred,had_rate,hhad_rate,'
-        'roi,rps,brier) VALUES(?,?,?,?,?,?,?,?)', [
-            ('2026-01-02', 2, 2, 50.0, 0.0, 0.25, 0.2, 0.22),
-            ('2026-01-03', 1, 1, 100.0, 100.0, 2.0, 0.09, 0.11),
+        'rps,brier) VALUES(?,?,?,?,?,?,?)', [
+            ('2026-01-02', 2, 2, 50.0, 0.0, 0.2, 0.22),
+            ('2026-01-03', 1, 1, 100.0, 100.0, 0.09, 0.11),
         ])
     conn.commit()
     conn.close()

@@ -961,7 +961,6 @@ def _calibration_samples(verified_matches):
         samples.append({
             'p': probs, 'y': y, 'idx': idx, 'top': probs[idx],
             'hit': 1 if idx == y else 0, 'conf_score': score,
-            'level': str(v.get('guide_level') or '').strip(),
             'hhad_p': hhad_probs, 'hhad_idx': hhad_idx,
             'actual_hhad': hhad_actual,
         })
@@ -972,7 +971,7 @@ def _calibration_core(samples, n_bins=5):
     """校准核心计算 (供当前批次与累计口径复用)"""
     if not samples:
         return {'available': False, 'reason': '无有效概率样本', 'bins': [],
-                'ece': 0.0, 'mce': 0.0, 'n': 0, 'tiers': [], 'by_level': {},
+                'ece': 0.0, 'mce': 0.0, 'n': 0, 'tiers': [],
                 'per_class': {}, 'hhad': None, 'draw': None, 'alerts': []}
 
     pairs = [(s['top'], s['hit']) for s in samples]
@@ -1023,19 +1022,6 @@ def _calibration_core(samples, n_bins=5):
         tier_ece_den += tn
     tier_ece = tier_ece_num / tier_ece_den if tier_ece_den else None
     skipped_no_stars = sum(1 for s in samples if s['conf_score'] is None)
-
-    # 四档引导层级
-    by_level = {}
-    for s in samples:
-        key = s['level'] or '(未标注)'
-        by_level.setdefault(key, []).append(s)
-    for key, arr in by_level.items():
-        ln = len(arr)
-        mean_pred = sum(s['top'] for s in arr) / ln
-        actual = sum(s['hit'] for s in arr) / ln
-        by_level[key] = {'n': ln, 'mean_pred': round(mean_pred, 4),
-                         'actual_rate': round(actual, 4),
-                         'gap': round(actual - mean_pred, 4)}
 
     # HHAD 校准
     hhad = None
@@ -1132,7 +1118,6 @@ def _calibration_core(samples, n_bins=5):
         'tiers': tiers,
         'tier_ece': round(tier_ece, 4) if tier_ece is not None else None,
         'skipped_no_stars': skipped_no_stars,
-        'by_level': by_level,
         'per_class': per_class,
         'hhad': hhad,
         'draw': draw,
@@ -1154,7 +1139,7 @@ def load_calibration_history(exclude_date=None, limit=500):
         uri = Path(DB_PATH).resolve().as_uri() + '?mode=ro'
         latest_history = latest_verified_history_filter()
         sql = ('SELECT verify_date, pred_had_dir, pred_had_p, pred_had_conf, '
-               'pred_hhad_dir, pred_hhad_p, actual_had, actual_hhad, guide_level '
+               'pred_hhad_dir, pred_hhad_p, actual_had, actual_hhad '
                'FROM verify_history WHERE actual_had IN (?,?,?) AND ' + latest_history)
         params = list(_CAL_DIRS)
         if exclude_date:
@@ -1181,7 +1166,7 @@ def calibration_analysis(verified_matches, n_bins=5, history=None):
         1. 每箱 Wilson 95%CI, 标记偏差是否显著
         2. 整体检验: 校准斜率/截距 + Spiegelhalter Z + Hosmer-Lemeshow χ²
         3. 三类 one-vs-rest 校准 (暴露平局概率系统性高估)
-        4. 置信度三星档 / 四档层级 / HHAD 分层校准
+        4. 置信度三星档 / HHAD 分层校准
         5. 等频分箱对照 (小样本更稳健)
         6. Platt 重校准 + 分块交叉验证, 明确"是否值得上线"
         7. 预测端 isotonic 置信度校准器样本外校验
@@ -1279,7 +1264,7 @@ def confusion_matrix_analysis(verified_matches):
 
     # 零预测类检测: 实际出现过(support>0)但从未被预测的类别 → 系统性漏判
     # 注: HAD 中"平"长期为零预测是 3 分类 argmax 的结构必然(P平需≥33.3%才能当选,
-    #     真实平局率仅~23%), 非模型缺陷; 详见 engine/four_tier.py 中的实盘验证结论。
+    #     真实平局率仅~23%), 非模型缺陷。
     zero_pred_classes = [d for d in directions if pred_count[d] == 0 and support[d] > 0]
 
     # 完整混淆对排名(非对角线, 按次数降序)
@@ -1820,7 +1805,7 @@ def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
     """指标级 Bootstrap CI — Ultra 15.0 新增
 
     以"整场"为重采样单位(保持每场概率向量/玩法完整), 给出核心指标的区间:
-      HAD命中率 / HHAD命中率 / RPS / Log Loss / Brier / macro-F1 / ROI
+      HAD命中率 / HHAD命中率 / RPS / Log Loss / Brier / macro-F1
     每指标输出 mean + percentile + BCa 三种口径。
 
     命中率类指标回答"估计有多准", 指标级 CI 回答"模型与市场的差距是否真实":
@@ -1848,12 +1833,10 @@ def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
         ai = DIRS.index(actual) if actual in DIRS else None
         predicted = v.get('pred_had_dir')
         pi = DIRS.index(predicted) if predicted in DIRS else None
-        roi = v.get('roi') or {}
         rows.append({
             'hit': 1 if v.get('had_hit') else 0,
             'hhad_hit': (1 if v.get('hhad_hit') else 0) if v.get('hhad_hit') is not None else None,
             'p': p, 'ai': ai, 'pi': pi,
-            'bet': roi.get('bet', 0) or 0, 'ret': roi.get('return', 0) or 0,
         })
     n = len(rows)
     if n < 10:
@@ -1865,7 +1848,6 @@ def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
         hh_n = hh_h = 0
         ll_s = rps_s = br_s = 0.0
         pn = 0
-        bet_s = ret_s = 0.0
         cm = [[0] * 3 for _ in range(3)]
         cm_n = 0
         for i in idxs:
@@ -1874,8 +1856,6 @@ def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
             if r['hhad_hit'] is not None:
                 hh_n += 1
                 hh_h += r['hhad_hit']
-            bet_s += r['bet']
-            ret_s += r['ret']
             p, ai = r['p'], r['ai']
             if p and ai is not None:
                 pn += 1
@@ -1904,7 +1884,6 @@ def bootstrap_metrics(verified_matches, n_bootstrap=2000, ci=0.95, seed=42):
             'log_loss': ll_s / pn if pn else None,
             'brier': br_s / pn if pn else None,
             'macro_f1': sum(f1s) / 3 if cm_n else None,
-            'roi': (ret_s / bet_s - 1) if bet_s > 0 else None,
         }
 
     rnd = random.Random(seed)
@@ -2289,70 +2268,6 @@ def calculate_brier_score(verified_matches):
     }
 
 
-def verify_kelly_bets(verified_matches):
-    """验证Kelly投注策略的实际收益
-    
-    检查预测中标记为value=True的投注是否真的盈利
-    """
-    kelly_bets = []
-    for v in verified_matches:
-        # 从prediction中获取kelly数据(Pro 3.0新增)
-        pred = v.get('prediction', v)  # 兼容不同数据结构
-        kelly_data = None
-        if isinstance(pred, dict):
-            kelly_data = pred.get('kelly')
-        if not kelly_data:
-            # 从verified_match中直接获取
-            continue
-
-        had_kelly = kelly_data.get('HAD', {})
-        if not had_kelly.get('value'):
-            continue
-
-        stake_pct = had_kelly.get('stake_pct')
-        if stake_pct is None or stake_pct <= 0:
-            continue
-
-        pred_odds = float(v.get('pred_had_odds') or 0)
-        if pred_odds <= 0:
-            continue
-
-        had_hit = v.get('had_hit')
-        if had_hit is None:
-            continue
-
-        bet = stake_pct / 100  # 转为比例
-        ret = bet * (pred_odds - 1) if had_hit else -bet
-
-        kelly_bets.append({
-            'key': v.get('key', ''),
-            'stake': round(bet * 100, 1),
-            'odds': pred_odds,
-            'hit': bool(had_hit),
-            'return': round(ret * 100, 1),
-        })
-
-    if not kelly_bets:
-        return None
-
-    total_stake = sum(b['stake'] for b in kelly_bets)
-    total_return = sum(b['return'] for b in kelly_bets)
-    # 修正ROI计算
-    roi = (total_return / total_stake * 100) if total_stake > 0 else 0
-
-    return {
-        'bets': kelly_bets,
-        'total_stake': round(total_stake, 1),
-        'total_return': round(total_return, 1),
-        'roi': round(roi, 1),
-        'profitable': total_return > 0,
-    }
-
-
-
-
-
-
 def metric_skill_analysis(verified_matches, market_hit=None, window=20,
                           market_model_hit=None, market_n=None):
     """四指标基准技能分 + 时间趋势 — Ultra 17.0
@@ -2588,142 +2503,11 @@ def _primary_odds(v):
     return _num(v.get('pb_odds'), default=None)
 
 
-def betting_roi_analysis(verified_matches, n_bootstrap=1000, seed=42):
-    """本批 ROI / 最大回撤 / 比赛日聚类 Bootstrap 区间 — Ultra 18.0
-
-    口径:
-      固定 1 单位注额, 命中按欧洲赔率结算: 净收益 = 赔率-1, 未中 = -1。
-      ROI = 净收益 / 总注额。按验证日期累计, 并计算最大回撤 (单位: 注)。
-      Bootstrap 按比赛日整簇重采样, 同日多场不视为相互独立。
-
-    同时输出赔率分档与主推层级分档, 用于定位亏损来源; 并与 Kelly 策略对照。
-    """
-    import random
-
-    def _settle(items, odds_fn, hit_fn):
-        bets = []
-        for v in items:
-            odds = _num(odds_fn(v))
-            if odds <= 1.0:
-                continue
-            hit = hit_fn(v)
-            if hit is None:
-                continue
-            hit = bool(hit)
-            bets.append({
-                'date': str(v.get('verify_date') or v.get('match_date')
-                            or v.get('matchDate') or ''),
-                'cluster_date': str(v.get('match_date') or v.get('matchDate')
-                                    or v.get('verify_date') or ''),
-                'key': str(v.get('key') or v.get('match_key') or ''),
-                'odds': odds,
-                'hit': hit,
-                'ret': odds - 1.0 if hit else -1.0,
-                'level': str(v.get('guide_level') or ''),
-            })
-        return bets
-
-    def _summary(bets):
-        n = len(bets)
-        if not n:
-            return {'available': False}
-        hits = sum(1 for b in bets if b['hit'])
-        net = sum(b['ret'] for b in bets)
-        daily = {}
-        for b in sorted(bets, key=lambda x: (x['date'], x['key'])):
-            d = b['date'] or '未知'
-            daily[d] = daily.get(d, 0.0) + b['ret']
-        cum = peak = max_dd = 0.0
-        curve = []
-        for d in sorted(daily):
-            cum += daily[d]
-            peak = max(peak, cum)
-            max_dd = max(max_dd, peak - cum)
-            curve.append({'date': d, 'net': round(daily[d], 2), 'cum': round(cum, 2)})
-
-        day_returns = {}
-        for b in bets:
-            day_returns.setdefault(b['cluster_date'] or '未知', []).append(b['ret'])
-        n_days = len(day_returns)
-        roi_ci95 = None
-        if n_days >= 2 and n_bootstrap > 0:
-            rng = random.Random(seed)
-            days = list(day_returns.values())
-            means = []
-            for _ in range(n_bootstrap):
-                sampled_days = [days[rng.randrange(n_days)] for _ in range(n_days)]
-                sampled_returns = [ret for day in sampled_days for ret in day]
-                means.append(sum(sampled_returns) / len(sampled_returns))
-            means.sort()
-            lo = means[max(0, int(0.025 * n_bootstrap) - 1)]
-            hi = means[min(n_bootstrap - 1, int(0.975 * n_bootstrap))]
-            roi_ci95 = [round(lo, 6), round(hi, 6)]
-
-        bucket_defs = [(0.0, 1.5, '≤1.50'), (1.5, 2.0, '1.50-2.00'),
-                       (2.0, 3.0, '2.00-3.00'), (3.0, 1e9, '>3.00')]
-        by_odds = {}
-        for low, high, label in bucket_defs:
-            group = [b for b in bets if low < b['odds'] <= high]
-            if group:
-                by_odds[label] = {
-                    'n': len(group),
-                    'hits': sum(1 for b in group if b['hit']),
-                    'roi': round(sum(b['ret'] for b in group) / len(group), 4),
-                }
-        by_level = {}
-        for level in sorted({b['level'] for b in bets if b['level']}):
-            group = [b for b in bets if b['level'] == level]
-            by_level[level] = {
-                'n': len(group),
-                'hits': sum(1 for b in group if b['hit']),
-                'rate': round(sum(1 for b in group if b['hit']) / len(group), 4),
-                'roi': round(sum(b['ret'] for b in group) / len(group), 4),
-            }
-
-        return {
-            'available': True, 'n': n, 'hits': hits,
-            'hit_rate': round(hits / n, 4),
-            'net': round(net, 4), 'roi': round(net / n, 6),
-            'roi_ci95': roi_ci95,
-            'roi_ci_method': 'match_date_cluster_bootstrap', 'n_days': n_days,
-            'max_drawdown': round(max_dd, 4),
-            'avg_odds': round(sum(b['odds'] for b in bets) / n, 4),
-            'curve': curve, 'by_odds': by_odds, 'by_level': by_level,
-        }
-
-    def _guide_odds(v):
-        bet = str(v.get('guide_bet') or '')
-        return (v.get('pred_hhad_odds') if bet.startswith(('让', '受让'))
-                else v.get('pred_had_odds'))
-
-    had = _summary(_settle(verified_matches, lambda v: v.get('pred_had_odds'),
-                           lambda v: v.get('had_hit')))
-    primary = _summary(_settle(verified_matches, _primary_odds, recompute_primary_hit))
-    guide = _summary(_settle(verified_matches, _guide_odds, lambda v: v.get('guide_hit')))
-
-    kelly = verify_kelly_bets(verified_matches)
-
-    parts = []
-    for label, out in (('HAD', had), ('PDF主推', primary), ('四档引导', guide)):
-        if out.get('available'):
-            parts.append(f"{label} ROI={out['roi']*100:+.2f}% "
-                         f"(净{out['net']:+.2f}单位/回撤{out['max_drawdown']:.2f})")
-    interp = '; '.join(parts) if parts else '无可结算注单(缺少有效赔率)'
-
-    return {
-        'available': bool(had.get('available') or primary.get('available')
-                          or guide.get('available')),
-        'scope': 'batch',
-        'had': had, 'primary': primary, 'guide': guide,
-        'kelly': kelly, 'interpretation': interp,
-    }
-
-
 def primary_direction_analysis(verified_matches, min_bin=8):
-    """主推方向: 覆盖率 / 命中 / 概率校准 / 动态门槛 — Ultra 18.0
+    """主推方向: 覆盖率 / 命中 / 市场隐含胜率校准分箱
 
-    主推 = PDF 给出的 primary_bet。除了命中率, 这里检查"声称概率是否可信":
-    以 1/赔率 作为市场隐含胜率分箱, 对比实际命中率; 并给出建议下注门槛。
+    主推 = 预测文件 cross_market.primary_bet。除命中率外, 以 1/赔率
+    作为市场隐含胜率分箱, 对比实际命中率。ROI/Kelly/旧四档已退役。
     """
     total = len(verified_matches)
     primary_candidates = [v for v in verified_matches
@@ -2741,7 +2525,6 @@ def primary_direction_analysis(verified_matches, min_bin=8):
         row['primary_market'] = market
         primary.append(row)
         pb.append(row)
-    guide = [v for v in verified_matches if v.get('guide_hit') is not None]
 
     def _rate(rows, key):
         if not rows:
@@ -2750,11 +2533,6 @@ def primary_direction_analysis(verified_matches, min_bin=8):
         lo, hi = _wilson_interval(hits, len(rows))
         return {'n': len(rows), 'hits': hits, 'rate': round(hits / len(rows), 4),
                 'ci95': [round(lo, 4), round(hi, 4)]}
-
-    by_level = {}
-    for level in sorted({str(v.get('guide_level') or '') for v in guide} - {''}):
-        by_level[level] = _rate([v for v in guide if str(v.get('guide_level') or '') == level],
-                                'guide_hit')
 
     by_market = {}
     for market in sorted({str(v.get('primary_market') or '') for v in primary} - {''}):
@@ -2778,31 +2556,12 @@ def primary_direction_analysis(verified_matches, min_bin=8):
         hits = sum(1 for v in group if v.get('_pb_hit_calc'))
         implied = sum(1.0 / _primary_odds(v) for v in group) / len(group)
         avg_odds = sum(_primary_odds(v) for v in group) / len(group)
-        lo_w, _ = _wilson_interval(hits, len(group))
         calibration.append({
             'bin': label, 'n': len(group), 'hits': hits,
             'actual': round(hits / len(group), 4),
             'implied': round(implied, 4),
             'avg_odds': round(avg_odds, 4),
-            'ev_lower': round(lo_w * avg_odds - 1, 4),
         })
-
-    # 动态门槛: 从高隐含胜率往下, 找到 Wilson 下界仍为正期望的最低分箱
-    threshold = {'recommended_min_implied': None, 'reason': '样本不足, 不建议设门槛'}
-    usable = [c for c in calibration if c['n'] >= min_bin]
-    if usable:
-        threshold['reason'] = '各隐含胜率档的正期望下界均 ≤0, 建议观望'
-        for c in reversed(usable):
-            if c['ev_lower'] > 0:
-                threshold = {
-                    'recommended_min_implied': c['implied'],
-                    'bin': c['bin'],
-                    'ev_lower': c['ev_lower'],
-                    'reason': (f"{c['bin']} 区间 n={c['n']}, "
-                               f"Wilson下界EV={c['ev_lower']:+.3f} > 0"),
-                }
-            else:
-                break
 
     overall_p = _rate(primary, '_pb_hit_calc')
     unresolved = len(primary_candidates) - len(primary)
@@ -2813,10 +2572,6 @@ def primary_direction_analysis(verified_matches, min_bin=8):
                   f"{(overall_p['ci95'] or [0, 0])[1]*100:.0f}%)")
         if unresolved:
             interp += f"; {unresolved} 场不可判定, 不计入分母"
-        if threshold['recommended_min_implied'] is not None:
-            interp += f"; 建议仅投隐含胜率≥{threshold['recommended_min_implied']*100:.0f}% 的主推"
-        else:
-            interp += '; 各档均未跑出正期望, 建议观望'
     else:
         interp = (f"主推候选 {len(primary_candidates)}/{total} 场, "
                   "暂无可判定赛果, 不计入命中率分母")
@@ -2826,15 +2581,13 @@ def primary_direction_analysis(verified_matches, min_bin=8):
         'n': total,
         'primary': overall_p,
         'pb': _rate(pb, '_pb_hit_calc'),
-        'guide': _rate(guide, 'guide_hit'),
         'primary_candidates': len(primary_candidates),
         'primary_unresolved': unresolved,
         'coverage': round(len(primary) / total, 4) if total else 0.0,
         'candidate_coverage': round(len(primary_candidates) / total, 4) if total else 0.0,
         'resolved_coverage': round(len(primary) / total, 4) if total else 0.0,
-        'guide_coverage': round(len(guide) / total, 4) if total else 0.0,
-        'by_level': by_level, 'by_market': by_market,
-        'calibration': calibration, 'threshold': threshold,
+        'by_market': by_market,
+        'calibration': calibration,
         'interpretation': interp,
     }
 
@@ -3056,12 +2809,10 @@ __all__ = [
     'bootstrap_metrics',
     'logistic_factor_analysis',
     'calculate_brier_score',
-    'verify_kelly_bets',
     'metric_skill_analysis',
     '_wilson_interval',
     '_num',
     'recompute_primary_hit',
-    'betting_roi_analysis',
     'primary_direction_analysis',
     '_poisson_pmf',
     '_poisson_nll',

@@ -11,13 +11,11 @@
 import math
 import re
 
-from engine.formatting import normalize_odds, stars_to_score
-from engine.four_tier import _parse_probs, classify
+from engine.formatting import stars_to_score
 from engine.thresholds import (CALIBRATION_EXPECTED, CALIBRATION_LABELS,
                                CALIBRATION_TIERS, star_tier_calibration)
 from verification.directions import cmp_dir as _cmp_dir, norm_dir as _norm_dir
-from verification.stats import (_CAL_DIRS, _cal_parse_probs, _wilson_interval,
-                                recompute_primary_hit)
+from verification.stats import _CAL_DIRS, _cal_parse_probs, _wilson_interval
 
 PRED_HAD_STAR_CALIBER = 'post_swot'
 PRED_HHAD_STAR_CALIBER = 'pre_swot'
@@ -211,115 +209,7 @@ def verify_prediction(pred_data, result_data):
         'difficulty': pred.get('difficulty'),
         'model_agreement': pred.get('model_agreement'),
     }
-    # Pro 3.0: 计算单场投注ROI
-    result['roi'] = calculate_roi(result)
     return result
-
-
-def verify_bet_guide(pred_data, result_data):
-    """验证旧四档参考与 PDF 主推，两者不是当前方案 B 投注指南。
-
-    旧四档仅用于历史对照，不参与当前注单生成：
-      draw/single → HAD；cover → HHAD；avoid → 不买。
-    PDF 主推读取 cross_market.primary_bet，与四档结果分开返回。
-
-    返回 {level, bet, hit, guide_market, guide_source,
-          primary_market, primary_bet, primary_hit}
-    """
-    pred = pred_data.get('prediction', {})
-    meta = pred_data.get('meta', {})
-    had = pred.get('HAD', {})
-    hh = pred.get('HHAD', {})
-    league = meta.get('league', '')
-    handicap = hh.get('handicap')
-    had_open = had.get('had_open', True)
-
-    actual_had = result_data.get('had_result', '')
-    actual_hhad = result_data.get('hhad_result', '')
-
-    # ===== 旧四档参考 =====
-    if not had_open:
-        hh_dir = hh.get('dir', '')
-        if hh_dir:
-            level, bet, guide_market = 'single', hh_dir, 'HHAD'
-            hit = _cmp_dir(hh_dir, actual_hhad)
-        else:
-            level, bet, hit, guide_market = 'avoid', '', None, ''
-    else:
-        w, dr, l = _parse_probs(had.get('p', '0/0/0'))
-        argmax_p = max(w, dr, l)
-        level, _reason, _ds, _dsr, _dv, _dvr = classify(dr, argmax_p, w, l, league)
-        if level == 'draw':
-            bet, guide_market = '平', 'HAD'
-            hit = _cmp_dir('平', actual_had)
-        elif level == 'single':
-            bet, guide_market = had.get('dir', ''), 'HAD'
-            hit = _cmp_dir(bet, actual_had) if bet else None
-        elif level == 'cover':
-            guide_market = 'HHAD'
-            if handicap is not None:
-                try:
-                    bet = '受让胜' if float(handicap) > 0 else '让负'
-                except (TypeError, ValueError):
-                    bet = hh.get('dir', '')
-            else:
-                bet = hh.get('dir', '')
-            hit = _cmp_dir(bet, actual_hhad) if bet else None
-        else:  # avoid
-            bet, hit, guide_market = '', None, ''
-
-    # ===== PDF 主推 =====
-    cmb = pred.get('cross_market') or {}
-    pb = cmb.get('primary_bet') or {}
-    primary_market = pb.get('market', '')
-    primary_opt = pb.get('option', '')
-    if primary_market == 'HAD':
-        primary_bet = primary_opt.replace('HAD', '')
-    elif primary_market == 'HHAD':
-        primary_bet = primary_opt.replace('HHAD', '')
-    else:
-        primary_bet = ''
-    primary_hit = recompute_primary_hit({
-        'primary_market': primary_market,
-        'pb_option': primary_opt,
-        'actual_had': actual_had,
-        'actual_hhad': actual_hhad,
-    })
-
-    return {'level': level, 'bet': bet, 'hit': hit,
-            'guide_market': guide_market, 'guide_source': 'legacy_four_tier',
-            'primary_market': primary_market, 'primary_bet': primary_bet, 'primary_hit': primary_hit}
-
-
-# ============================================================
-# Phase 4.5: Pro 3.0 高级验证指标
-# ============================================================
-def calculate_roi(verified_match):
-    """计算单场比赛的投注ROI (基于Kelly投注)
-    
-    如果预测HAD命中: 返回 = (odds - 1) * stake
-    如果未命中: 返回 = -stake
-    stake使用固定1单位(简化计算)
-    """
-    pred_odds = normalize_odds(verified_match.get('pred_had_odds'))
-    had_hit = verified_match.get('had_hit')
-    if pred_odds is None or had_hit is None:
-        return {'bet': None, 'return': None, 'roi': None, 'profitable': None}
-
-    bet = 1.0  # 固定1单位投注
-    if had_hit:
-        ret = (pred_odds - 1) * bet
-        roi = (ret / bet) * 100
-    else:
-        ret = -bet
-        roi = -100.0
-
-    return {
-        'bet': bet,
-        'return': round(ret, 2),
-        'roi': round(roi, 1),
-        'profitable': had_hit,
-    }
 
 
 def calibrate_confidence(verified_matches):
@@ -507,8 +397,6 @@ def calculate_rps(verified_matches):
 __all__ = [
     '_pred_degraded_from_meta',
     'verify_prediction',
-    'verify_bet_guide',
-    'calculate_roi',
     'calibrate_confidence',
     'calculate_rps',
     'PRED_HAD_STAR_CALIBER',

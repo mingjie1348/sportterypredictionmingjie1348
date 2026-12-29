@@ -12,7 +12,7 @@ Ultra 19.0 校准分析升级:
   - 每箱 Wilson 95%CI, 标记偏差是否显著
   - 整体检验: 校准斜率/截距 + Spiegelhalter Z + Hosmer-Lemeshow χ²
   - 三类 one-vs-rest 校准 (暴露平局概率系统性偏差)
-  - 置信度分档 / 四档层级 / HHAD 分层校准 + 等频分箱对照
+  - 置信度分档 / HHAD 分层校准 + 等频分箱对照
   - Platt 重校准 + 分块交叉验证, 明确是否值得上线
   - 预测端 isotonic 置信度校准器样本外校验
   - 可靠性图(SVG) + 累计校准(含历史) + skill_state 输出
@@ -626,9 +626,7 @@ def _init_verification_schema(conn):
         created_at TEXT
     )''')
     # Pro 3.0: 兼容已有数据库, 安全添加新列
-    safe_alter(conn, 'verify_history', 'roi_return', 'REAL')
     safe_alter(conn, 'verify_history', 'brier_score', 'REAL')
-    safe_alter(conn, 'verify_stats', 'avg_roi', 'REAL')
     safe_alter(conn, 'verify_stats', 'brier_score', 'REAL')
     # Pro 3.2: 半全场验证列
     safe_alter(conn, 'verify_history', 'hf_hit', 'INTEGER')
@@ -721,18 +719,11 @@ def _init_verification_schema(conn):
     safe_alter(conn, 'verify_stats', 'ms_macro_f1_baseline', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_macro_f1_ceiling', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_json', 'TEXT')
-    # Ultra 18.0: 市场配对RPS / 本批ROI / 主推方向 / 因子显著性
+    # Ultra 18.0: 市场配对RPS / 主推方向 / 因子显著性
     safe_alter(conn, 'verify_stats', 'ms_market_rps', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_market_rpss', 'REAL')
     safe_alter(conn, 'verify_stats', 'ms_market_n', 'INTEGER')
-    safe_alter(conn, 'verify_stats', 'roi_cum_net', 'REAL')
-    safe_alter(conn, 'verify_stats', 'roi_cum_roi', 'REAL')
-    safe_alter(conn, 'verify_stats', 'roi_max_dd', 'REAL')
-    safe_alter(conn, 'verify_stats', 'roi_ci_low', 'REAL')
-    safe_alter(conn, 'verify_stats', 'roi_ci_high', 'REAL')
-    safe_alter(conn, 'verify_stats', 'roi_json', 'TEXT')
     safe_alter(conn, 'verify_stats', 'pd_primary_rate', 'REAL')
-    safe_alter(conn, 'verify_stats', 'pd_guide_rate', 'REAL')
     safe_alter(conn, 'verify_stats', 'pd_json', 'TEXT')
     safe_alter(conn, 'verify_stats', 'fc_json', 'TEXT')
     # Ultra 19.0: 校准分析显著性 / 分层 / 重校准落库
@@ -752,17 +743,10 @@ def _init_verification_schema(conn):
     safe_alter(conn, 'verify_stats', 'xg_rps', 'REAL')
     safe_alter(conn, 'verify_stats', 'xg_real_n', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'xg_json', 'TEXT')
-    # Ultra 12.x: 投注指南验证列
-    safe_alter(conn, 'verify_history', 'guide_level', 'TEXT')
-    safe_alter(conn, 'verify_history', 'guide_market', 'TEXT')
-    safe_alter(conn, 'verify_history', 'guide_bet', 'TEXT')
-    safe_alter(conn, 'verify_history', 'guide_hit', 'INTEGER')
+    # 主推方向验证列
     safe_alter(conn, 'verify_history', 'primary_market', 'TEXT')
     safe_alter(conn, 'verify_history', 'primary_bet', 'TEXT')
     safe_alter(conn, 'verify_history', 'primary_hit', 'INTEGER')
-    safe_alter(conn, 'verify_stats', 'guide_bets', 'INTEGER')
-    safe_alter(conn, 'verify_stats', 'guide_hits', 'INTEGER')
-    safe_alter(conn, 'verify_stats', 'guide_rate', 'REAL')
     safe_alter(conn, 'verify_stats', 'primary_bets', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'primary_hits', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'primary_rate', 'REAL')
@@ -881,7 +865,7 @@ def _archive_previous_run(c, run_id, verify_date, match_keys):
 
 def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_result=None,
                 sig_result=None, boot_result=None, skill_result=None,
-                roi_result=None, primary_result=None, factor_result=None,
+                primary_result=None, factor_result=None,
                 calibration_result=None, xg_result=None):
     """将验证结果保存到回归数据库
     brier_result 可由调用方(main)预先计算后传入, 避免与终端输出/HTML报告重复计算;
@@ -906,8 +890,6 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
         # 比分/半场解析失败一律 NULL (禁止 0 占位, 与真实 0:0 区分)
         score_parts = str(v.get('actual_score') or '').split('-')
         half_parts = str(v.get('half_score') or '').split('-')
-        roi_info = v.get('roi') or {}
-        roi_return = roi_info.get('return') if (roi_info.get('bet') or 0) > 0 else None
         c.execute('''INSERT OR REPLACE INTO verify_history
             (verify_date, match_key, match_date, home, away, league,
              home_score, away_score, half_home, half_away,
@@ -915,9 +897,9 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
              pred_had_dir, pred_had_odds, pred_hhad_dir, pred_hhad_odds,
              pred_top3, pred_score_main,
              had_hit, hhad_hit, score_hit,
-             pred_file, data_source, created_at, roi_return,
+             pred_file, data_source, created_at,
              run_id, engine_version, verified_at, data_origin, pred_degraded)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (date_str, v['key'], v.get('match_date'),
              v.get('home', ''), v.get('away', ''), v.get('league', ''),
              _int_or_none(score_parts[0] if len(score_parts) > 0 else None),
@@ -935,7 +917,7 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
              None if v.get('had_hit') is None else (1 if v.get('had_hit') else 0),
              None if v.get('hhad_hit') is None else (1 if v.get('hhad_hit') else 0),
              None if v.get('score_hit') is None else (1 if v.get('score_hit') else 0),
-             v.get('pred_file', ''), v.get('source', '500.com'), now, roi_return,
+             v.get('pred_file', ''), v.get('source', '500.com'), now,
              run_id, engine_version, now,
              v.get('source'), v.get('pred_degraded')))
         # Ultra 6.0: 扩展数据 (概率向量/难度/一致性/RPS/主推)
@@ -1044,16 +1026,12 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
                      WHERE verify_date=? AND match_key=?''',
                   (v.get('pred_tg_main', ''), v.get('actual_tg', ''),
                    None if v.get('tg_hit') is None else (1 if v.get('tg_hit') else 0), date_str, v['key']))
-        # Ultra 12.x: 投注指南验证数据 (四档主推 + 首推补充; hit 可为 NULL)
-        _gh = v.get('guide_hit')
+        # 主推方向验证数据 (hit 可为 NULL)
         _ph = recompute_primary_hit(v)
-        c.execute('''UPDATE verify_history SET guide_level=?, guide_market=?, guide_bet=?, guide_hit=?,
+        c.execute('''UPDATE verify_history SET
                      primary_market=?, primary_bet=?, primary_hit=?
                      WHERE verify_date=? AND match_key=?''',
-                  (v.get('guide_level', ''), v.get('guide_market', ''),
-                   v.get('guide_bet', ''),
-                   None if _gh is None else (1 if _gh else 0),
-                   v.get('primary_market', ''), v.get('primary_bet', ''),
+                  (v.get('primary_market', ''), v.get('primary_bet', ''),
                    None if _ph is None else (1 if _ph else 0),
                    date_str, v['key']))
 
@@ -1080,11 +1058,6 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
     over25 = sum(1 for g in total_goals_list if g >= 3)
     under25 = sum(1 for g in total_goals_list if g <= 2)
 
-    # Pro 3.0: 本批ROI与Brier分数
-    bet_matches = [v for v in verified_matches if ((v.get('roi') or {}).get('bet') or 0) > 0]
-    total_bet = sum((v.get('roi') or {}).get('bet', 0) for v in bet_matches)
-    total_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_matches)
-    avg_roi = (total_ret / total_bet * 100) if total_bet > 0 else None
     if brier_result is None:
         brier_result = calculate_brier_score(verified_matches)
     brier_score = brier_result.get('brier')
@@ -1092,13 +1065,13 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
     c.execute('''INSERT OR REPLACE INTO verify_stats
         (verify_date, total, has_pred, had_hits, hhad_hits, score_hits,
          had_rate, hhad_rate, score_rate, avg_goals, over25, under25,
-         lessons, created_at, avg_roi, brier_score,
+         lessons, created_at, brier_score,
          run_id, engine_version, verified_at,
          pred_den, had_denom, hhad_denom, unopened)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
         (date_str, total, has_pred, had_hits, hhad_hits, score_hits,
          had_rate, hhad_rate, score_rate, avg_goals, over25, under25,
-         lessons_text, now, avg_roi, brier_score,
+         lessons_text, now, brier_score,
          run_id, engine_version, now,
          has_pred, had_denom, hhad_denom, max(has_pred - had_denom, 0)))
     # Pro 3.2: 半全场统计 (单独UPDATE, 兼容旧库)
@@ -1155,7 +1128,6 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
         'hl': cal_data.get('hl'),
         'tiers': cal_data.get('tiers'),
         'tier_ece': cal_data.get('tier_ece'),
-        'by_level': cal_data.get('by_level'),
         'per_class': cal_data.get('per_class'),
         'hhad': cal_data.get('hhad'),
         'draw': cal_data.get('draw'),
@@ -1290,7 +1262,7 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
                    _ov.get('rpss_clim'), _ov.get('rpss_uniform'),
                    _ov.get('macro_f1_majority_baseline'), _ov.get('macro_f1_ceiling'),
                    _ms_json, date_str))
-    # Ultra 18.0: 市场配对RPS / 本批ROI / 主推方向 / 因子显著性落库
+    # Ultra 18.0: 市场配对RPS / 主推方向 / 因子显著性落库
     if sig_result and sig_result.get('market'):
         _mk = sig_result.get('market') or {}
         if _mk.get('available'):
@@ -1298,31 +1270,15 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
                          ms_market_n=? WHERE verify_date=?''',
                       (_mk.get('rps_model'), _mk.get('rpss_vs_market'),
                        _mk.get('n_matched'), date_str))
-    if roi_result and roi_result.get('available'):
-        _rh = roi_result.get('had') or {}
-        _rci = _rh.get('roi_ci95') or [None, None]
-        try:
-            _roi_json = json.dumps({'had': _rh,
-                                    'primary': roi_result.get('primary'),
-                                    'guide': roi_result.get('guide')},
-                                   ensure_ascii=False)
-        except Exception:
-            _roi_json = None
-        # roi_cum_* 保留历史字段名, 当前值明确为本次验证批次口径。
-        c.execute('''UPDATE verify_stats SET roi_cum_net=?, roi_cum_roi=?, roi_max_dd=?,
-                     roi_ci_low=?, roi_ci_high=?, roi_json=? WHERE verify_date=?''',
-                  (_rh.get('net'), _rh.get('roi'), _rh.get('max_drawdown'),
-                   _rci[0], _rci[1], _roi_json, date_str))
     if primary_result and primary_result.get('available'):
         try:
             _pd_json = json.dumps(primary_result, ensure_ascii=False)
         except Exception:
             _pd_json = None
         _pp = primary_result.get('primary') or {}
-        _pg = primary_result.get('guide') or {}
-        c.execute('''UPDATE verify_stats SET pd_primary_rate=?, pd_guide_rate=?,
+        c.execute('''UPDATE verify_stats SET pd_primary_rate=?,
                      pd_json=? WHERE verify_date=?''',
-                  (_pp.get('rate'), _pg.get('rate'), _pd_json, date_str))
+                  (_pp.get('rate'), _pd_json, date_str))
     if factor_result:
         try:
             _fc_json = json.dumps({'factor_stats': factor_result.get('factor_stats'),
@@ -1344,14 +1300,7 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
                   (xg_result.get('n'), xg_result.get('nll'), xg_result.get('mae'),
                    xg_result.get('bias'), xg_result.get('rps'),
                    xg_result.get('real_n'), _xg_json, date_str))
-    # Ultra 12.x: 投注指南统计
-    guide_bets_val = stats.get('guide_bets', 0)
-    guide_hits_val = stats.get('guide_hits', 0)
-    guide_rate_val = (guide_hits_val / guide_bets_val * 100) if guide_bets_val else None
-    c.execute('''UPDATE verify_stats SET guide_bets=?, guide_hits=?, guide_rate=?
-                 WHERE verify_date=?''',
-              (guide_bets_val, guide_hits_val, guide_rate_val, date_str))
-    # Ultra 12.x: 首推补充统计
+    # 主推补充统计
     primary_bets_val = stats.get('primary_bets', 0)
     primary_hits_val = stats.get('primary_hits', 0)
     primary_rate_val = (primary_hits_val / primary_bets_val * 100) if primary_bets_val else None
@@ -1363,7 +1312,7 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
 
 def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=None,
                sig_result=None, boot_result=None, skill_result=None,
-               roi_result=None, primary_result=None, factor_result=None,
+               primary_result=None, factor_result=None,
                calibration_result=None, xg_result=None):
     """将验证结果保存到回归数据库"""
     backup_db('保存验证结果')
@@ -1372,7 +1321,7 @@ def save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=Non
         with sqlite_store.transaction(conn, immediate=True):
             return _save_to_db(conn, verified_matches, stats, date_str, lessons_text,
                                brier_result, sig_result, boot_result, skill_result,
-                               roi_result, primary_result, factor_result,
+                               primary_result, factor_result,
                                calibration_result, xg_result)
     finally:
         conn.close()
@@ -1682,7 +1631,7 @@ def get_prediction_feedback(league=None, had_dir=None, conf_score=None, odds_ran
 
 
 def _verify_single_match(key, result_raw, predictions, verified_matches):
-    """Phase4 单场验证: 解析赛果 + 验证预测/投注指南, 结果追加到 verified_matches。
+    """Phase4 单场验证: 解析赛果 + 验证预测, 结果追加到 verified_matches。
 
     单场异常由调用方(main)的 try/except 隔离: 抛出即视为跳过, 不计入验证成功。
     """
@@ -1728,31 +1677,28 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
         # 预测降级归因 (degraded 语义): 仅在有明确降级证据时写入, 否则 NULL
         v['pred_degraded'] = _pred_degraded_from_meta(
             (predictions.get(key) or {}).get('meta') or {})
-        # 旧四档参考与 PDF 主推分开验证；旧四档不是当前方案 B 投注指南。
-        g = verify_bet_guide(predictions[key], result)
-        v['guide_level'] = g['level']
-        v['guide_market'] = g['guide_market']
-        v['guide_bet'] = g['bet']
-        v['guide_hit'] = g['hit']
-        v['guide_source'] = g['guide_source']
-        v['primary_market'] = g['primary_market']
-        v['primary_bet'] = g['primary_bet']
-        v['primary_hit'] = g['primary_hit']
+        # 主推方向验证
+        _cm = (predictions[key].get('prediction') or {}).get('cross_market') or {}
+        _pb = _cm.get('primary_bet') or {}
+        v['primary_market'] = _pb.get('market', '')
+        v['primary_bet'] = str(_pb.get('option', '')).replace('HHAD', '').replace('HAD', '')
+        v['primary_hit'] = recompute_primary_hit({
+            'pb_market': v['primary_market'],
+            'pb_option': _pb.get('option', ''),
+            'actual_had': v['actual_had'],
+            'actual_hhad': v['actual_hhad'],
+        })
         verified_matches.append(v)
         had_str = '✓' if v['had_hit'] else ('✗' if v['had_hit'] is False else '-')
         hhad_str = '✓' if v['hhad_hit'] else ('✗' if v['hhad_hit'] is False else '-')
-        if g['hit'] is None:
-            guide_str = '🚫不买/无数据'
-        else:
-            guide_str = ('✓' if g['hit'] else '✗') + f" {g['bet']}"
-        if g['primary_hit'] is None:
+        if v['primary_hit'] is None:
             prim_str = '无'
         else:
-            prim_str = ('✓' if g['primary_hit'] else '✗') + f" {g['primary_bet']}"
+            prim_str = ('✓' if v['primary_hit'] else '✗') + f" {v['primary_bet']}"
         print(f"  {key} {v['home']} {v['actual_score']} {v['away']} | "
               f"HAD:{v['pred_had_dir']}→{v['actual_had']} {had_str} | "
               f"HHAD:{v['pred_hhad_dir']}→{v['actual_hhad']} {hhad_str} | "
-              f"旧四档[{g['level']}]{guide_str} | 主推[{g['primary_market']}]{prim_str}")
+              f"主推[{v['primary_market']}]{prim_str}")
     else:
         print(f"  {key} {result['home']} {result['home_score']}-{result['away_score']} {result['away']} | ⚠️ 无预测数据")
         half_score = (f"{result['half_home']}-{result['half_away']}"
@@ -1968,18 +1914,7 @@ def main():
     score_hits = sum(1 for v in score_denom if v['score_hit'])
     hf_hits = sum(1 for v in hf_denom if v['hf_hit'])
     tg_hits = sum(1 for v in tg_denom if v['tg_hit'])
-    # 旧四档参考与 PDF 主推分别统计，不把旧四档称为当前投注指南。
-    guide_bets = [v for v in has_pred if v.get('guide_hit') is not None]
-    guide_hits = sum(1 for v in guide_bets if v['guide_hit'])
-    guide_by_level = {}
-    for v in guide_bets:
-        lv = v.get('guide_level', '?')
-        d = guide_by_level.setdefault(lv, {'n': 0, 'hit': 0})
-        d['n'] += 1
-        if v['guide_hit']:
-            d['hit'] += 1
-    n_avoid = sum(1 for v in has_pred if v.get('guide_hit') is None)
-    # PDF 主推统计: 以最终保存的市场/选项/赛果重算, 不可判定不计入分母。
+    # 主推统计: 以最终保存的市场/选项/赛果重算, 不可判定不计入分母。
     primary_candidates = [v for v in has_pred
                           if v.get('pb_option') or v.get('primary_bet')]
     for v in primary_candidates:
@@ -2006,10 +1941,6 @@ def main():
         'score_hits': score_hits,
         'hf_hits': hf_hits,
         'tg_hits': tg_hits,
-        'guide_bets': len(guide_bets),
-        'guide_hits': guide_hits,
-        'guide_avoid': n_avoid,
-        'guide_by_level': guide_by_level,
         'primary_bets': len(primary_bets),
         'primary_hits': primary_hits,
         'primary_candidates': len(primary_candidates),
@@ -2028,16 +1959,6 @@ def main():
           f"HHAD命中{hhad_hits}/{len(hhad_denom)} ({hhad_pct_text}), "
           f"比分命中{score_hits}/{len(score_denom)}, 半全场命中{hf_hits}/{len(hf_denom)}, "
           f"总进球命中{tg_hits}/{len(tg_denom)}")
-    if guide_bets:
-        _lv_zh = {'draw': '🎯平局直击', 'single': '✅单选', 'cover': '⚠️双选兜底', 'avoid': '🚫避开'}
-        _lv_parts = []
-        for lv in ('draw', 'single', 'cover'):
-            d = guide_by_level.get(lv)
-            if d:
-                _lv_parts.append(f"{_lv_zh.get(lv, lv)}{d['hit']}/{d['n']}")
-        print(f"  🗂 旧四档参考(非当前指南): 命中{guide_hits}/{len(guide_bets)} ({guide_hits/len(guide_bets)*100:.1f}%, 另有🚫避开{n_avoid}场) | " + " ".join(_lv_parts))
-    else:
-        print(f"  🗂 旧四档参考: 无可验证场次(避开{n_avoid}场)")
     if primary_bets:
         _pm_zh = {'HAD': '✅胜平负', 'HHAD': '🎯让球'}
         _pm_parts = []
@@ -2117,10 +2038,6 @@ def main():
         for _k, _dv in (skill_out.get('trend', {}).get('deltas') or {}).items():
             print(f"  [Ultra17.0] 趋势 {_k}: {_dv['first']} → {_dv['second']} "
                   f"({_dv['delta']:+.4f}) {_dv['direction']}")
-    bet_ms = [v for v in verified_matches if ((v.get('roi') or {}).get('bet') or 0) > 0]
-    t_bet = sum((v.get('roi') or {}).get('bet', 0) for v in bet_ms)
-    t_ret = sum((v.get('roi') or {}).get('return', 0) for v in bet_ms)
-    cum_roi_out = (t_ret / t_bet * 100) if t_bet > 0 else None
     calib_out = calibrate_confidence(verified_matches)
     # Ultra 6.1 / 19.0: 高级验证模型 (校准含累计口径)
     _cal_exclude = None
@@ -2139,7 +2056,6 @@ def main():
     logistic_factors = logistic_factor_analysis(verified_matches)
     bayes_overall = bayesian_hit_rate(had_hits, len(had_denom))
     # 使用输入日期(开盘日)作为报告日期, 而非比赛实际日期。
-    # ROI 日期曲线与比赛日聚类必须先取得该字段。
     input_date_match = re.match(r'(\d{4}-\d{2}-\d{2})', INPUT)
     if input_date_match:
         date_str = input_date_match.group(1)
@@ -2158,14 +2074,9 @@ def main():
     for v in verified_matches:
         v.setdefault('verify_date', date_str)
 
-    # Ultra 18.0: 本批ROI + 主推方向校准
-    roi_out = betting_roi_analysis(verified_matches)
+    # 主推方向校准 + xG/λ 质量评估
     primary_out = primary_direction_analysis(verified_matches)
-    # Ultra 20.0: xG/λ 质量评估 (赛前滚动统计重算 λ, 与真实进球对比)
     xg_out = xg_lambda_analysis(verified_matches)
-    kelly_out = roi_out.get('kelly') or verify_kelly_bets(verified_matches)
-    if (roi_out.get('had') or {}).get('available'):
-        cum_roi_out = roi_out['had']['roi'] * 100
 
     print(f"  [Pro3.0] Brier分数: {brier_out.get('brier')} ({brier_out.get('interpretation')})")
     if brier_out.get('decomposition'):
@@ -2199,10 +2110,10 @@ def main():
               f"Wilson[{_wil[0]*100:.1f}%,{_wil[1]*100:.1f}%] (z0={boot_ci.get('z0')}, a={boot_ci.get('acceleration')})")
         _NAMES = {'had_hit_rate': 'HAD命中率', 'hhad_hit_rate': 'HHAD命中率',
                   'rps': 'RPS', 'log_loss': 'LogLoss', 'brier': 'Brier',
-                  'macro_f1': 'macroF1', 'roi': 'ROI'}
+                  'macro_f1': 'macroF1'}
         for _k, _mv in _bm.items():
             _b = _mv['bca']
-            if _k in ('had_hit_rate', 'hhad_hit_rate', 'macro_f1', 'roi'):
+            if _k in ('had_hit_rate', 'hhad_hit_rate', 'macro_f1'):
                 print(f"  [Ultra15.0] {_NAMES.get(_k, _k)}: {_mv['mean']*100:.1f}% "
                       f"BCa95%CI=[{_b[0]*100:.1f}%,{_b[1]*100:.1f}%]")
             else:
@@ -2216,17 +2127,6 @@ def main():
               f"p={_lr.get('p')} → "
               f"{'整体显著' if _lr.get('significant') else '整体不显著'}; "
               f"显著因子={logistic_factors.get('significant_factors') or '无'}")
-    if roi_out.get('available'):
-        for _label, _key in (('HAD', 'had'), ('主推', 'primary'), ('四档引导', 'guide')):
-            _r = roi_out.get(_key) or {}
-            if not _r.get('available'):
-                continue
-            _rc = _r.get('roi_ci95')
-            _rc_txt = (f"[{_rc[0]*100:+.1f}%,{_rc[1]*100:+.1f}%]" if _rc
-                       else "N/A（有效比赛日不足）")
-            print(f"  [Ultra18.0] ROI[{_label}]: {_r['roi']*100:+.2f}% "
-                  f"(净{_r['net']:+.2f}注, 最大回撤{_r['max_drawdown']:.2f}, "
-                  f"CI{_rc_txt}, n={_r['n']}, 比赛日={_r.get('n_days', 0)})")
     if primary_out.get('available'):
         print(f"  [Ultra18.0] 主推方向: {primary_out.get('interpretation')}")
     if mcnemar_out.get('rps_model') is not None:
@@ -2250,8 +2150,6 @@ def main():
         print(f"  [Ultra20.1] {xg_out.get('note')}")
     else:
         print(f"  [Ultra20.1] xG/λ质量: {xg_out.get('note')}")
-    roi_str = f"{cum_roi_out:+.1f}%" if cum_roi_out is not None else "N/A"
-    print(f"  [Pro3.0] 本批 HAD ROI(固定1单位): {roi_str} (投注{len(bet_ms)}场)")
     print(f"  [Pro3.0] 置信度校准: {calib_out.get('summary', '无数据')}"
           f" (星级口径 HAD={PRED_HAD_STAR_CALIBER}/HHAD={PRED_HHAD_STAR_CALIBER})")
     # Ultra 19.0: 校准显著性 / 分层 / 重校准
@@ -2287,11 +2185,6 @@ def main():
                   f"ECE={_cum.get('ece')} 分档ECE={_cum.get('tier_ece')}")
         for _a in cal_analysis.get('alerts') or []:
             print(f"  [Ultra19.0] {'⚠' if _a.get('level') == 'warning' else 'ℹ'} {_a.get('message')}")
-    if kelly_out:
-        print(f"  [Pro3.0] Kelly验证: 投注{kelly_out.get('total_stake')}% 收益{kelly_out.get('total_return')}% ROI={kelly_out.get('roi')}%")
-    else:
-        print(f"  [Pro3.0] Kelly验证: 无value投注数据")
-
     # Phase 5: 回归分析文本 (全数据模式: 仅写入 verify_stats.lessons, 不生成报告文件)
     print("\n[Phase5] 回归分析 (纯数据入库)...")
 
@@ -2305,7 +2198,7 @@ def main():
     init_db()
     save_to_db(verified_matches, stats, date_str, lessons_text, brier_result=brier_out,
                sig_result=sig_out, boot_result=boot_ci, skill_result=skill_out,
-               roi_result=roi_out, primary_result=primary_out,
+               primary_result=primary_out,
                factor_result=logistic_factors, calibration_result=cal_analysis,
                xg_result=xg_out)
     hist_stats = get_historical_stats()
@@ -2329,7 +2222,6 @@ def main():
         'skill': (skill_out.get('overall') if skill_out.get('available') else None),
         'bayes': bayes_overall,
         'market': (mcnemar_out if mcnemar_out.get('available') else None),
-        'roi': {k: roi_out.get(k) for k in ('had', 'primary', 'guide')},
         'primary': primary_out,
         'factors': {'lr_test': logistic_factors.get('lr_test'),
                     'n_significant': logistic_factors.get('n_significant'),

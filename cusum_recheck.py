@@ -60,7 +60,7 @@ def load_stats():
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT verify_date, total, has_pred, had_hits, had_rate, hhad_hits,
-                   guide_bets, guide_hits, primary_bets, primary_hits
+                   primary_bets, primary_hits
             FROM verify_stats
             WHERE had_rate IS NOT NULL AND has_pred > 0
             ORDER BY verify_date""").fetchall()

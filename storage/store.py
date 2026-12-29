@@ -229,7 +229,7 @@ class PortalStore:
                 for r in conn.execute(
                         'SELECT pred_file, match_key, verify_date, match_date, '
                         'had_result, hhad_result, home_score, away_score, had_hit, '
-                        'hhad_hit, score_hit, roi_return, rps_score, guide_hit, '
+                        'hhad_hit, score_hit, rps_score, '
                         'primary_hit, goal_line, total_goals FROM verify_history '
                         "WHERE pred_file IS NOT NULL AND pred_file != '无'"):
                     vd.append({
@@ -239,8 +239,8 @@ class PortalStore:
                         'hhadResult': _text(r['hhad_result'], 12),
                         'hs': _num(r['home_score'], 0), 'as': _num(r['away_score'], 0),
                         'hadHit': _num(r['had_hit'], 0), 'hhadHit': _num(r['hhad_hit'], 0),
-                        'scoreHit': _num(r['score_hit'], 0), 'roi': _num(r['roi_return'], 2),
-                        'rps': _num(r['rps_score'], 4), 'guideHit': _num(r['guide_hit'], 0),
+                        'scoreHit': _num(r['score_hit'], 0),
+                        'rps': _num(r['rps_score'], 4),
                         'primaryHit': _num(r['primary_hit'], 0),
                         'goalLine': _text(r['goal_line'], 12), 'tg': _num(r['total_goals'], 0),
                     })
@@ -250,6 +250,8 @@ class PortalStore:
                     merged = {}
                     for r in _snapshot_rows(self.layout.verify_details_snapshot):
                         if r.get('pf') and r.get('mk'):
+                            r.pop('roi', None)
+                            r.pop('guideHit', None)
                             merged[(r['pf'], r['mk'])] = r
                     for r in vd:
                         merged[(r['pf'], r['mk'])] = r
@@ -261,15 +263,14 @@ class PortalStore:
                 vs = []
                 for r in conn.execute(
                         'SELECT verify_date, total, has_pred, had_rate, hhad_rate, '
-                        'avg_roi, avg_rps, guide_rate, primary_rate, brier_score '
+                        'avg_rps, primary_rate, brier_score '
                         'FROM verify_stats WHERE has_pred > 0 '
                         'ORDER BY verify_date DESC LIMIT 40'):
                     vs.append({
                         'date': _text(r['verify_date'], 16), 'total': int(r['total'] or 0),
                         'has_pred': int(r['has_pred'] or 0),
                         'had_rate': _num(r['had_rate'], 1), 'hhad_rate': _num(r['hhad_rate'], 1),
-                        'roi': _num(r['avg_roi'], 2), 'rps': _num(r['avg_rps'], 4),
-                        'guide_rate': _num(r['guide_rate'], 1),
+                        'rps': _num(r['avg_rps'], 4),
                         'primary_rate': _num(r['primary_rate'], 1),
                         'brier': _num(r['brier_score'], 4),
                     })
@@ -278,6 +279,8 @@ class PortalStore:
                     merged_stats = {}
                     for r in _snapshot_rows(self.layout.verify_stats_snapshot):
                         if r.get('date'):
+                            r.pop('roi', None)
+                            r.pop('guide_rate', None)
                             merged_stats[r['date']] = r
                     for r in vs:
                         merged_stats[r['date']] = r
@@ -314,7 +317,6 @@ class PortalStore:
                 hhad = res.get('HHAD') or {}
                 score = res.get('score') or {}
                 goals = res.get('goals') or {}
-                kelly = res.get('kelly') or {}
                 dq = res.get('data_quality') or {}
                 if info.get('betting_single'):
                     singles += 1
@@ -339,7 +341,6 @@ class PortalStore:
                     json.dumps(_top3(score.get('top3')), ensure_ascii=False),
                     _text(score.get('wdl'), 24), _text(score.get('main_dir'), 8),
                     _num(goals.get('total_expected'), 1), _text(goals.get('over_under'), 16),
-                    _num((kelly.get('HAD') or {}).get('ev'), 2),
                     _num(res.get('model_agreement'), 3), _num(res.get('difficulty'), 1),
                     _text(dq.get('quality'), 8),
                     json.dumps(initial, ensure_ascii=False) if initial else None,
@@ -358,9 +359,9 @@ class PortalStore:
         conn.executemany(
             'INSERT OR REPLACE INTO matches(batch_id,no,league,home,away,match_time,'
             'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,hhad_conf,'
-            'top3,wdl,main_dir,total_expected,ou,kelly_ev,agreement,difficulty,dq,'
+            'top3,wdl,main_dir,total_expected,ou,agreement,difficulty,dq,'
             'initial,intent,market_gl_source) '
-            'VALUES(' + ','.join(['?'] * 27) + ')', match_rows)
+            'VALUES(' + ','.join(['?'] * 26) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_verify_detail(self, conn):
@@ -371,14 +372,14 @@ class PortalStore:
             rows.append((
                 r['pf'], r['mk'], r.get('vd'), r.get('md'), r.get('hadResult'),
                 r.get('hhadResult'), r.get('hs'), r.get('as'), r.get('hadHit'),
-                r.get('hhadHit'), r.get('scoreHit'), r.get('roi'), r.get('rps'),
-                r.get('guideHit'), r.get('primaryHit'), r.get('goalLine'), r.get('tg'),
+                r.get('hhadHit'), r.get('scoreHit'), r.get('rps'),
+                r.get('primaryHit'), r.get('goalLine'), r.get('tg'),
             ))
         conn.executemany(
             'INSERT OR REPLACE INTO verify_detail(pred_file,match_key,verify_date,'
             'match_date,had_result,hhad_result,home_score,away_score,had_hit,hhad_hit,'
-            'score_hit,roi,rps,guide_hit,primary_hit,goal_line,total_goals) '
-            'VALUES(' + ','.join(['?'] * 17) + ')', rows)
+            'score_hit,rps,primary_hit,goal_line,total_goals) '
+            'VALUES(' + ','.join(['?'] * 15) + ')', rows)
         return len(rows)
 
     def _ingest_verify_stats(self, conn):
@@ -387,12 +388,12 @@ class PortalStore:
             if not r.get('date'):
                 continue
             rows.append((r['date'], r.get('total'), r.get('has_pred'), r.get('had_rate'),
-                         r.get('hhad_rate'), r.get('roi'), r.get('rps'),
-                         r.get('guide_rate'), r.get('primary_rate'), r.get('brier')))
+                         r.get('hhad_rate'), r.get('rps'),
+                         r.get('primary_rate'), r.get('brier')))
         conn.executemany(
             'INSERT OR REPLACE INTO verify_stats(verify_date,total,has_pred,had_rate,'
-            'hhad_rate,roi,rps,guide_rate,primary_rate,brier) '
-            'VALUES(' + ','.join(['?'] * 10) + ')', rows)
+            'hhad_rate,rps,primary_rate,brier) '
+            'VALUES(' + ','.join(['?'] * 8) + ')', rows)
         return len(rows)
 
     def _ingest_v2(self, conn):
@@ -520,8 +521,8 @@ class PortalStore:
                             'hadResult': v['had_result'], 'hhadResult': v['hhad_result'],
                             'hs': v['home_score'], 'as': v['away_score'],
                             'hadHit': v['had_hit'], 'hhadHit': v['hhad_hit'],
-                            'scoreHit': v['score_hit'], 'roi': v['roi'], 'rps': v['rps'],
-                            'guideHit': v['guide_hit'], 'primaryHit': v['primary_hit'],
+                            'scoreHit': v['score_hit'], 'rps': v['rps'],
+                            'primaryHit': v['primary_hit'],
                             'goalLine': v['goal_line'], 'tg': v['total_goals'],
                             'vd': v['verify_date'],
                         }
@@ -540,7 +541,7 @@ class PortalStore:
                         'hhadConf': (m['hhad_conf'] if 'hhad_conf' in cols else None),
                         'top3': top3, 'wdl': m['wdl'],
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
-                        'ou': m['ou'], 'kellyEv': m['kelly_ev'],
+                        'ou': m['ou'],
                         'agreement': m['agreement'], 'difficulty': m['difficulty'],
                         'dq': m['dq'],
                         'initial': _json_or_none(m['initial'] if 'initial' in cols else None),
@@ -579,8 +580,8 @@ class PortalStore:
             for r in conn.execute('SELECT * FROM verify_stats ORDER BY verify_date DESC'):
                 verify.append({
                     'date': r['verify_date'], 'total': r['total'], 'has_pred': r['has_pred'],
-                    'had_rate': r['had_rate'], 'hhad_rate': r['hhad_rate'], 'roi': r['roi'],
-                    'rps': r['rps'], 'guide_rate': r['guide_rate'],
+                    'had_rate': r['had_rate'], 'hhad_rate': r['hhad_rate'],
+                    'rps': r['rps'],
                     'primary_rate': r['primary_rate'], 'brier': r['brier'],
                 })
             rates = [v['had_rate'] for v in verify if v['had_rate'] is not None]

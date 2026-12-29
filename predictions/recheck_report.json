@@ -97,63 +97,6 @@
    "ok": true,
    "exit_code": 0,
    "data": {
-    "guide_vs_primary": {
-     "n": 338,
-     "a_hits": 190,
-     "b_hits": 195,
-     "a_rate": 0.5621,
-     "b_rate": 0.5769,
-     "a_only": 23,
-     "b_only": 28,
-     "mcnemar_p": 0.5758,
-     "a_ci": [
-      0.5088,
-      0.614
-     ],
-     "b_ci": [
-      0.5237,
-      0.6284
-     ],
-     "by_level": {
-      "cover": {
-       "n": 63,
-       "a_hits": 34,
-       "b_hits": 32,
-       "a_rate": 0.5397,
-       "b_rate": 0.5079,
-       "a_only": 10,
-       "b_only": 8,
-       "mcnemar_p": 0.8145,
-       "a_ci": [
-        0.4179,
-        0.6569
-       ],
-       "b_ci": [
-        0.3876,
-        0.6273
-       ]
-      },
-      "single": {
-       "n": 275,
-       "a_hits": 156,
-       "b_hits": 163,
-       "a_rate": 0.5673,
-       "b_rate": 0.5927,
-       "a_only": 13,
-       "b_only": 20,
-       "mcnemar_p": 0.2962,
-       "a_ci": [
-        0.5082,
-        0.6245
-       ],
-       "b_ci": [
-        0.5338,
-        0.6491
-       ]
-      }
-     }
-    },
-    "guide_verdict": "discordant 不显著 (p=0.5758): 维持 旧四档参考",
     "hhad_vs_nopull": {
      "n": 184,
      "a_hits": 75,

@@ -8,7 +8,7 @@
 from .math import (
     poisson, negbin_pmf, skellam_pmf, _iv,
     normalize, shin_method, power_method,
-    pool_margin, kelly_criterion,
+    pool_margin,
 )
 from .scenario import (
     detect_form_slump, detect_defensive_away,
@@ -53,7 +53,7 @@ __all__ = [
     # math
     "poisson", "negbin_pmf", "skellam_pmf", "_iv",
     "normalize", "shin_method", "power_method",
-    "pool_margin", "kelly_criterion",
+    "pool_margin",
     # scenario
     "detect_form_slump", "detect_defensive_away",
     "detect_cross_market_trap", "detect_zero_zero_mispricing",

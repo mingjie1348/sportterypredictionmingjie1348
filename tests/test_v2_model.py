@@ -122,7 +122,7 @@ def _summary_result(flat_second_fold=False):
 
 
 def test_summarize_requires_cluster_ci_effects_and_period_consistency():
-    report = summarize(_summary_result(), min_oos=200, selection_policies=())
+    report = summarize(_summary_result(), min_oos=200)
     assert report['historical_gate_passed'] is True
     assert report['historical_gate']['cluster_ci_ok'] is True
     assert report['historical_gate']['effect_ok'] is True
@@ -132,8 +132,7 @@ def test_summarize_requires_cluster_ci_effects_and_period_consistency():
 
 
 def test_summarize_refuses_overall_gain_when_one_fold_is_flat():
-    report = summarize(_summary_result(flat_second_fold=True), min_oos=200,
-                       selection_policies=())
+    report = summarize(_summary_result(flat_second_fold=True), min_oos=200)
     assert report['calibrated_vs_market']['dlogloss'] < 0
     assert report['period_consistency']['passed'] is False
     assert report['historical_gate_passed'] is False

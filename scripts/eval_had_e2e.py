@@ -71,7 +71,7 @@ def _load(since=None):
         return None, f'缺少 verify_history/verify_stats: {DB_PATH}'
     latest_history = latest_verified_history_filter()
     sql = ('SELECT verify_date, match_key, pred_had_probs, actual_had, '
-           'pred_had_conf, guide_level, brier_score, rps_score, log_loss '
+           'pred_had_conf, brier_score, rps_score, log_loss '
            'FROM verify_history WHERE actual_had IN (?,?,?) '
            'AND pred_had_probs IS NOT NULL AND ' + latest_history)
     args = list(_OUT)
@@ -91,7 +91,6 @@ def _load(since=None):
             'date': r['verify_date'], 'key': r['match_key'],
             'p': p, 'y': y,
             'stars': _stars(r['pred_had_conf']),
-            'level': r['guide_level'] or '?',
             'db_brier': r['brier_score'], 'db_rps': r['rps_score'],
             'db_nll': r['log_loss'],
         })
@@ -140,9 +139,6 @@ def evaluate(data, min_n):
     for it in items:
         months.setdefault(it['date'][:7], []).append(it)
     by_month = {m: _block(v) for m, v in sorted(months.items())}
-    by_level = {}
-    for lv in sorted({it['level'] for it in items}):
-        by_level[lv] = _block([it for it in items if it['level'] == lv])
 
     draw = overall['reliability'][1] if overall['n'] else {}
     draw_gap = draw.get('gap')
@@ -167,7 +163,7 @@ def evaluate(data, min_n):
     gate['reason'] = '可复核' if gate['ready'] else '只记录: ' + '; '.join(reasons)
     return {
         'overall': overall, 'by_stars': bands, 'by_month': by_month,
-        'by_level': by_level, 'db_drift': _db_drift(items),
+        'db_drift': _db_drift(items),
         'skipped': data['skipped'], 'gate': gate,
     }
 

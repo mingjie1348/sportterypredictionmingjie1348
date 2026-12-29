@@ -6,7 +6,7 @@
 
 v215 特有回调/常量通过 runtime 字典注入，避免循环依赖。
 """
-from engine.math import shin_method, power_method, pool_margin, kelly_criterion
+from engine.math import shin_method, power_method, pool_margin
 from engine.stats import ensemble_fuse
 from engine.calibration import calibrate_probabilities, post_fusion_hhad_draw_calibration
 from engine.fusion import compute_fuse_weights
@@ -349,7 +349,7 @@ def predict_match(match_num, data, *, runtime):
     return build_match_result(
         _rb_ctx,
         cross_market_fn=compute_cross_market_value,
-        kelly_fn=kelly_criterion, pool_margin_fn=pool_margin, shin_fn=shin_method,
+        pool_margin_fn=pool_margin, shin_fn=shin_method,
         build_initial_summary_fn=runtime['_build_initial_summary'],
         recommend_mode=runtime['RECOMMEND_MODE'],
         mu=runtime['_MU'], upgrades=runtime['UPGRADES'], upg_params=runtime['_UPG_PARAMS'])

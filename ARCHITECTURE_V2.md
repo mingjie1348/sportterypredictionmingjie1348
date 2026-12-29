@@ -32,8 +32,6 @@
 核心引擎(单体):   v215_e2e / v215_verify / v215_update
 数据源:           nowscore_fetch / qiumiwu_fetch / collect_mls / collect_mls_500
                   leisu_session
-报告生成:         gen_pred_pdf / gen_report_pdf / gen_report_v2 / gen_verify_pdf
-                  gen_verify_analysis_html / gen_bet_guide_html
 SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 模型/校准:        model_upgrades / recalibrate_model / gen_drift_state / cusum_recheck
 工具:             run / launcher / sync / memory / team_names / match_utils
@@ -63,8 +61,6 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 │  └─ pipeline.py       预测→验证→重训 全流程编排              │
 ├─────────────────────────────────────────────────────────────┤
 │  presentation/  表现层                                       │
-│  ├─ report_pdf.py     PDF 报告生成 (pred + verify)          │
-│  ├─ report_html.py    HTML 验证分析 + 投注指南               │
 │  └─ formatters.py     星级/赔率/概率的展示格式化             │
 ├─────────────────────────────────────────────────────────────┤
 │  engine/  预测引擎层 (纯逻辑，无 IO)                          │
@@ -73,7 +69,7 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 │  ├─ poisson.py        负二项分布 + Dixon-Coles 比分矩阵      │
 │  ├─ draw.py           平局窗口模型 (DrawWindowModel)         │
 │  ├─ fusion.py         SWOT 概率迁移 + 交叉市场决胜            │
-│  └─ confidence.py     置信度校准 + Kelly + 四档分级          │
+│  └─ confidence.py     置信度校准 + 热度护栏星级分档          │
 ├─────────────────────────────────────────────────────────────┤
 │  domain/  领域模型层                                         │
 │  ├─ models.py         Match / Odds / Prediction / Result     │
@@ -175,7 +171,7 @@ class Prediction:
     total_goals_main: str
     half_full_main: str
     confidence: str                   # 星级
-    primary_bet: dict                 # 四档主推
+    primary_bet: dict                 # 概率最高主推方向
     engine_version: str
 
 @dataclass

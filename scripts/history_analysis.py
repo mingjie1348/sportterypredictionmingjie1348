@@ -6,7 +6,7 @@ history_analysis.py — 基于 Parquet 湖仓 sporttery_history__* 冻结归档�
 1. 联赛基础参数: 主胜/平/客胜率, 场均进球, 平局率 (对比 LEAGUE_DRAW_RATE 经验值)
 2. 终赔校准: 隐含概率 vs 实际命中率 (分箱 ECE)
 3. 初赔→终赔移动信号: 临场降赔方向的实际命中率 vs 不降赔
-4. 热门-冷门偏差: 按终赔赔率段统计投注热门方的实际 ROI
+4. 热门-冷门偏差: 按终赔赔率段统计热门方的实际命中率
 输出: predictions/history_analysis.md
 """
 import os, json, sys
@@ -139,12 +139,12 @@ def main():
             L.append(f"| {lg or '**全部**'} | {n} | {hit/n:.1%} | {imp_sum/n:.1%} | {hit/n - imp_sum/n:+.1%} |")
 
     # ---------- 4. 热门-冷门偏差 ----------
-    L.append("\n## 四、热门-冷门偏差 (每个终赔赔率的实际回报)\n")
-    L.append("按最低赔率(热门方)分段, 统计买热门方的实际命中率与 ROI (返奖率口径):\n")
-    L.append("| 热门赔率段 | 样本 | 热门命中率 | 隐含概率 | 热门ROI |")
+    L.append("\n## 四、热门-冷门偏差 (按终赔赔率段)\n")
+    L.append("按最低赔率(热门方)分段, 统计热门方实际命中率与市场隐含概率:\n")
+    L.append("| 热门赔率段 | 样本 | 热门命中率 | 隐含概率 | 命中差 |")
     L.append("|---|---|---|---|---|")
     for lo, hi in [(1.0, 1.3), (1.3, 1.5), (1.5, 1.8), (1.8, 2.2), (2.2, 3.0), (3.0, 99)]:
-        n = hit = ret = 0
+        n = hit = 0
         imp_sum = 0.0
         for m in allms:
             fav = min(range(3), key=lambda k: m['close'][k])
@@ -152,12 +152,11 @@ def main():
                 continue
             p = implied(m['close'])
             n += 1
-            won = result(m) == fav
-            hit += won
-            ret += (m['close'][fav] if won else 0) - 1
+            hit += (result(m) == fav)
             imp_sum += p[fav]
         if n:
-            L.append(f"| {lo:.1f}–{hi:.1f} | {n} | {hit/n:.1%} | {imp_sum/n:.1%} | {ret/n:+.1%} |")
+            L.append(f"| {lo:.1f}–{hi:.1f} | {n} | {hit/n:.1%} | {imp_sum/n:.1%} | "
+                     f"{hit/n - imp_sum/n:+.1%} |")
 
     # ---------- 5. 平局率 vs 大小球环境 ----------
     L.append("\n## 五、平局率与环境 (模型平局校准参考)\n")

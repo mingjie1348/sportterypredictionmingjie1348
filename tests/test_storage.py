@@ -1131,7 +1131,7 @@ def test_historical_primary_stats_recompute_saved_options(tmp_path, monkeypatch)
     assert stats['pb_hits'] == 1
 
 
-def test_verification_persists_guide_market_separately(tmp_path, monkeypatch):
+def test_verification_persists_primary_market(tmp_path, monkeypatch):
     import v215_verify
 
     path = tmp_path / 'regression.db'
@@ -1139,16 +1139,15 @@ def test_verification_persists_guide_market_separately(tmp_path, monkeypatch):
     v215_verify.init_db()
     rows = [{
         'key': 'A', 'pred_file': 'pred_test.json',
-        'guide_level': 'cover', 'guide_market': 'HHAD', 'guide_bet': '受让胜',
-        'guide_hit': True, 'primary_market': 'HAD', 'primary_bet': '胜',
+        'primary_market': 'HAD', 'primary_bet': '胜',
         'primary_hit': False, 'actual_had': '胜', 'actual_hf': '胜/胜',
     }]
     conn = sqlite_store.connect(path)
     v215_verify._save_to_db(conn, rows, {'total': 1}, '2026-11-25', '')
     conn.commit()
     assert conn.execute(
-        'SELECT guide_market, primary_market, actual_hf FROM verify_history').fetchone() == (
-            'HHAD', 'HAD', '胜/胜')
+        'SELECT primary_market, primary_bet, actual_hf FROM verify_history').fetchone() == (
+            'HAD', '胜', '胜/胜')
     conn.close()
 
 
@@ -1162,9 +1161,9 @@ def test_verification_empty_denominators_write_null(tmp_path, monkeypatch):
     v215_verify._save_to_db(conn, [], {'total': 0}, '2026-11-25', '')
     row = conn.execute(
         'SELECT had_rate, hhad_rate, score_rate, avg_goals, hf_rate, tg_rate, '
-        'guide_rate, primary_rate FROM verify_stats').fetchone()
+        'primary_rate FROM verify_stats').fetchone()
     conn.close()
-    assert row == (None,) * 8
+    assert row == (None,) * 7
 
 
 def test_verification_missing_primary_odds_writes_null(tmp_path, monkeypatch):
@@ -1197,13 +1196,13 @@ def test_verification_missing_primary_odds_writes_null(tmp_path, monkeypatch):
     v215_verify._save_to_db(conn, rows, {'total': 2}, '2026-11-25', '')
     conn.commit()
     assert conn.execute(
-        'SELECT match_key, match_date, pb_odds, roi_return, pred_had_odds, '
+        'SELECT match_key, match_date, pb_odds, pred_had_odds, '
         'pred_had_conf, pred_had_p, pred_hhad_odds, pred_hhad_conf, pred_hhad_p, '
         'difficulty, model_agreement FROM verify_history ORDER BY match_key'
     ).fetchall() == [
-        ('A', '2026-11-26', None, None, None, None, None, None, None, None, None, None),
-        ('B', None, None, None, None, None, None, None, None, None, None, None),
-        ('C', None, None, None, None, None, None, None, None, None, None, None),
+        ('A', '2026-11-26', None, None, None, None, None, None, None, None, None),
+        ('B', None, None, None, None, None, None, None, None, None, None),
+        ('C', None, None, None, None, None, None, None, None, None, None),
     ]
     conn.close()
 

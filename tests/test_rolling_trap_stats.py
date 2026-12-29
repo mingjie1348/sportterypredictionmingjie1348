@@ -37,18 +37,19 @@ def test_deep_cover_both_sides():
     assert s['cover'] == pytest.approx(0.5)
 
 
-def test_side_ev():
+def test_side_hit_and_mean_odds():
     win = side_stats([_row(-1, 2, 0, h=3.0)], 'let_win')
     assert win['hit'] == 1.0
-    assert win['ev'] == pytest.approx(2.0)  # 3.0×1 - 1
+    assert win['odds'] == pytest.approx(3.0)
+    assert 'ev' not in win
 
     lose = side_stats([_row(-1, 1, 0, h=3.0)], 'let_win')
     assert lose['hit'] == 0.0
-    assert lose['ev'] == pytest.approx(-1.0)
+    assert lose['odds'] == pytest.approx(3.0)
 
     away = side_stats([_row(1, 0, 2, a=4.0)], 'let_lose')
     assert away['hit'] == 1.0
-    assert away['ev'] == pytest.approx(3.0)
+    assert away['odds'] == pytest.approx(4.0)
 
     assert side_stats([], 'let_win')['n'] == 0
 

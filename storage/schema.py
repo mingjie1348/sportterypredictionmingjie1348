@@ -19,6 +19,8 @@ from storage.migrations import Migration
 PORTAL_DOMAIN = 'portal'
 
 # 核心表 DDL (单条语句, 供 Migration.statements 顺序 execute)
+# 注意: v1 DDL 为历史不可变迁移, 保留当时列定义以维持 checksum;
+#       v6 `retire_roi_kelly_four_tier` 负责删除退役列, 新库经 v1→v6 后为最终干净结构。
 _CREATE_STATEMENTS = (
     '''CREATE TABLE IF NOT EXISTS meta(
       key TEXT PRIMARY KEY, value TEXT
@@ -82,6 +84,28 @@ _HHAD_STAR_STATEMENTS = (
     'ALTER TABLE matches ADD COLUMN hhad_conf TEXT',
 )
 
+
+def _drop_columns_if_exists(conn, table_columns):
+    """幂等删除已退役列 (SQLite 3.35+ ALTER TABLE DROP COLUMN)。"""
+    for table, columns in table_columns.items():
+        existing = {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+        for column in columns:
+            if column in existing:
+                conn.execute(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
+
+
+# v6: ROI/Kelly/旧四档彻底退役, 删除对应列
+_RETIRE_BETTING_METRICS = (
+    ('matches', ('kelly_ev',)),
+    ('verify_detail', ('roi', 'guide_hit')),
+    ('verify_stats', ('roi', 'guide_rate')),
+)
+
+
+def _retire_roi_kelly_four_tier(conn):
+    _drop_columns_if_exists(conn, dict(_RETIRE_BETTING_METRICS))
+
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -89,6 +113,9 @@ PORTAL_MIGRATIONS = (
     Migration(version=3, name='portal_analytics', statements=_ANALYTICS_STATEMENTS),
     Migration(version=4, name='portal_match_signals', statements=_SIGNAL_STATEMENTS),
     Migration(version=5, name='portal_hhad_star', statements=_HHAD_STAR_STATEMENTS),
+    Migration(version=6, name='retire_roi_kelly_four_tier',
+              apply=_retire_roi_kelly_four_tier,
+              fingerprint='portal.retire_roi_kelly_four_tier.v6'),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)

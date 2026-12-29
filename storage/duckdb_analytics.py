@@ -132,8 +132,8 @@ def _register_parquet_tables(duck_conn, out_dir: Path, namespace: str,
 _JOINED_VIEW = '''CREATE VIEW v_joined AS
 SELECT b.id AS batch_id, b.file AS pred_file, b.match_date AS batch_date,
        m.no, m.league, m.had_dir, m.conf, m.dq, m.difficulty, m.agreement,
-       m.kelly_ev, m.had_p, m.main_dir,
-       v.had_hit, v.hhad_hit, v.score_hit, v.roi, v.rps,
+       m.had_p, m.main_dir,
+       v.had_hit, v.hhad_hit, v.score_hit, v.rps,
        v.verify_date, v.had_result, v.hhad_result, v.total_goals,
        CASE WHEN m.difficulty IS NULL THEN '未标注'
             WHEN m.difficulty < 0.4 THEN '低 (<0.4)'
@@ -143,12 +143,11 @@ FROM matches m
 JOIN batches b ON b.id = m.batch_id
 JOIN verify_detail v ON v.pred_file = b.file AND v.match_key = m.no'''
 
-# 命中率/收益的公共聚合片段 (DuckDB: avg 忽略 NULL, FILTER 子句)
+# 命中率/概率评分的公共聚合片段 (DuckDB: avg 忽略 NULL)
 _AGG = '''count(*) AS n,
   round(100.0 * avg(CASE WHEN had_hit IS NULL THEN NULL WHEN had_hit >= 1 THEN 1.0 ELSE 0.0 END), 1) AS had_rate,
   round(100.0 * avg(CASE WHEN hhad_hit IS NULL THEN NULL WHEN hhad_hit >= 1 THEN 1.0 ELSE 0.0 END), 1) AS hhad_rate,
   round(100.0 * avg(CASE WHEN score_hit IS NULL THEN NULL WHEN score_hit >= 1 THEN 1.0 ELSE 0.0 END), 1) AS score_rate,
-  round(avg(roi), 2) AS avg_roi,
   round(avg(rps), 4) AS avg_rps'''
 
 
@@ -262,7 +261,7 @@ class Analytics:
 
             stats_trend = _rows(
                 conn,
-                'SELECT verify_date AS date, has_pred, had_rate, hhad_rate, roi, rps, brier '
+                'SELECT verify_date AS date, has_pred, had_rate, hhad_rate, rps, brier '
                 'FROM verify_stats ORDER BY verify_date DESC LIMIT 30')
         finally:
             conn.close()

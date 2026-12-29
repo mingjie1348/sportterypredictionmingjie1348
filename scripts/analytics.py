@@ -67,7 +67,7 @@ def main(argv=None):
                 print(f'[analytics] {snap["engine"]} · 快照 {a.snapshot_path.name} '
                       f'· 已写回 {a.layout.primary_db.name}.analytics')
                 print(f'[analytics] 关联场次 {ov.get("n", 0)} · '
-                      f'HAD 命中率 {ov.get("had_rate")}% · 平均 ROI {ov.get("avg_roi")} · '
+                      f'HAD 命中率 {ov.get("had_rate")}% · '
                       f'维度 {len(dims)} 组 · 趋势 {len(snap.get("trend") or [])} 点')
             return 0
     except DuckDBUnavailable as exc:

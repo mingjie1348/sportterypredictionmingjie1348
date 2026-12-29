@@ -79,18 +79,6 @@
     "p": "35%/29%/37%",
     "poisson": "24.0/21.1/54.8"
    },
-   "kelly": {
-    "HAD": {
-     "stake_pct": 0,
-     "ev": -11.9,
-     "value": false
-    },
-    "HHAD": {
-     "stake_pct": 1.2,
-     "ev": 9.6,
-     "value": true
-    }
-   },
    "data_quality": {
     "score": 89,
     "quality": "高",
@@ -182,22 +170,19 @@
       "opt": "HAD胜负双选",
       "mkt": "HAD双选",
       "prob": 80.2,
-      "odds": 2.31,
-      "ev": -7.4
+      "odds": 2.31
      },
      {
       "opt": "HAD平负双选",
       "mkt": "HAD双选",
       "prob": 74.6,
-      "odds": 2.22,
-      "ev": -17.3
+      "odds": 2.22
      },
      {
       "opt": "HHAD受让胜受让负双选",
       "mkt": "HHAD双选",
       "prob": 71.3,
-      "odds": 2.48,
-      "ev": -11.6
+      "odds": 2.48
      }
     ],
     "primary_bet": {
@@ -205,11 +190,6 @@
      "option": "HAD负",
      "prob": 54.7,
      "odds": 1.61,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -11.9,
-     "kelly_pct": 0,
-     "value": false,
      "selection_type": "真单选",
      "coverage": "负",
      "cost_advantage": null
@@ -219,11 +199,6 @@
      "option": "HHAD受让负",
      "prob": 36.8,
      "odds": 2.98,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": 9.6,
-     "kelly_pct": 1.2,
-     "value": true,
      "selection_type": "真单选",
      "coverage": "让负",
      "cost_advantage": null,
@@ -248,7 +223,6 @@
      "prob": 28.7,
      "odds": 3.45,
      "odds_detail": "3.45",
-     "ev_pct": -0.9,
      "let_draw_direct": true,
      "direction": "让平",
      "desc": "让平直推: 模型对让平(恰好1球差)给出独立推荐"
@@ -261,11 +235,6 @@
      "prob": 74.6,
      "odds": 2.22,
      "odds_detail": "3.9/1.61",
-     "bets": 2,
-     "cost": 4,
-     "ev_pct": -17.3,
-     "kelly_pct": 0,
-     "value": false,
      "direction": "客队不败"
     },
     "double_parallel_output": false,
@@ -274,11 +243,6 @@
      "option": "HAD负",
      "prob": 54.7,
      "odds": 1.61,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -11.9,
-     "kelly_pct": 0,
-     "value": false,
      "selection_type": "真单选",
      "coverage": "负",
      "cost_advantage": null
@@ -296,7 +260,7 @@
      "draw": 14.4,
      "lose": 76.9
     },
-    "insight": "[命中优先]主推HAD负@1.61(P=54.7%,EV=-11.9%)。HHAD主推HHAD受让负@2.98(P=36.8%,EV=9.6%)。双选保险HAD平负双选@2.22(P=74.6%,EV=-17.3%)。⚠️ HHAD陷阱: 受让+1.0需净负2+球,历史该侧EV-18%,陷阱风险。EV参考: HHAD受让负(EV=9.6%)比主推高22%, 命中率优先选概率最高。主队输恰好1球概率21%，穿盘风险中等。受让平直推@3.45(P=29%,EV=-1%,历史受让平率≈25%;P=29%≥28%强信号)。赢1球(6%)>赢2+球(2%),小胜概率大。客队不败:HAD平负双选高38% 主队不败:HAD胜平双选高11%"
+    "insight": "[命中优先]主推HAD负@1.61(P=54.7%)。HHAD主推HHAD受让负@2.98(P=36.8%)。双选保险HAD平负双选@2.22(P=74.6%)。⚠️ HHAD陷阱: 受让+1.0需净负2+球,历史该侧EV-18%,陷阱风险。。主队输恰好1球概率21%，穿盘风险中等。受让平直推@3.45(P=29%,历史受让平率≈25%;P=29%≥28%强信号)。赢1球(6%)>赢2+球(2%),小胜概率大。客队不败:HAD平负双选高38% 主队不败:HAD胜平双选高11%"
    },
    "historical_feedback": {
     "overall_rate": 53.9,
@@ -319,21 +283,18 @@
       "option": "3球",
       "odds": 3.5,
       "prob": 22.4,
-      "ev_pct": -21.7,
       "margin": 20.2
      },
      {
       "option": "2球",
       "odds": 4.15,
       "prob": 20.1,
-      "ev_pct": -16.5,
       "margin": 20.2
      },
      {
       "option": "4球",
       "odds": 4.5,
       "prob": 17.8,
-      "ev_pct": -19.7,
       "margin": 20.2
      }
     ],
@@ -342,21 +303,18 @@
       "option": "负负",
       "odds": 2.45,
       "prob": 38.7,
-      "ev_pct": -5.3,
       "margin": 20.3
      },
      {
       "option": "平负",
       "odds": 4.7,
       "prob": 17.4,
-      "ev_pct": -18.2,
       "margin": 20.3
      },
      {
       "option": "平平",
       "odds": 7.0,
       "prob": 12.7,
-      "ev_pct": -11.2,
       "margin": 20.3
      }
     ],
@@ -365,21 +323,18 @@
       "option": "0-2",
       "odds": 10.0,
       "prob": 11.3,
-      "ev_pct": 13.0,
       "margin": 25.7
      },
      {
       "option": "0-3",
       "odds": 15.0,
       "prob": 9.5,
-      "ev_pct": 42.5,
       "margin": 25.7
      },
      {
       "option": "0-1",
       "odds": 10.5,
       "prob": 9.2,
-      "ev_pct": -3.4,
       "margin": 25.7
      }
     ]
@@ -697,18 +652,6 @@
     "p": "20%/27%/53%",
     "poisson": "17.9/19.5/62.6"
    },
-   "kelly": {
-    "HAD": {
-     "stake_pct": 0,
-     "ev": -17.2,
-     "value": false
-    },
-    "HHAD": {
-     "stake_pct": 0,
-     "ev": -22.7,
-     "value": false
-    }
-   },
    "data_quality": {
     "score": 89,
     "quality": "高",
@@ -803,22 +746,19 @@
       "opt": "HHAD让平让负双选",
       "mkt": "HHAD双选",
       "prob": 80.0,
-      "odds": 2.24,
-      "ev": -10.4
+      "odds": 2.24
      },
      {
       "opt": "HAD胜负双选",
       "mkt": "HAD双选",
       "prob": 73.4,
-      "odds": 2.47,
-      "ev": -9.4
+      "odds": 2.47
      },
      {
       "opt": "HHAD让胜让负双选",
       "mkt": "HHAD双选",
       "prob": 72.6,
-      "odds": 2.51,
-      "ev": -8.8
+      "odds": 2.51
      }
     ],
     "primary_bet": {
@@ -826,11 +766,6 @@
      "option": "HHAD让负",
      "prob": 52.6,
      "odds": 1.47,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -22.7,
-     "kelly_pct": 0,
-     "value": false,
      "selection_type": "伪单选",
      "coverage": "平+负",
      "cost_advantage": "2元覆盖HAD平负双选(4元), 省一半成本"
@@ -840,11 +775,6 @@
      "option": "HHAD让负",
      "prob": 52.6,
      "odds": 1.47,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -22.7,
-     "kelly_pct": 0,
-     "value": false,
      "selection_type": "伪单选",
      "coverage": "平+负",
      "cost_advantage": "2元覆盖HAD平负双选(4元), 省一半成本"
@@ -870,11 +800,6 @@
      "prob": 80.0,
      "odds": 2.24,
      "odds_detail": "3.72/1.47",
-     "bets": 2,
-     "cost": 4,
-     "ev_pct": -10.4,
-     "kelly_pct": 0,
-     "value": false,
      "parallel": true
     },
     "double_parallel_output": true,
@@ -883,11 +808,6 @@
      "option": "HAD胜",
      "prob": 36.8,
      "odds": 2.25,
-     "bets": 1,
-     "cost": 2,
-     "ev_pct": -17.2,
-     "kelly_pct": 0,
-     "value": false,
      "selection_type": "真单选",
      "coverage": "胜",
      "cost_advantage": null
@@ -905,7 +825,7 @@
      "draw": 24.4,
      "lose": 37.7
     },
-    "insight": "[命中优先]主推HHAD让负@1.47(P=52.6%,EV=-22.7%)。HHAD主推HHAD让负@1.47(P=52.6%,EV=-22.7%)。纯方向HAD胜@2.25(P=36.8%,EV=-17.2%)。双选并列主推HHAD让平让负双选@2.24(P=80.0%,EV=-10.4%,平局盲区覆盖)。EV参考: HHAD让胜(EV=5.0%)比主推高28%, 命中率优先选概率最高。主推赔率1.47偏低, 建议小注。主队赢恰好1球概率20%，穿盘风险中等，让平有可能。赢1球(20%)>赢2+球(18%),小胜概率大。客队不败:HAD平负双选高11% 主队不败:HAD胜平双选高43%"
+    "insight": "[命中优先]主推HHAD让负@1.47(P=52.6%)。HHAD主推HHAD让负@1.47(P=52.6%)。纯方向HAD胜@2.25(P=36.8%)。双选并列主推HHAD让平让负双选@2.24(P=80.0%,平局盲区覆盖)。。主推赔率1.47偏低, 建议小注。主队赢恰好1球概率20%，穿盘风险中等，让平有可能。赢1球(20%)>赢2+球(18%),小胜概率大。客队不败:HAD平负双选高11% 主队不败:HAD胜平双选高43%"
    },
    "historical_feedback": {
     "overall_rate": 53.9,
@@ -924,21 +844,18 @@
       "option": "3球",
       "odds": 3.4,
       "prob": 23.1,
-      "ev_pct": -21.4,
       "margin": 20.2
      },
      {
       "option": "2球",
       "odds": 3.75,
       "prob": 22.2,
-      "ev_pct": -16.8,
       "margin": 20.2
      },
      {
       "option": "4球",
       "odds": 4.8,
       "prob": 16.5,
-      "ev_pct": -21.0,
       "margin": 20.2
      }
     ],
@@ -947,21 +864,18 @@
       "option": "胜胜",
       "odds": 3.7,
       "prob": 19.5,
-      "ev_pct": -27.9,
       "margin": 20.3
      },
      {
       "option": "负负",
       "odds": 4.1,
       "prob": 19.3,
-      "ev_pct": -20.8,
       "margin": 20.3
      },
      {
       "option": "平平",
       "odds": 6.0,
       "prob": 15.9,
-      "ev_pct": -4.5,
       "margin": 20.3
      }
     ],
@@ -970,21 +884,18 @@
       "option": "1-1",
       "odds": 6.5,
       "prob": 11.3,
-      "ev_pct": -26.5,
       "margin": 27.1
      },
      {
       "option": "2-1",
       "odds": 7.5,
       "prob": 7.9,
-      "ev_pct": -40.8,
       "margin": 27.1
      },
      {
       "option": "1-2",
       "odds": 8.5,
       "prob": 7.9,
-      "ev_pct": -32.9,
       "margin": 27.1
      }
     ]

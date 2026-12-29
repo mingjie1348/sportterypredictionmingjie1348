@@ -2,10 +2,10 @@
 # -*- coding: utf-8 -*-
 """HHAD 陷阱文案的滚动实测 (只读, 不改生产文案)
 
-现状: engine/cross_market._hhad_trap_note 里写死"深盘穿盘率仅36%"与"该侧EV-18%"。
+现状: engine/cross_market._hhad_trap_note 由本脚本注入滚动实测, 无样本时只给定性提示。
 本脚本从 historical_odds.db 取每场最终 HHAD 赔率+盘口+赛果, 实测:
   - 深盘 (|让球|≥2): 让球侧穿盘率 (需净胜 > |让球|)
-  - 让胜 (让球≤-1): 命中率与 EV = mean(赔率×命中 - 1)
+  - 让胜 (让球≤-1): 命中率与均赔
   - 让负 (受让≥+1): 同上
 输出滚动窗口 (默认最近 500 场) 与全量对照; 样本 <--min-n 只记录, 不替换文案。
 不写 DB、不写 JSON、不触碰生产路径。
@@ -74,11 +74,10 @@ def side_stats(rows, side):
         odds = lambda r: r['a']
     n = len(part)
     if n == 0:
-        return {'n': 0, 'hit': None, 'ev': None, 'odds': None, 'ci': None}
+        return {'n': 0, 'hit': None, 'odds': None, 'ci': None}
     wins = sum(1 for r in part if pick(r))
-    ev = sum(odds(r) * (1 if pick(r) else 0) - 1 for r in part) / n
     mean_odds = sum(odds(r) for r in part) / n
-    return {'n': n, 'hit': round(wins / n, 4), 'ev': round(ev, 4),
+    return {'n': n, 'hit': round(wins / n, 4),
             'odds': round(mean_odds, 3), 'ci': _wilson(wins, n)}
 
 
@@ -130,7 +129,7 @@ def _report(rows, min_n):
             out['verdict'].append(f"{label} n={s['n']}<{min_n}: 样本不足, 不替换文案")
         else:
             out['verdict'].append(
-                f"{label} 命中 {s['hit']:.1%} / EV {s['ev']:+.1%} "
+                f"{label} 命中 {s['hit']:.1%} "
                 f"(n={s['n']}, 均赔 {s['odds']})")
     return out
 

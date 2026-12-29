@@ -83,10 +83,6 @@ def _fmt_rate(stat):
             f" p={stat.get('mcnemar_p')}")
 
 
-def _fmt_pct(value):
-    return 'NA' if value is None else f'{value * 100:+.1f}%'
-
-
 def summarize(steps):
     """把各步原始数据压成若干行 (纯函数, 供 CLI/测试复用)"""
     lines = []
@@ -113,32 +109,6 @@ def summarize(steps):
         lines.append('[HHAD降权] ' + _fmt_rate(ad.get('hhad_vs_nopull')))
         lines.append('  ' + (ad.get('hhad_nopull_verdict') or '无结论'))
         lines.append('[HHAD让平覆盖] ' + _fmt_rate(ad.get('hhad_vs_argmax')))
-
-    sel = steps.get('selection') or {}
-    sd = sel.get('data') or {}
-    if not sel.get('ok'):
-        lines.append('[选场口径] 失败: ' + (sel.get('stderr_tail') or '无输出'))
-    else:
-        stored = sd.get('stored_primary') or {}
-        if stored.get('n'):
-            lines.append(f"[已保存主推回报] n={stored['n']} "
-                         f"命中率={_fmt_pct(stored.get('hit_rate'))} "
-                         f"ROI={_fmt_pct(stored.get('roi'))} "
-                         f"CI={stored.get('roi_ci')} "
-                         f"pb_hit差异={stored.get('saved_pb_hit_mismatches')}")
-        for slot in ('B', 'C'):
-            s = sd.get(slot) or {}
-            lines.append(f"[选场口径·{s.get('name', slot)}] "
-                         + _fmt_rate(s) + ' | ' + (s.get('verdict') or ''))
-            roi = s.get('roi') or {}
-            if roi.get('n'):
-                lines.append(f"  ROI A={_fmt_pct(roi.get('a_roi'))} "
-                             f"B={_fmt_pct(roi.get('b_roi'))} "
-                             f"Δ={_fmt_pct(roi.get('delta_roi'))} "
-                             f"CI={roi.get('roi_ci')} | {s.get('roi_verdict') or ''}")
-        for name, item in (sd.get('rankings') or {}).items():
-            if item.get('roi_verdict'):
-                lines.append(f'[日度ROI·{name}] {item["roi_verdict"]}')
 
     cal = steps.get('calibration') or {}
     cd = cal.get('data')

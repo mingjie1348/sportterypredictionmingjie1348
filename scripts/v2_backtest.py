@@ -54,7 +54,7 @@ def main():
 
     # numpy/scipy 仅在实际回测时需要; 无历史库时不要求安装
     from prediction_v2.model import (  # noqa: E402
-        SELECTION_POLICIES, ModelConfig, summarize, walk_forward,
+        ModelConfig, summarize, walk_forward,
     )
 
     dataset = build_dataset(DB_PATH)
@@ -62,7 +62,7 @@ def main():
     results = [summarize(walk_forward(
         dataset.samples, market, valid_from=args.valid_from,
         fold_days=args.fold_days, min_train=args.min_train, config=config,
-    ), min_oos=args.min_oos, selection_policies=SELECTION_POLICIES)
+    ), min_oos=args.min_oos)
         for market in ('HAD', 'HHAD')]
     report = {
         'generated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
@@ -70,9 +70,6 @@ def main():
         'snapshot_mode': dataset.metadata['snapshot_mode'],
         'dataset': dataset.metadata,
         'config': config.__dict__,
-        'selection_policies': [
-            {'name': name, **policy.__dict__} for name, policy in SELECTION_POLICIES
-        ],
         'valid_from': args.valid_from,
         'fold_days': args.fold_days,
         'min_train': args.min_train,
@@ -99,7 +96,6 @@ def main():
             print(f"  {result['verdict']}")
         if args.write:
             print(f"\n已写入 {args.out}")
-            print(f"已写入 {args.html_out}")
     return 0
 
 

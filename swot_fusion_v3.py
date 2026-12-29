@@ -13,7 +13,6 @@ from datetime import datetime
 from engine.confidence import calibrate_hit_rate
 from engine.cross_market import refresh_cross_market_after_swot
 from engine.formatting import format_stars, stars_to_score
-from engine.math import kelly_criterion
 
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
 # (旧版硬编码 '/workspace/predictions' 为Linux路径, Windows上找不到文件)
@@ -426,34 +425,11 @@ def _sync_had_after_swot(result, probs, direction, refresh_cross_market=True):
     else:
         had['dir_reason'] = None
 
-    kelly = result.get('kelly')
-    had_kelly = None
-    if isinstance(kelly, dict) and 'HAD' in kelly:
-        previous = kelly.get('HAD') if isinstance(kelly.get('HAD'), dict) else {}
-        margin = previous.get('pool_margin')
-        odds = had.get('odds')
-        try:
-            valid_odds = odds is not None and float(odds) > 1.0
-        except (TypeError, ValueError):
-            valid_odds = False
-        if had.get('had_open') and valid_odds and margin is not None:
-            had_kelly = dict(
-                kelly_criterion(probs[idx], float(odds), float(margin)),
-                pool_margin=margin,
-            )
-        else:
-            had_kelly = {
-                'stake_pct': None, 'ev': None, 'value': None,
-                'pool_margin': margin,
-                'note': 'SWOT后缺少同步赔率或市场margin, 不沿用旧Kelly',
-            }
-        kelly['HAD'] = had_kelly
-
     cross_market = result.get('cross_market')
     primary = cross_market.get('primary_bet') if isinstance(cross_market, dict) else None
     if isinstance(primary, dict) and primary.get('market') == 'HAD':
         primary.setdefault('swot_pre', {
-            key: primary.get(key) for key in ('option', 'prob', 'odds', 'ev_pct')
+            key: primary.get(key) for key in ('option', 'prob', 'odds')
         })
         primary['option'] = f'HAD{direction}'
         primary['prob'] = round(probs[idx] * 100, 1)
@@ -465,14 +441,8 @@ def _sync_had_after_swot(result, probs, direction, refresh_cross_market=True):
         except (TypeError, ValueError):
             valid_odds = False
         if had.get('had_open') and valid_odds:
-            primary['ev_pct'] = round((probs[idx] * float(primary['odds']) - 1.0) * 100, 1)
-            primary['kelly_pct'] = had_kelly.get('stake_pct') if had_kelly else None
-            primary['value'] = had_kelly.get('value') if had_kelly else None
             primary.pop('odds_note', None)
         else:
-            primary['ev_pct'] = None
-            primary['kelly_pct'] = None
-            primary['value'] = None
             primary['odds_note'] = had.get('odds_note') or 'SWOT后赔率不可用, 不沿用旧赔率'
 
     if refresh_cross_market:

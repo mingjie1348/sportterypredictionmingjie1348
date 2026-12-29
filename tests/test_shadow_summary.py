@@ -62,15 +62,12 @@ def test_rules_negative_gain_marks_disable():
 
 def test_ab_rows_verdict_actions():
     rows = ss.from_shadow_ab({
-        'guide_vs_primary': {'n': 186, 'mcnemar_p': 0.4583},
-        'guide_verdict': 'discordant 不显著 (p=0.4583): 维持 四档主推',
         'hhad_vs_nopull': {'n': 38, 'mcnemar_p': 0.7266},
         'hhad_nopull_verdict': '样本不足 n=38<50: 只记录, 不上线',
         'hhad_vs_argmax': {'n': 38, 'mcnemar_p': 0.012,
                            'a_rate': 0.42, 'b_rate': 0.55},
     })
     by = {r['switch']: r for r in rows}
-    assert by['指南四档主推']['action'] == '维持现状'
     assert by['HHAD可靠性降权']['action'] == '继续积累'
     assert by['HHAD让平覆盖']['action'] == '可提交复核'
 

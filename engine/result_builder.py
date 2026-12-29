@@ -5,13 +5,13 @@
 
 位于 engine 层，避免 engine 反向依赖 presentation。
 """
-from engine.math import kelly_criterion, pool_margin, shin_method
+from engine.math import pool_margin, shin_method
 from engine.cross_market import compute_cross_market_value
 from engine.xg import classify_xg_source, xg_source_label
 
 
 def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
-                       kelly_fn=kelly_criterion, pool_margin_fn=pool_margin,
+                       pool_margin_fn=pool_margin,
                        shin_fn=shin_method, build_initial_summary_fn=None,
                        recommend_mode='prob', mu=None, upgrades=None, upg_params=None):
     """构建 predict_match 的最终返回 dict。
@@ -102,14 +102,12 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     hhad_wdl_str = ('/'.join(f"{v}" for v in scores['hhad_wdl'])
                     if scores.get('hhad_wdl') else None)
 
-    # ===== Pro 3.0: Kelly公式 (四分之一Kelly) =====
     _hhad_ok_out = bool(hhad_final_probs) and hhad_final_idx is not None
-    p_for_had_dir = had_probs[had_min_idx]
-    p_for_hhad_dir = hhad_final_probs[hhad_final_idx] if _hhad_ok_out else None
+    # 赔率水位仅用于概率去水/SWOT 后跨玩法同步, 不作为仓位或收益指标
     _had_pool_margin = pool_margin_fn([had['h'], had['d'], had['a']]) if _had_odds_ok else None
     _hhad_pool_margin = pool_margin_fn([hhad['h'], hhad['d'], hhad['a']]) if _hhad_odds_ok else None
 
-    # ===== Pro 3.9: 跨玩法价值分析 (概率优先, EV仅参考) =====
+    # ===== Pro 3.9: 跨玩法方向分析 (概率优先) =====
     cross_market = cross_market_fn(
         had_probs, had, hhad_final_probs, hhad, handicap, lam_h, lam_a,
         mode=recommend_mode, difficulty=difficulty,
@@ -117,7 +115,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         hhad_primary_idx=hhad_final_idx, had_open=had_open
     )
 
-    # ===== Ultra 6.5: 竞彩固定奖金 EV 价值分析 =====
+    # ===== 竞彩固定奖金玩法: 输出概率/赔率/水位 (不含收益指标) =====
     sporttery_pools = None
     bonus = sp.get('sporttery_bonus')
     if bonus:
@@ -129,9 +127,8 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
                 label = f"{int(k)}球" if int(k) < 7 else "7+球"
                 p = total_goals_pred['probs'].get(label, 0)
                 if p > 0.01:
-                    ev_pct = round((p * o - 1) * 100, 1)
                     tg_picks.append({'option': label, 'odds': o, 'prob': round(p * 100, 1),
-                                     'ev_pct': ev_pct, 'margin': round(tg_margin * 100, 1)})
+                                     'margin': round(tg_margin * 100, 1)})
             tg_picks.sort(key=lambda x: x['prob'], reverse=True)
             if tg_picks:
                 sporttery_pools['ttg'] = tg_picks[:3]
@@ -141,9 +138,8 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             for name, o in bonus['hafu'].items():
                 p = half_full['probs'].get(name, 0)
                 if p > 0.01:
-                    ev_pct = round((p * o - 1) * 100, 1)
                     hf_picks.append({'option': name, 'odds': o, 'prob': round(p * 100, 1),
-                                     'ev_pct': ev_pct, 'margin': round(hf_margin * 100, 1)})
+                                     'margin': round(hf_margin * 100, 1)})
             hf_picks.sort(key=lambda x: x['prob'], reverse=True)
             if hf_picks:
                 sporttery_pools['hafu'] = hf_picks[:3]
@@ -153,10 +149,8 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             for s, pct in scores['top5_raw']:
                 o = bonus['crs'].get(s)
                 if o:
-                    p = pct / 100.0
-                    ev_pct = round((p * o - 1) * 100, 1)
                     crs_picks.append({'option': s, 'odds': o, 'prob': pct,
-                                      'ev_pct': ev_pct, 'margin': round(crs_margin * 100, 1)})
+                                      'margin': round(crs_margin * 100, 1)})
             crs_picks.sort(key=lambda x: x['prob'], reverse=True)
             if crs_picks:
                 sporttery_pools['crs'] = crs_picks[:3]
@@ -294,16 +288,9 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         # λ 冲突 A/B: 影子下游原始结果 + Poisson 星级诊断 (仅冲突时非 None)
         'shadow': ctx.get('shadow'),
         'diagnostics': ctx.get('diagnostics'),
-        'kelly': {
-            'HAD': dict(kelly_fn(p_for_had_dir, odds, _had_pool_margin),
-                        pool_margin=round(_had_pool_margin, 6))
-                   if (had_open and odds and _had_odds_ok)
-                   else {'stake_pct': None, 'ev': None, 'value': None},
-            'HHAD': dict(kelly_fn(p_for_hhad_dir, hhad_odds_val, _hhad_pool_margin),
-                         pool_margin=round(_hhad_pool_margin, 6))
-                    if (_hhad_ok_out and hhad_odds_val and hhad_odds_val > 0
-                        and _hhad_odds_ok)
-                    else {'stake_pct': None, 'ev': None, 'value': None},
+        'market_margins': {
+            'HAD': round(_had_pool_margin, 6) if _had_pool_margin is not None else None,
+            'HHAD': round(_hhad_pool_margin, 6) if _hhad_pool_margin is not None else None,
         },
         'data_quality': dq,
         'difficulty': difficulty,

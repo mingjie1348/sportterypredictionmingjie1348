@@ -252,26 +252,6 @@ def test_verification_keeps_undetermined_primary_hit_as_none():
         assert verified['pb_hit'] is None
 
 
-def test_legacy_four_tier_market_is_not_pdf_primary_market():
-    from verification.core import verify_bet_guide
-
-    guide = verify_bet_guide({
-        'meta': {'league': 'Test'},
-        'prediction': {
-            'HAD': {'had_open': True, 'p': '45%/35%/20%', 'dir': '胜'},
-            'HHAD': {'handicap': 1, 'dir': '受让胜'},
-            'cross_market': {'primary_bet': {'market': 'HAD', 'option': 'HAD胜'}},
-        },
-    }, {'had_result': '平', 'hhad_result': '让胜'})
-
-    assert guide['level'] == 'cover'
-    assert guide['guide_market'] == 'HHAD'
-    assert guide['primary_market'] == 'HAD'
-    assert guide['guide_source'] == 'legacy_four_tier'
-    assert guide['hit'] is True
-    assert guide['primary_hit'] is False
-
-
 @pytest.mark.parametrize(('value', 'expected'), [
     (None, None), (0, None), (-1.0, None), ('bad', None),
     (float('inf'), None), (True, None), ('2.50', 2.5), (3, 3.0),
@@ -281,27 +261,6 @@ def test_odds_normalization_rejects_missing_and_invalid_values(value, expected):
 
     assert normalize_odds(value) == expected
     assert format_odds_display(value) == (f'@{value}' if expected is not None else '赔率缺失')
-
-
-def test_verification_roi_requires_odds_and_determined_result():
-    from verification.core import calculate_roi
-
-    assert calculate_roi({'pred_had_odds': None, 'had_hit': True}) == {
-        'bet': None, 'return': None, 'roi': None, 'profitable': None}
-    assert calculate_roi({'pred_had_odds': 2.0, 'had_hit': None}) == {
-        'bet': None, 'return': None, 'roi': None, 'profitable': None}
-    assert calculate_roi({'pred_had_odds': 2.0, 'had_hit': True})['roi'] == 100.0
-    assert calculate_roi({'pred_had_odds': 2.0, 'had_hit': False})['roi'] == -100.0
-
-
-def test_kelly_verification_skips_unavailable_stake():
-    from verification.stats import verify_kelly_bets
-
-    rows = [{
-        'pred_had_odds': 2.0, 'had_hit': True,
-        'prediction': {'kelly': {'HAD': {'stake_pct': None, 'ev': None, 'value': None}}},
-    }]
-    assert verify_kelly_bets(rows) is None
 
 
 def test_high_confidence_feedback_rejects_malformed_star_text():
@@ -358,9 +317,8 @@ def test_swot_cup_cap_advice_matches_actual_half_star_cap(tmp_path, monkeypatch)
     assert '杯赛惩罚封顶★★★½' in result['swot']['fusion_advice']
 
 
-def test_swot_syncs_had_probability_metadata_and_kelly():
+def test_swot_syncs_had_probability_metadata_and_margins():
     import swot_fusion_v3 as swot
-    from engine.math import kelly_criterion
 
     result = {
         'HAD': {
@@ -369,11 +327,10 @@ def test_swot_syncs_had_probability_metadata_and_kelly():
             'prob_argmax_prob': 45.0, 'dir_matches_prob_argmax': False,
             'dir_reason': '旧口径', 'market_first': {'policies': ['市场锚λ=0.5']},
         },
-        'kelly': {'HAD': {'stake_pct': 1.0, 'ev': 2.0, 'value': True,
-                          'pool_margin': 0.08}},
+        'market_margins': {'HAD': 0.08, 'HHAD': 0.07},
         'cross_market': {'primary_bet': {
             'market': 'HAD', 'option': 'HAD胜', 'prob': 45.0,
-            'odds': 2.2, 'ev_pct': -1.0, 'kelly_pct': 1.0, 'value': True,
+            'odds': 2.2,
         }},
     }
     swot._sync_had_after_swot(result, [0.20, 0.30, 0.50], '负')
@@ -384,23 +341,14 @@ def test_swot_syncs_had_probability_metadata_and_kelly():
     assert had['prob_argmax_prob'] == 50.0
     assert had['dir_matches_prob_argmax'] is True
     assert had['dir_reason'] is None
-    expected = dict(kelly_criterion(0.50, 2.2, 0.08), pool_margin=0.08)
-    assert result['kelly']['HAD'] == expected
     primary = result['cross_market']['primary_bet']
     assert primary['option'] == 'HAD负'
     assert primary['prob'] == 50.0
-    assert primary['ev_pct'] == 10.0
     assert primary['swot_pre']['option'] == 'HAD胜'
 
     had['odds'] = None
     swot._sync_had_after_swot(result, [0.20, 0.30, 0.50], '负')
-    assert result['kelly']['HAD']['stake_pct'] is None
-    assert result['kelly']['HAD']['ev'] is None
-    assert result['kelly']['HAD']['value'] is None
-    assert '不沿用旧Kelly' in result['kelly']['HAD']['note']
     assert primary['odds'] is None
-    assert primary['ev_pct'] is None
-    assert primary['value'] is None
     assert '不沿用旧赔率' in primary['odds_note']
 
 
@@ -413,8 +361,7 @@ def test_swot_without_data_still_syncs_had_metadata(tmp_path, monkeypatch):
         'results': {'A': {
             'HAD': {'dir': '负', 'odds': 2.2, 'had_open': True,
                     'p': '50%/30%/20%', 'conf_hit_rate': 45.0},
-            'kelly': {'HAD': {'stake_pct': 1.0, 'ev': 2.0, 'value': True,
-                              'pool_margin': 0.08}},
+            'market_margins': {'HAD': 0.08},
             'cross_market': {'primary_bet': {
                 'market': 'HAD', 'option': 'HAD胜', 'prob': 50.0, 'odds': 2.2,
             }},
@@ -458,10 +405,7 @@ def _swot_cross_market_result(had_probs, hhad_probs, hhad_primary_idx=0,
             'argmax_dir': ('让胜', '让平', '让负')[max(range(3), key=lambda i: hhad_probs[i])],
             'draw_coverage': hhad_primary_idx != max(range(3), key=lambda i: hhad_probs[i]),
         },
-        'kelly': {
-            'HAD': {'pool_margin': margins['HAD']},
-            'HHAD': {'pool_margin': margins['HHAD']},
-        },
+        'market_margins': margins,
         'lam': '1.6/1.1',
         'cross_market': cross,
     }
@@ -489,10 +433,9 @@ def test_swot_probability_shift_refreshes_all_cross_market_summaries():
     assert primary['market'] == 'HAD'
     assert primary['option'] == 'HAD负'
     assert primary['prob'] == 50.0
-    assert primary['ev_pct'] == 40.0
     assert primary['swot_pre']['option'] == 'HAD胜'
     assert cross['top3'][0] == {
-        'opt': 'HAD平负双选', 'mkt': 'HAD双选', 'prob': 80.0, 'odds': 3.06, 'ev': 22.5,
+        'opt': 'HAD平负双选', 'mkt': 'HAD双选', 'prob': 80.0, 'odds': 3.06,
     }
     assert cross['wdl_picks'] == [
         {'market': 'HAD', 'option': 'HAD负', 'prob': 50.0},
@@ -502,9 +445,8 @@ def test_swot_probability_shift_refreshes_all_cross_market_summaries():
     assert cross['double_recommend']['option'] == 'HAD平负双选'
     assert cross['double_recommend']['prob'] == 80.0
     assert cross['draw_attention']['prob'] == 30.0
-    assert cross['draw_attention']['ev_pct'] == 5.0
-    assert '主推HAD负@2.8(P=50.0%,EV=40.0%)' in cross['insight']
-    assert 'HAD平负双选@3.06(P=80.0%,EV=22.5%' in cross['insight']
+    assert '主推HAD负@2.8(P=50.0%)' in cross['insight']
+    assert 'HAD平负双选@3.06(P=80.0%' in cross['insight']
     assert cross['pass_risk'] == old_risk
     assert cross['margin_dist'] == old_margin
 
@@ -560,7 +502,7 @@ def test_swot_refresh_uses_hhad_draw_coverage_and_preserves_primary_market():
         {'market': 'HAD', 'option': 'HAD胜', 'prob': 55.0},
         {'market': 'HHAD', 'option': 'HHAD让胜', 'prob': 50.0},
     ]
-    assert '主推HHAD让平@4.0(P=32.0%,EV=28.0%)' in cross['insight']
+    assert '主推HHAD让平@4.0(P=32.0%)' in cross['insight']
 
 
 def test_swot_refresh_preserves_market_anchor_had_primary():
@@ -585,7 +527,7 @@ def test_swot_refresh_preserves_market_anchor_had_primary():
     assert '主推HAD胜@2.0(P=30.0%' in cross['insight']
 
 
-def test_swot_refresh_keeps_missing_odds_and_ev_as_none():
+def test_swot_refresh_keeps_missing_odds_as_none():
     import swot_fusion_v3 as swot
 
     result = _swot_cross_market_result([0.45, 0.30, 0.25], [0.40, 0.30, 0.30])
@@ -599,15 +541,9 @@ def test_swot_refresh_keeps_missing_odds_and_ev_as_none():
 
     cross = result['cross_market']
     assert cross['primary_bet']['odds'] is None
-    assert cross['primary_bet']['ev_pct'] is None
-    assert cross['primary_bet']['kelly_pct'] is None
     assert cross['double_recommend']['odds'] is None
-    assert cross['double_recommend']['ev_pct'] is None
     assert cross['draw_attention']['odds'] is None
-    assert cross['draw_attention']['ev_pct'] is None
-    assert result['kelly']['HAD']['stake_pct'] is None
     assert '赔率缺失' in cross['insight']
-    assert 'EV=—' in cross['insight']
 
 
 def test_swot_without_data_does_not_refresh_cross_market_rankings(tmp_path, monkeypatch):
@@ -631,7 +567,7 @@ def test_swot_without_data_does_not_refresh_cross_market_rankings(tmp_path, monk
                 'draw_window_hhad_priority', 'double_recommend', 'double_parallel_output',
                 'pure_direction_bet', 'pass_risk', 'margin_dist', 'insight', 'market_inputs'):
         assert after[key] == before[key]
-    for key in ('market', 'option', 'prob', 'odds', 'ev_pct'):
+    for key in ('market', 'option', 'prob', 'odds'):
         assert after['primary_bet'][key] == before['primary_bet'][key]
     assert fused['HAD']['p'] == result['HAD']['p']
     assert fused['HAD']['dir'] == result['HAD']['dir']
@@ -749,18 +685,14 @@ def test_calibration_slope_intercept_converges_on_well_behaved_pairs():
     assert result['slope_se'] > 0
 
 
-def test_primary_roi_uses_saved_option_odds():
-    from verification.stats import betting_roi_analysis, primary_direction_analysis
+def test_primary_direction_uses_saved_option_odds_for_implied_probability():
+    from verification.stats import primary_direction_analysis
 
     rows = [{
         'pb_market': 'HHAD', 'pb_option': 'HHAD让平', 'pb_odds': 2.5,
         'primary_hit': True, 'actual_hhad': '让平',
         'pred_hhad_odds': 1.7, 'pred_had_odds': 3.0,
     }]
-    roi = betting_roi_analysis(rows, n_bootstrap=20)
-    assert roi['primary']['n'] == 1
-    assert roi['primary']['avg_odds'] == 2.5
-    assert roi['primary']['net'] == 1.5
     primary = primary_direction_analysis(rows)
     assert primary['calibration'][0]['avg_odds'] == 2.5
     assert primary['calibration'][0]['implied'] == 0.4
@@ -785,47 +717,15 @@ def test_primary_direction_analysis_uses_recomputed_option_hits():
     assert result['calibration'][0]['hits'] == 9
 
 
-def test_primary_roi_recomputes_stale_hits_and_recovers_missing_hits():
-    from verification.stats import betting_roi_analysis
-
-    rows = [
-        {'primary_market': 'HAD', 'pb_option': 'HAD胜', 'pb_odds': 2.0,
-         'primary_hit': True, 'actual_had': '负', 'match_date': '2026-01-01'},
-        {'primary_market': 'HHAD', 'pb_option': 'HHAD受让平', 'pb_odds': 2.0,
-         'primary_hit': None, 'actual_hhad': '让平', 'match_date': '2026-01-01'},
-        {'primary_market': 'HAD', 'pb_option': 'HAD胜', 'pb_odds': 2.0,
-         'primary_hit': True, 'actual_had': None, 'match_date': '2026-01-01'},
-    ]
-    roi = betting_roi_analysis(rows, n_bootstrap=20)
-    assert roi['primary']['n'] == 2
-    assert roi['primary']['hits'] == 1
-    assert roi['primary']['net'] == 0.0
-    assert roi['primary']['roi'] == 0.0
-    assert roi['primary']['roi_ci95'] is None
-    assert roi['primary']['n_days'] == 1
-
-
-def test_primary_roi_requires_saved_option_odds():
-    from verification.stats import betting_roi_analysis, primary_direction_analysis
+def test_primary_direction_requires_saved_option_odds_for_calibration():
+    from verification.stats import primary_direction_analysis
 
     row = {'primary_market': 'HHAD', 'pb_option': 'HHAD让平',
            'primary_hit': True, 'actual_hhad': '让平', 'pb_odds': None,
            'pred_hhad_odds': 2.5}
-    assert betting_roi_analysis([row], n_bootstrap=20)['primary'] == {'available': False}
     direction = primary_direction_analysis([row])
     assert direction['primary']['n'] == 1
     assert direction['calibration'] == []
-
-
-def test_roi_rejects_non_finite_odds():
-    from verification.stats import betting_roi_analysis
-
-    for odds in (float('nan'), float('inf'), float('-inf')):
-        row = {'primary_market': 'HAD', 'pb_option': 'HAD胜', 'pb_odds': odds,
-               'actual_had': '胜', 'had_hit': True, 'pred_had_odds': odds}
-        result = betting_roi_analysis([row], n_bootstrap=20)
-        assert result['primary'] == {'available': False}
-        assert result['had'] == {'available': False}
 
 
 def test_primary_direction_keeps_unresolved_labels_out_of_denominator():
@@ -849,31 +749,6 @@ def test_primary_direction_keeps_unresolved_labels_out_of_denominator():
     assert result['coverage'] == round(1 / 3, 4)
 
 
-def test_primary_roi_uses_match_date_cluster_bootstrap():
-    from verification.stats import betting_roi_analysis
-
-    rows = []
-    for day in range(10):
-        hit = day < 9
-        for index in range(10):
-            rows.append({
-                'primary_market': 'HAD', 'primary_bet': '胜',
-                'pb_odds': 1.5 if hit else 2.0, 'primary_hit': hit,
-                'actual_had': '胜' if hit else '负',
-                'match_date': f'2026-01-{day + 1:02d}',
-                'verify_date': f'2026-01-{day + 1:02d}',
-                'key': f'{day}-{index}',
-            })
-    roi = betting_roi_analysis(rows, n_bootstrap=1000, seed=42)['primary']
-    assert roi['n'] == 100 and roi['hits'] == 90
-    assert roi['roi'] == 0.35
-    assert roi['n_days'] == 10
-    assert roi['roi_ci_method'] == 'match_date_cluster_bootstrap'
-    lo, hi = roi['roi_ci95']
-    assert lo <= 0.1 and hi >= 0.45
-    assert hi - lo > 0.3
-
-
 def test_result_parser_preserves_only_valid_match_date():
     from data.sporttery import parse_result
 
@@ -881,31 +756,6 @@ def test_result_parser_preserves_only_valid_match_date():
     assert parse_result(base)['match_date'] == '2026-11-28'
     assert parse_result(base | {'matchDate': 'bad'})['match_date'] is None
     assert parse_result(base | {'matchDate': None})['match_date'] is None
-
-
-def test_primary_roi_clusters_by_actual_match_date():
-    from verification.stats import betting_roi_analysis
-
-    rows = []
-    for index, match_date in enumerate((
-            '2026-01-01', '2026-01-01', '2026-01-02', '2026-01-02')):
-        rows.append({
-            'primary_market': 'HAD', 'primary_bet': '胜',
-            'pb_odds': 2.0, 'primary_hit': True, 'actual_had': '胜',
-            'match_date': match_date, 'verify_date': '2026-01-03',
-            'key': str(index),
-        })
-    roi = betting_roi_analysis(rows, n_bootstrap=100, seed=42)['primary']
-    assert roi['n_days'] == 2
-    assert roi['roi_ci95'] is not None
-
-
-def test_verify_kelly_bets_skips_undetermined_hits():
-    from verification.stats import verify_kelly_bets
-
-    row = {'key': 'A', 'pred_had_odds': 2.0, 'had_hit': None,
-           'prediction': {'kelly': {'HAD': {'value': True, 'stake_pct': 5.0}}}}
-    assert verify_kelly_bets([row]) is None
 
 
 def test_recalibration_uses_latest_runs_and_excludes_unresolved_hits(tmp_path, monkeypatch):
@@ -1042,7 +892,7 @@ def test_recalibration_promotes_only_after_validation_and_can_rollback(tmp_path,
     assert json.loads(output.read_text(encoding='utf-8')) == incumbent
 
 
-def test_report_uses_primary_three_state_and_labels_had_roi():
+def test_report_uses_primary_three_state():
     from verification.lessons import generate_lessons
 
     base = {
@@ -1102,29 +952,6 @@ def test_lessons_exclude_unresolved_groups_and_keep_hhad_only_primary():
     assert '总进球分析: 场均2.0球, 大2.5球 0场, 小2.5球 1场' in lessons
     assert '主推命中率: 1/1 = 100%' in lessons
     assert '另有 1 场不可判定' in lessons
-
-
-def test_guide_vs_primary_recomputes_saved_options():
-    import sqlite3
-    from scripts.shadow_ab import guide_vs_primary
-
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
-    conn.execute('''CREATE TABLE verify_history (
-        verify_date TEXT, match_key TEXT, guide_hit INTEGER, guide_level TEXT,
-        primary_market TEXT, primary_bet TEXT, pb_option TEXT,
-        actual_had TEXT, actual_hhad TEXT, run_id TEXT)''')
-    conn.execute('''CREATE TABLE verify_stats (
-        id INTEGER PRIMARY KEY, verify_date TEXT, run_id TEXT, verified_at TEXT)''')
-    conn.executemany('INSERT INTO verify_history VALUES (?,?,?,?,?,?,?,?,?,?)', [
-        ('2026-01-01', 'A', 1, 'single', 'HHAD', '让平', 'HHAD受让平', None, '让平', None),
-        ('2026-01-01', 'B', 0, 'single', 'HAD', '胜', 'HAD胜', '负', None, None),
-        ('2026-01-01', 'C', 1, 'single', 'HAD', '胜', 'HAD胜', None, None, None),
-    ])
-    stat = guide_vs_primary(conn, 2)
-    conn.close()
-    assert stat['n'] == 2
-    assert stat['a_hits'] == 1 and stat['b_hits'] == 1
 
 
 def test_recalibration_deployment_uses_cross_validated_logloss(monkeypatch):

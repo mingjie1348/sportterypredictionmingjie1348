@@ -112,11 +112,7 @@ export SPORTTERY_WORKSPACE=/workspace/sporttery  # 工作目录 (缺省=脚本�
   │     Phase 4: 预测引擎 (概率对标体彩玩法)
   │     Phase 5: SWOT自动获取+融合 (leisu→jsdom WAF→概率迁移)
   │     → 输出: predictions/pred_YYYYMMDD_周X.json
-  │     → 输出: pred_YYYYMMDD_周X.json (结构化预测数据)
-  │
-  └─ ③ 结构化数据汇总 (无文件报告):
-        python guide predictions/pred_YYYYMMDD_周X.json
-        → 输出: bet_guide_YYYYMMDD_周X.html
+  │             → 输出: pred_YYYYMMDD_周X.json (结构化预测数据)
 ```
 
 > 兼容旧方式: 仍可改 `v215_e2e.py` 顶部 `TARGET_WEEKDAY`/`MATCH_NUMBERS` 后直接 `python v215_e2e.py`。
@@ -205,7 +201,7 @@ AUTO_SWOT = True            # True=预测后自动获取SWOT并融合
 | Step 4 | 对赛战绩修正 | P1更新+h2h进球趋势 | 历史交锋特征 |
 | Step 5 | 盘口+动态主场优势 | λ_h, λ_a泊松参数 | 贝叶斯收缩(k=10)+联赛系数 |
 | Step 6 | Dixon-Coles泊松 | 进球/失球概率+比分Top3+大小球 | 负二项分布+DC τ修正 |
-| Step 7 | 多维交叉验证+Kelly | 置信度+EV+Kelly+数据质量 | 六维度校验 |
+| Step 7 | 多维交叉验证 | 置信度+概率+数据质量 | 六维度校验 |
 
 ### 四源概率融合
 
@@ -320,7 +316,7 @@ leisu.com使用阿里云WAF (acw_sc__v2 cookie挑战):
   "total_goals": {"main": "3球(23.5%)", "top3": "3球:23.5% 2球:18.4% 1球:14.2%"},
   "score": {"top3": "2-0:10.9 1-0:10.0 2-1:9.8", "wdl": "50.0/30.0/20.0"},
   "cross_market": {
-    "primary_bet": {"option": "HAD胜", "prob": 50.0, "odds": 1.86, "ev_pct": -7.0},
+    "primary_bet": {"option": "HAD胜", "prob": 50.0, "odds": 1.86},
     "pass_risk": {"prob": 24.0, "level": "中", "desc": "穿盘风险中等"},
     "insight": "主推HAD胜@1.86, 穿盘风险中等"
   },

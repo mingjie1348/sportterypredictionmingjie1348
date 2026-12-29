@@ -130,16 +130,16 @@ def test_predict_missing_handicap_skips_hhad():
     result = _run(make_sp(with_goal_line=False))
     assert result["HHAD"]["handicap"] is None
     assert result["HHAD"]["conf"] is None
-    assert result["kelly"]["HHAD"] == {'stake_pct': None, 'ev': None, 'value': None}
+    assert "kelly" not in result
 
 
-def test_predict_unopened_had_keeps_missing_conf_and_kelly_as_none():
+def test_predict_unopened_had_keeps_missing_conf_and_margins_as_none():
     sp = make_sp()
     sp["HAD"] = {"h": None, "d": None, "a": None}
     result = _run(sp)
     assert result["HAD"]["had_open"] is False
     assert result["HAD"]["conf"] is None
-    assert result["kelly"]["HAD"] == {'stake_pct': None, 'ev': None, 'value': None}
+    assert result["market_margins"]["HAD"] is None
 
 
 def test_golden_snapshot(sp_normal, runtime):

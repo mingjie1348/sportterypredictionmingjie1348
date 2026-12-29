@@ -291,7 +291,7 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         had_conf_score = min(had_conf_score, _hc_odds_cap)
         notes.append(f"[回归] 高赔{odds:.2f}>2.5价值陷阱(命中率16.7%), 置信度封顶{format_stars(_hc_odds_cap)}")
 
-    # Ultra 11.12: 深度因子分析ROI修正 —— 统一「先加星、后封顶」
+    # 深度因子热度护栏 —— 统一「基于加星前分数判定封顶」
     # 封顶条件一律基于加星前的分数判定 (_pre_factor), 避免黄金窗口把 3.5★
     # 推过 4.0★ 阈值反而触发更重的 2.5★ 热量陷阱 (加星反降星);
     # 加码后再统一受 _had_cap 约束, 不得突破任何热度封顶。

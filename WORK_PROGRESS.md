@@ -91,7 +91,6 @@ python v215_verify.py "2026-07-26 201,202,203,204"
 | 文件 | 功能 |
 |------|------|
 | `JINGCAI_RULES.md` | 竞彩官方规则知识库: 六大玩法/投注方式/32种M串N组合表/奖金计算/封顶与限额 |
-| `msn_simulator.py` | M串N容错过关模拟器: 32种官方组合枚举+泊松二项分布DP, 输出各组合中奖概率/期望盈亏/ROI (用法: `python msn_simulator.py predictions\pred_xxx.json`) |
 | `swot_auto.py` | SWOT全自动: leisu guide发现→队名匹配→批量获取→stats备用兜底→写swot_data_refreshed.json |
 | `leisu_session.py` | leisu会话工具: jsdom WAF自动求解 + 页面获取 |
 | `solve_waf_jsdom_v2.js` | 阿里云WAF acw_sc__v2 求解器 (jsdom, 需 `npm install jsdom`, 通用) |

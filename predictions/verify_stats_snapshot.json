@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T14:50:57+00:00",
+  "generated_at": "2026-12-29T18:40:44+00:00",
   "source": "regression.db.verify_stats",
   "rows": [
     {
@@ -8,9 +8,7 @@
       "has_pred": 4,
       "had_rate": 33.3,
       "hhad_rate": 75.0,
-      "roi": -51.0,
       "rps": 0.1372,
-      "guide_rate": 50.0,
       "primary_rate": 25.0,
       "brier": 0.6429
     },
@@ -20,9 +18,7 @@
       "has_pred": 6,
       "had_rate": 83.3,
       "hhad_rate": 0.0,
-      "roi": 41.17,
       "rps": 0.1495,
-      "guide_rate": 83.3,
       "primary_rate": 83.3,
       "brier": 0.4686
     },
@@ -32,9 +28,7 @@
       "has_pred": 17,
       "had_rate": 35.3,
       "hhad_rate": 29.4,
-      "roi": -33.82,
       "rps": 0.2545,
-      "guide_rate": 43.8,
       "primary_rate": 23.5,
       "brier": 0.7551
     },
@@ -44,9 +38,7 @@
       "has_pred": 3,
       "had_rate": 50.0,
       "hhad_rate": 66.7,
-      "roi": -34.0,
       "rps": 0.2454,
-      "guide_rate": 33.3,
       "primary_rate": 33.3,
       "brier": 0.5446
     },
@@ -56,9 +48,7 @@
       "has_pred": 5,
       "had_rate": 50.0,
       "hhad_rate": 60.0,
-      "roi": -22.0,
       "rps": 0.2462,
-      "guide_rate": 60.0,
       "primary_rate": 60.0,
       "brier": 0.5569
     },
@@ -68,9 +58,7 @@
       "has_pred": 15,
       "had_rate": 60.0,
       "hhad_rate": 53.3,
-      "roi": 2.33,
       "rps": 0.1705,
-      "guide_rate": 46.7,
       "primary_rate": 73.3,
       "brier": 0.5325
     },
@@ -80,9 +68,7 @@
       "has_pred": 5,
       "had_rate": 60.0,
       "hhad_rate": 40.0,
-      "roi": 5.2,
       "rps": 0.1977,
-      "guide_rate": 100.0,
       "primary_rate": 80.0,
       "brier": 0.5473
     },
@@ -92,9 +78,7 @@
       "has_pred": 10,
       "had_rate": 55.6,
       "hhad_rate": 50.0,
-      "roi": -13.44,
       "rps": 0.1518,
-      "guide_rate": 70.0,
       "primary_rate": 60.0,
       "brier": 0.5232
     },
@@ -104,9 +88,7 @@
       "has_pred": 4,
       "had_rate": 50.0,
       "hhad_rate": 25.0,
-      "roi": -14.75,
       "rps": 0.2233,
-      "guide_rate": 25.0,
       "primary_rate": 25.0,
       "brier": 0.6151
     },
@@ -116,9 +98,7 @@
       "has_pred": 22,
       "had_rate": 59.1,
       "hhad_rate": 31.8,
-      "roi": -1.18,
       "rps": 0.1994,
-      "guide_rate": 45.5,
       "primary_rate": 63.6,
       "brier": 0.5859
     },
@@ -128,9 +108,7 @@
       "has_pred": 10,
       "had_rate": 10.0,
       "hhad_rate": 40.0,
-      "roi": -79.4,
       "rps": 0.3108,
-      "guide_rate": 40.0,
       "primary_rate": 30.0,
       "brier": 0.8564
     },
@@ -140,9 +118,7 @@
       "has_pred": 12,
       "had_rate": 80.0,
       "hhad_rate": 41.7,
-      "roi": 29.8,
       "rps": 0.1998,
-      "guide_rate": 75.0,
       "primary_rate": 58.3,
       "brier": 0.4527
     },
@@ -152,9 +128,7 @@
       "has_pred": 11,
       "had_rate": 66.7,
       "hhad_rate": 36.4,
-      "roi": 0.44,
       "rps": 0.184,
-      "guide_rate": 54.5,
       "primary_rate": 63.6,
       "brier": 0.5433
     },
@@ -164,9 +138,7 @@
       "has_pred": 17,
       "had_rate": 43.8,
       "hhad_rate": 35.3,
-      "roi": -35.19,
       "rps": 0.2127,
-      "guide_rate": 52.9,
       "primary_rate": 41.2,
       "brier": 0.6149
     },
@@ -176,9 +148,7 @@
       "has_pred": 16,
       "had_rate": 50.0,
       "hhad_rate": 43.8,
-      "roi": -23.93,
       "rps": 0.2142,
-      "guide_rate": 43.8,
       "primary_rate": 50.0,
       "brier": 0.592
     },
@@ -188,9 +158,7 @@
       "has_pred": 18,
       "had_rate": 61.1,
       "hhad_rate": 38.9,
-      "roi": -1.06,
       "rps": 0.175,
-      "guide_rate": 55.6,
       "primary_rate": 50.0,
       "brier": 0.5845
     },
@@ -200,9 +168,7 @@
       "has_pred": 12,
       "had_rate": 27.3,
       "hhad_rate": 66.7,
-      "roi": -50.18,
       "rps": 0.3208,
-      "guide_rate": 33.3,
       "primary_rate": 50.0,
       "brier": 0.807
     },
@@ -212,9 +178,7 @@
       "has_pred": 8,
       "had_rate": 37.5,
       "hhad_rate": 50.0,
-      "roi": -43.5,
       "rps": 0.192,
-      "guide_rate": 87.5,
       "primary_rate": 87.5,
       "brier": 0.581
     },
@@ -224,9 +188,7 @@
       "has_pred": 4,
       "had_rate": 75.0,
       "hhad_rate": 25.0,
-      "roi": 13.0,
       "rps": 0.1104,
-      "guide_rate": 100.0,
       "primary_rate": 100.0,
       "brier": 0.3919
     },
@@ -236,9 +198,7 @@
       "has_pred": 8,
       "had_rate": 50.0,
       "hhad_rate": 37.5,
-      "roi": -14.38,
       "rps": 0.1936,
-      "guide_rate": 57.1,
       "primary_rate": 50.0,
       "brier": 0.6231
     },
@@ -248,9 +208,7 @@
       "has_pred": 8,
       "had_rate": 87.5,
       "hhad_rate": 37.5,
-      "roi": 26.88,
       "rps": 0.1067,
-      "guide_rate": 87.5,
       "primary_rate": 87.5,
       "brier": 0.3344
     },
@@ -260,9 +218,7 @@
       "has_pred": 10,
       "had_rate": 44.4,
       "hhad_rate": 50.0,
-      "roi": -26.56,
       "rps": 0.1696,
-      "guide_rate": 44.4,
       "primary_rate": 70.0,
       "brier": 0.5479
     },
@@ -272,9 +228,7 @@
       "has_pred": 16,
       "had_rate": 68.8,
       "hhad_rate": 43.8,
-      "roi": 2.56,
       "rps": 0.1976,
-      "guide_rate": 60.0,
       "primary_rate": 62.5,
       "brier": 0.4768
     },
@@ -284,9 +238,7 @@
       "has_pred": 17,
       "had_rate": 66.7,
       "hhad_rate": 29.4,
-      "roi": 0.71,
       "rps": 0.1532,
-      "guide_rate": 58.8,
       "primary_rate": 70.6,
       "brier": 0.4617
     },
@@ -296,9 +248,7 @@
       "has_pred": 6,
       "had_rate": 80.0,
       "hhad_rate": 16.7,
-      "roi": 12.8,
       "rps": 0.0852,
-      "guide_rate": 66.7,
       "primary_rate": 83.3,
       "brier": 0.3188
     },
@@ -308,9 +258,7 @@
       "has_pred": 6,
       "had_rate": 66.7,
       "hhad_rate": 33.3,
-      "roi": 29.83,
       "rps": 0.2794,
-      "guide_rate": 83.3,
       "primary_rate": 50.0,
       "brier": 0.2892
     },
@@ -320,9 +268,7 @@
       "has_pred": 2,
       "had_rate": 50.0,
       "hhad_rate": 50.0,
-      "roi": -19.5,
       "rps": 0.1953,
-      "guide_rate": 100.0,
       "primary_rate": 100.0,
       "brier": 0.4538
     },
@@ -332,9 +278,7 @@
       "has_pred": 30,
       "had_rate": 56.7,
       "hhad_rate": 33.3,
-      "roi": -12.23,
       "rps": 0.1791,
-      "guide_rate": 56.7,
       "primary_rate": 63.3,
       "brier": 0.302
     },
@@ -344,9 +288,7 @@
       "has_pred": 25,
       "had_rate": 45.8,
       "hhad_rate": 60.0,
-      "roi": -30.88,
       "rps": 0.1796,
-      "guide_rate": 65.2,
       "primary_rate": 64.0,
       "brier": 0.2133
     },
@@ -356,9 +298,7 @@
       "has_pred": 1,
       "had_rate": 100.0,
       "hhad_rate": 100.0,
-      "roi": 39.0,
       "rps": 0.0642,
-      "guide_rate": 100.0,
       "primary_rate": 100.0,
       "brier": 0.1646
     },
@@ -368,9 +308,7 @@
       "has_pred": 13,
       "had_rate": 41.7,
       "hhad_rate": 30.8,
-      "roi": -45.17,
       "rps": 0.2999,
-      "guide_rate": 53.8,
       "primary_rate": 53.8,
       "brier": 0.7343
     },
@@ -380,9 +318,7 @@
       "has_pred": 12,
       "had_rate": 58.3,
       "hhad_rate": 41.7,
-      "roi": -15.75,
       "rps": 0.1725,
-      "guide_rate": 58.3,
       "primary_rate": 58.3,
       "brier": 0.5176
     },
@@ -392,9 +328,7 @@
       "has_pred": 13,
       "had_rate": 76.9,
       "hhad_rate": 46.2,
-      "roi": 27.77,
       "rps": 0.1891,
-      "guide_rate": 76.9,
       "primary_rate": 76.9,
       "brier": 0.3837
     },
@@ -404,9 +338,7 @@
       "has_pred": 20,
       "had_rate": 75.0,
       "hhad_rate": 35.0,
-      "roi": 40.63,
       "rps": 0.1961,
-      "guide_rate": 63.2,
       "primary_rate": 65.0,
       "brier": 0.2291
     },
@@ -416,9 +348,7 @@
       "has_pred": 27,
       "had_rate": 37.0,
       "hhad_rate": 48.1,
-      "roi": -35.15,
       "rps": 0.266,
-      "guide_rate": 37.0,
       "primary_rate": 44.4,
       "brier": 0.2762
     }

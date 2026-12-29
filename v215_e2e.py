@@ -2248,7 +2248,7 @@ def _build_initial_summary(init_ouzhi, init_yazhi, init_daxiao):
     return s if s else None
 
 # ============================================================
-# Pro 3.0: Kelly公式 + 数据质量评分 + 动态主场优势
+# Pro 3.0: 数据质量评分 + 动态主场优势
 # ============================================================
 # ============================================================
 # Ultra 6.6: 联赛标定参数 (从历史数据自动生成, 替代经验值)
@@ -4300,13 +4300,13 @@ def main():
             # 跨玩法价值分析 (Ultra 3.0: 精简输出)
             cm = r.get('cross_market', {})
             if cm:
-                mode_label = {'prob': '命中率优先', 'ev': 'EV优先', 'hybrid': '混合'}.get(cm.get('primary_mode',''), '')
+                mode_label = '命中率优先' if cm.get('primary_mode') == 'prob' else ''
                 pb = cm.get('primary_bet', {})
                 if pb:
-                    summary_lines.append(f"    主推[{mode_label}]: {pb.get('option','')}{format_odds_display(pb.get('odds'))} P={pb.get('prob','')}% EV={pb.get('ev_pct','')}%")
+                    summary_lines.append(f"    主推[{mode_label}]: {pb.get('option','')}{format_odds_display(pb.get('odds'))} P={pb.get('prob','')}%")
                 hpb = cm.get('hhad_primary_bet', {})
                 if hpb:
-                    summary_lines.append(f"    HHAD主推: {hpb.get('option','')}{format_odds_display(hpb.get('odds'))} P={hpb.get('prob','')}% EV={hpb.get('ev_pct','')}%")
+                    summary_lines.append(f"    HHAD主推: {hpb.get('option','')}{format_odds_display(hpb.get('odds'))} P={hpb.get('prob','')}%")
                 pdb = cm.get('pure_direction_bet', {})
                 if pdb and pdb.get('option','') != (pb.get('option','') if pb else ''):
                     summary_lines.append(f"    纯方向: {pdb.get('option','')}{format_odds_display(pdb.get('odds'))} P={pdb.get('prob','')}%")
@@ -4320,16 +4320,15 @@ def main():
                 insight = cm.get('insight', '')
                 if insight:
                     summary_lines.append(f"    跨玩法: {insight}")
-            # Ultra 6.5: 竞彩固定奖金EV (官方赔率 × 模型概率)
+            # 竞彩固定奖金玩法: 仅展示概率与赔率
             sp_pools = r.get('sporttery_pools')
             if sp_pools:
                 for pool_name, label in (('ttg', '总进球'), ('hafu', '半全场'), ('crs', '比分')):
                     picks = sp_pools.get(pool_name)
                     if picks:
-                        # Ultra 11.24: picks 已按命中率(prob)排序, 展示命中率+EV仅作参考
                         best_p = picks[0]['prob']
                         flag = '✅' if best_p >= 20 else '⚠️'
-                        txt = ' | '.join(f"{p['option']}@{p['odds']} P={p['prob']}% EV={p['ev_pct']}%" for p in picks[:2])
+                        txt = ' | '.join(f"{p['option']}@{p['odds']} P={p['prob']}%" for p in picks[:2])
                         summary_lines.append(f"    竞彩{label}{flag}: {txt}")
             if sc.get('high_top3'):
                 summary_lines.append(f"    副盘口比分: {sc['high_top3']}")

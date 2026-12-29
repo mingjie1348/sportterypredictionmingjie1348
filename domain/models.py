@@ -62,7 +62,7 @@ class Prediction:
     total_goals_main: str                   # 如 "3球"
     half_full_main: str                     # 如 "胜胜"
     confidence: str                         # 星级字符串
-    primary_bet: dict                       # 四档主推
+    primary_bet: dict                       # 概率最高主推方向
     engine_version: str
     market: Market = Market.HAD
 
