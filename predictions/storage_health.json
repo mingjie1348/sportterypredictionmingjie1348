@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-29T18:41:15+00:00",
+  "generated_at": "2026-12-29T19:01:18+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -26,7 +26,7 @@
       "errors": [],
       "size_bytes": 729088,
       "journal_mode": "wal",
-      "user_version": 6,
+      "user_version": 5,
       "freelist_count": 0,
       "integrity_check": "ok",
       "foreign_key_violations": [],
@@ -36,64 +36,56 @@
           "domain": "portal",
           "version": 1,
           "name": "portal_core",
-          "checksum": "d8f599db28f5619d6cd6f0a7d01c3bbaf716e573cea94a492241b9b812b37a5b",
-          "applied_at": "2026-12-29T18:40:44+00:00"
+          "checksum": "19b20b03076ba5390e56f650dc3513fdb3a756e1a2a3292cce5c39b72c69e43c",
+          "applied_at": "2026-12-29T19:01:00+00:00"
         },
         {
           "domain": "portal",
           "version": 2,
           "name": "portal_indexes",
           "checksum": "cde39f0a2dc0704c3c9e7526fb922aa4efc2245eb857b2f050addf2bfcc0b969",
-          "applied_at": "2026-12-29T18:40:44+00:00"
+          "applied_at": "2026-12-29T19:01:00+00:00"
         },
         {
           "domain": "portal",
           "version": 3,
           "name": "portal_analytics",
           "checksum": "2b89d743bf575b668a238865f597502d002373f03efa03499bc7994eb4b92df8",
-          "applied_at": "2026-12-29T18:40:44+00:00"
+          "applied_at": "2026-12-29T19:01:00+00:00"
         },
         {
           "domain": "portal",
           "version": 4,
           "name": "portal_match_signals",
           "checksum": "82e39486cf9a6a078bf1ebc7d67aabeb86dfa323aeac49a4907f4a22d2939972",
-          "applied_at": "2026-12-29T18:40:44+00:00"
+          "applied_at": "2026-12-29T19:01:00+00:00"
         },
         {
           "domain": "portal",
           "version": 5,
           "name": "portal_hhad_star",
           "checksum": "e2cdff462213c219d88e2cb1e38ddee33e41ffd6c774e98cb80abcf0bb6d4f91",
-          "applied_at": "2026-12-29T18:40:44+00:00"
-        },
-        {
-          "domain": "portal",
-          "version": 6,
-          "name": "retire_roi_kelly_four_tier",
-          "checksum": "07a9337f6ab0869be766c5f97cf810aa9aee6f72b8ef6e97293f6d40757ac6dd",
-          "applied_at": "2026-12-29T18:40:44+00:00"
+          "applied_at": "2026-12-29T19:01:00+00:00"
         }
       ],
       "migration_audit": {
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 6,
-        "user_version": 6,
-        "expected_user_version": 6,
+        "migration_count": 5,
+        "user_version": 5,
+        "expected_user_version": 5,
         "domains": [
           {
             "domain": "portal",
             "status": "ok",
-            "current_version": 6,
+            "current_version": 5,
             "versions": [
               1,
               2,
               3,
               4,
-              5,
-              6
+              5
             ],
             "continuous": true,
             "names_valid": true,
@@ -108,8 +100,8 @@
           {
             "domain": "portal",
             "status": "ok",
-            "current_version": 6,
-            "code_version": 6
+            "current_version": 5,
+            "code_version": 5
           }
         ]
       },
@@ -201,7 +193,7 @@
         },
         {
           "name": "schema_migrations",
-          "rows": 6,
+          "rows": 5,
           "indexes": [
             {
               "name": "sqlite_autoindex_schema_migrations_1",
@@ -622,7 +614,7 @@
       "errors": [],
       "size_bytes": 1527808,
       "journal_mode": "wal",
-      "user_version": 2,
+      "user_version": 1,
       "freelist_count": 20,
       "integrity_check": "ok",
       "foreign_key_violations": [],
@@ -634,30 +626,22 @@
           "name": "query_indexes",
           "checksum": "70b2145294275de32e51d6f975b5ce360b5755dd4fd34ff72b004d6fae718538",
           "applied_at": "2026-11-25T06:24:21+00:00"
-        },
-        {
-          "domain": "verification",
-          "version": 2,
-          "name": "retire_roi_kelly_four_tier",
-          "checksum": "278a2bbf3282ff9875bf8f32b6caf3fbc07c803b831041c3c381cc22399ffb47",
-          "applied_at": "2026-12-29T18:38:34+00:00"
         }
       ],
       "migration_audit": {
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 2,
-        "user_version": 2,
-        "expected_user_version": 2,
+        "migration_count": 1,
+        "user_version": 1,
+        "expected_user_version": 1,
         "domains": [
           {
             "domain": "verification",
             "status": "ok",
-            "current_version": 2,
+            "current_version": 1,
             "versions": [
-              1,
-              2
+              1
             ],
             "continuous": true,
             "names_valid": true,
@@ -672,15 +656,15 @@
           {
             "domain": "verification",
             "status": "ok",
-            "current_version": 2,
-            "code_version": 2
+            "current_version": 1,
+            "code_version": 1
           }
         ]
       },
       "tables": [
         {
           "name": "schema_migrations",
-          "rows": 2,
+          "rows": 1,
           "indexes": [
             {
               "name": "sqlite_autoindex_schema_migrations_1",
@@ -1339,9 +1323,9 @@
       "name": "regression_20261230_024115_012314_95e368.db",
       "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261230_024115_012314_95e368.db",
       "size_bytes": 1527808,
-      "modified_at": "2026-12-30T02:41:15",
-      "age_hours": 0.0,
-      "user_version": 2,
+      "modified_at": "2026-12-30T03:00:53",
+      "age_hours": 0.01,
+      "user_version": 1,
       "integrity_check": [
         "ok"
       ],
@@ -1349,17 +1333,16 @@
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 2,
-        "user_version": 2,
-        "expected_user_version": 2,
+        "migration_count": 1,
+        "user_version": 1,
+        "expected_user_version": 1,
         "domains": [
           {
             "domain": "verification",
             "status": "ok",
-            "current_version": 2,
+            "current_version": 1,
             "versions": [
-              1,
-              2
+              1
             ],
             "continuous": true,
             "names_valid": true,
@@ -1374,15 +1357,15 @@
           {
             "domain": "verification",
             "status": "ok",
-            "current_version": 2,
-            "code_version": 2
+            "current_version": 1,
+            "code_version": 1
           }
         ]
       },
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
       "table_count": 5,
-      "row_count": 658
+      "row_count": 657
     },
     "status": "ok",
     "warnings": [],
