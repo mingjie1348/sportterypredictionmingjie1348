@@ -911,6 +911,31 @@ def test_hhad_calibration_uses_final_direction_not_argmax(monkeypatch):
     assert result['hhad']['bins'][0]['actual_rate'] == 1.0
 
 
+def test_calibration_slope_intercept_rejects_near_separation():
+    """小样本近分离时 Hessian 近奇异, 不得输出 |slope| 爆炸的伪精确值。"""
+    from verification.stats import _calibration_slope_intercept
+
+    # 高概率全中 + 低概率全错 → 完全分离, Newton 步长发散
+    pairs = [(0.90, 1)] * 6 + [(0.10, 0)] * 6
+    result = _calibration_slope_intercept(pairs)
+    if result is not None:
+        assert result['converged'] is True
+        assert abs(result['slope']) <= 10.0
+        assert result['slope_se'] > 0
+
+
+def test_calibration_slope_intercept_converges_on_well_behaved_pairs():
+    from verification.stats import _calibration_slope_intercept
+
+    pairs = [(0.65, 1), (0.65, 0), (0.60, 1), (0.60, 1),
+             (0.55, 1), (0.55, 0), (0.45, 0), (0.45, 1),
+             (0.40, 0), (0.40, 0), (0.35, 1), (0.35, 0)]
+    result = _calibration_slope_intercept(pairs)
+    assert result is not None and result['converged'] is True
+    assert 0.0 < result['slope'] < 5.0
+    assert result['slope_se'] > 0
+
+
 def test_primary_roi_uses_saved_option_odds():
     from verification.stats import betting_roi_analysis, primary_direction_analysis
 

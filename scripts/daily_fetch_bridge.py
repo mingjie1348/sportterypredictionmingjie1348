@@ -111,6 +111,10 @@ def _execute(args, py):
     # 4. 重建统一库并导出结构化快照
     run([py, str(ROOT / 'scripts' / 'portal_db.py'), '--build'], '重建 portal.db')
 
+    # 4.5 校准周期门控评估: 每 7 天评估一次 recalibrate_model, 仅通过留出检验才
+    #     晋升生产参数; 非到期日直接跳过, 失败也不阻断取数与部署。
+    run([py, str(ROOT / 'scripts' / 'calibration_cycle.py'), '--run'], '校准周期门控评估')
+
     # 5. 推送白名单数据到 main → 触发 GitHub Actions 自动部署
     cmd = [py, str(ROOT / 'scripts' / 'publish_site.py')]
     if args.dry_run:

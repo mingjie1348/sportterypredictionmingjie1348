@@ -1,0 +1,17 @@
+{
+ "schema": "calibration.cycle.v1",
+ "last_evaluated_at": "2026-12-29T18:13:30",
+ "last_attempt_at": "2026-12-29T18:13:30",
+ "last_status": "insufficient_data",
+ "last_exit_code": 0,
+ "production_changed": false,
+ "interval_days": 7,
+ "history": [
+  {
+   "evaluated_at": "2026-12-29T18:13:30",
+   "status": "insufficient_data",
+   "exit_code": 0,
+   "production_changed": false
+  }
+ ]
+}

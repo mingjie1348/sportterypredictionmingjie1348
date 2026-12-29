@@ -158,6 +158,21 @@ def doctor(*, json_output=False, offline=False):
         except Exception as e:
             rec('FAIL', '重训参数解析', str(e)[:80])
 
+        # 校准参数新鲜度: 多份静态标定 JSON 由周期门控评估刷新, 过期需告警
+        try:
+            from scripts.calibration_cycle import check_freshness
+            fresh = check_freshness(WORKSPACE)
+            if fresh['stale']:
+                for item in fresh['checks']:
+                    if item['status'] == 'stale':
+                        rec('WARN', f"校准新鲜度 {item['file']}",
+                            f"距生成 {item['days']} 天 > {item['warn_days']} 天 "
+                            f"({item['generated_at']})")
+            else:
+                rec('OK', '校准新鲜度', f"{len(fresh['checks'])} 份参数均在有效期内")
+        except Exception as e:
+            rec('WARN', '校准新鲜度', f'检查失败: {str(e)[:80]}')
+
     # ---- 5. 环境变量 ----
     section('[5/6] 环境变量')
     ws = os.environ.get('SPORTTERY_WORKSPACE')

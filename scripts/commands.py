@@ -136,6 +136,11 @@ def _build_recalibrate(_params):
     return _python('recalibrate_model.py'), '高级标定重算'
 
 
+def _build_calibration_cycle(_params):
+    return (_python('scripts/calibration_cycle.py') + ['--run'],
+            '校准周期门控评估 (到期才重标定, 通过留出检验才晋升)')
+
+
 def _build_cusum(params):
     cmd = _python('cusum_recheck.py')
     if _flag(params, 'apply'):
@@ -258,6 +263,11 @@ ACTIONS = {
         'label': '标定重算', 'group': '运维', 'builder': _build_recalibrate,
         'desc': '重算高级标定因子并改写 advanced_calibration.json',
         'confirm': True, 'fields': [],
+    },
+    'calibration_cycle': {
+        'label': '校准周期评估', 'group': '运维', 'builder': _build_calibration_cycle,
+        'desc': '按 7 天周期运行带留出检验的重标定, 仅验证通过才晋升生产参数',
+        'fields': [],
     },
     'recheck': {
         'label': '定期复查', 'group': '运维', 'builder': _build_recheck,

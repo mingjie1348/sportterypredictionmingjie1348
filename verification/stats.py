@@ -739,6 +739,10 @@ def _calibration_slope_intercept(pairs):
 
     完美校准时 slope=1, intercept=0。斜率<1 表示预测过于极端(过度自信),
     斜率>1 表示预测过于保守。用 Wald z 检验 slope=1。
+
+    数值稳定性: 小样本近分离时 Hessian 趋近奇异, Newton 步长会爆炸
+    (曾出现 slope=-1109.8 而 z=1.5 的病态值)。因此加阻尼步长裁剪、
+    最小行列式门槛、参数边界与收敛校验; 不可靠时返回 None, 不输出伪精确数字。
     """
     if len(pairs) < 10:
         return None
@@ -758,23 +762,34 @@ def _calibration_slope_intercept(pairs):
             h01 += w * x
             h11 += w * x * x
         det = h00 * h11 - h01 * h01
-        if abs(det) < 1e-12:
+        if not math.isfinite(det) or abs(det) < 1e-8:
             break
         d0 = (h11 * g0 - h01 * g1) / det
         d1 = (-h01 * g0 + h00 * g1) / det
+        if not (math.isfinite(d0) and math.isfinite(d1)):
+            break
+        # 阻尼裁剪: 单步参数增量不超过 1, 防止近分离时一步跳出合理区间
+        scale = max(1.0, abs(d0), abs(d1))
+        d0, d1 = d0 / scale, d1 / scale
         b0 += d0
         b1 += d1
+        if abs(b0) > 20.0 or abs(b1) > 10.0:
+            break
         if abs(d0) < 1e-10 and abs(d1) < 1e-10:
             converged = True
             break
-    se1 = math.sqrt(h00 / det) if det > 0 else None
-    z = (b1 - 1.0) / se1 if se1 else None
+    if not converged or not math.isfinite(det) or det <= 0 or abs(b1) > 10.0:
+        return None
+    se1 = math.sqrt(h00 / det) if h00 > 0 else None
+    if se1 is None or not math.isfinite(se1) or se1 <= 0:
+        return None
+    z = (b1 - 1.0) / se1
     return {
         'intercept': round(b0, 4),
         'slope': round(b1, 4),
-        'slope_se': round(se1, 4) if se1 else None,
-        'slope_z': round(z, 3) if z is not None else None,
-        'significant': bool(z is not None and abs(z) > 1.96),
+        'slope_se': round(se1, 4),
+        'slope_z': round(z, 3),
+        'significant': bool(abs(z) > 1.96),
         'converged': converged,
     }
 

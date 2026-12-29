@@ -1,0 +1,37 @@
+{
+  "generated_at": "2026-12-29 18:13:30",
+  "status": "insufficient_data",
+  "candidate_id": "f4aba1da6c34fcfd",
+  "production_changed": false,
+  "production_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.json",
+  "candidate_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.candidate.json",
+  "backup_path": null,
+  "incumbent_sha256": "76a3b932ebc0033001c9fc672d5eed7b4309c0d1d29652d1dcd44c070999c259",
+  "validation": {
+    "method": "chronological_holdout_cluster_bootstrap_by_match_date",
+    "baseline": null,
+    "candidate": null,
+    "deltas_candidate_minus_baseline": null,
+    "brier_gain_baseline_minus_candidate": null,
+    "brier_gain_ci95": null,
+    "applied_buckets": 0,
+    "thresholds": {
+      "min_holdout_samples": 200,
+      "min_brier_gain": 0.002,
+      "min_rps_gain": 0.001,
+      "max_log_loss_regression": 0.005,
+      "max_hit_rate_drop": 0.01,
+      "bootstrap_samples": 1000
+    },
+    "checks": {
+      "holdout_samples": false,
+      "applied_buckets": false,
+      "brier_gain": false,
+      "rps_gain": false,
+      "log_loss_non_inferior": false,
+      "hit_rate_non_inferior": false,
+      "brier_gain_ci": false
+    },
+    "passed": false
+  }
+}
