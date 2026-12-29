@@ -129,7 +129,7 @@ def _build_doctor(_params):
 
 
 def _build_drift(_params):
-    return _python('gen_drift_state.py'), 'CUSUM 漂移响应生成'
+    return _python('gen_drift_state.py'), 'CUSUM 漂移状态自动刷新'
 
 
 def _build_recalibrate(_params):
@@ -249,7 +249,7 @@ ACTIONS = {
     },
     'drift': {
         'label': '漂移响应', 'group': '运维', 'builder': _build_drift,
-        'desc': '从回归库重新计算 CUSUM 漂移乘数并写入 drift_state.json',
+        'desc': '从回归库刷新 CUSUM 漂移状态 (含方向一致性护栏), 原子写入 drift_state.json',
         'fields': [],
     },
     'cusum': {

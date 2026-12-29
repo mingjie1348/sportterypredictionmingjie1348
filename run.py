@@ -171,6 +171,36 @@ def doctor(*, json_output=False, offline=False):
         except Exception as e:
             rec('WARN', '校准新鲜度', f'检查失败: {str(e)[:80]}')
 
+        # 漂移状态新鲜度: 自动流水线/每日桥接在验证后原子刷新, 超 14 天视为断链告警
+        drift_path = os.path.join(WORKSPACE, 'predictions', 'drift_state.json')
+        if os.path.isfile(drift_path):
+            try:
+                with open(drift_path, encoding='utf-8') as f:
+                    ds = json.load(f)
+                refreshed = ds.get('refreshed_at') or ds.get('activated_at') or ''
+                days = None
+                if refreshed:
+                    try:
+                        dt = datetime.fromisoformat(refreshed.replace('Z', '+00:00'))
+                        if dt.tzinfo is not None:
+                            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+                        days = (datetime.now() - dt).days
+                    except ValueError:
+                        days = None
+                if days is None:
+                    rec('WARN', '漂移状态新鲜度', '时间戳缺失或无法解析')
+                elif days > 14:
+                    rec('WARN', '漂移状态新鲜度',
+                        f'距刷新 {days} 天 > 14 天 ({refreshed}), 自动刷新可能断链')
+                else:
+                    rec('OK', '漂移状态新鲜度',
+                        f'距刷新 {days} 天, drift_detected={bool(ds.get("drift_detected"))}, '
+                        f'as_of={ds.get("as_of_date", "?")}')
+            except Exception as e:
+                rec('WARN', '漂移状态新鲜度', f'解析失败: {str(e)[:80]}')
+        else:
+            rec('WARN', '漂移状态新鲜度', '缺失 predictions/drift_state.json')
+
     # ---- 5. 环境变量 ----
     section('[5/6] 环境变量')
     ws = os.environ.get('SPORTTERY_WORKSPACE')

@@ -7,10 +7,10 @@
 不绕过业务脚本本身, 也不改动铁律。
 
 阶段 (纯数据库设计: guide 产出 HTML 已由 portal 建库取代):
-  forecast  赛前: discover → predict → portal → analytics → build → publish
-  review    赛后: verify → recheck → v2_backtest → portal → analytics → build → publish
+  forecast  赛前: discover → drift → predict → portal → analytics → build → publish
+  review    赛后: verify → drift → recheck → v2_backtest → portal → analytics → build → publish
   full      全量: forecast + review 的完整步骤 (耗时较长, 手动触发用)
-  cloud     云端: discover → predict → verify → recheck → v2_backtest → portal →
+  cloud     云端: discover → predict → verify → drift → recheck → v2_backtest → portal →
             analytics → build (GitHub Actions 每天北京时间 17:00 定时流水线,
             同时覆盖预测与回测, 不含 publish; --soft 容错中国境内数据源与可选分析层)
 
@@ -44,20 +44,22 @@ DISCOVER_FILE = ROOT / 'predictions' / 'discovered_batches.json'
 
 # 阶段 → 步骤列表 (step: action id, 可选条件/参数)
 STAGES = {
-    'forecast': ['discover', 'predict', 'portal', 'analytics', 'build', 'publish'],
-    'review': ['verify', 'recheck', 'v2_backtest', 'portal', 'analytics',
-               'build', 'publish'],
-    'full': ['discover', 'predict', 'verify', 'recheck',
+    'forecast': ['discover', 'drift', 'predict', 'portal', 'analytics',
+                 'build', 'publish'],
+    'review': ['verify', 'drift', 'recheck', 'v2_backtest', 'portal',
+               'analytics', 'build', 'publish'],
+    'full': ['discover', 'predict', 'verify', 'drift', 'recheck',
              'v2_backtest', 'portal', 'analytics', 'build', 'publish'],
     # 云端定时流水线(每天北京 17:00): 预测 + 回测验证一起跑, 结果汇入 portal.db。
     # 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
     # 数据回写由工作流用 GITHUB_TOKEN 单独完成。
-    'cloud': ['discover', 'predict', 'verify', 'recheck', 'v2_backtest',
-              'portal', 'analytics', 'build'],
+    'cloud': ['discover', 'predict', 'verify', 'drift', 'recheck',
+              'v2_backtest', 'portal', 'analytics', 'build'],
 }
 
 STEP_LABELS = {
     'discover': '发现在售批次',
+    'drift': '刷新 CUSUM 漂移状态',
     'predict': '预测新批次',
     'portal': '重建统一门户库',
     'analytics': 'DuckDB 多维聚合',
@@ -70,7 +72,7 @@ STEP_LABELS = {
 
 # 单步超时 (秒); 回测/重训类给足时间
 STEP_TIMEOUT = {
-    'discover': 90, 'predict': 1800, 'portal': 180, 'analytics': 180,
+    'discover': 90, 'drift': 60, 'predict': 1800, 'portal': 180, 'analytics': 180,
     'verify': 1800, 'recheck': 900, 'v2_backtest': 3600, 'build': 180,
     'publish': 300,
 }
@@ -78,7 +80,7 @@ STEP_TIMEOUT = {
 # 云端(--soft)专用较短超时: 境外 runner 访问中国境内数据源多半不可达,
 # 让取数类步骤快速失败, 不拖垮定时任务; build 为纯标准库, 保持充足。
 CLOUD_TIMEOUT = {
-    'discover': 90, 'predict': 600, 'verify': 240, 'recheck': 120,
+    'discover': 90, 'predict': 600, 'verify': 240, 'drift': 60, 'recheck': 120,
     'v2_backtest': 240, 'portal': 120, 'analytics': 120, 'build': 180,
 }
 
@@ -179,7 +181,7 @@ def _command_for(step, ctx, dry_run):
             params['input'] = default_date
         cmd, _ = actions.build_command('verify', params)
         return cmd
-    if step == 'discover':
+    if step in ('discover', 'drift'):
         cmd, _ = actions.build_command(step, {})
         return cmd
     if step == 'publish':

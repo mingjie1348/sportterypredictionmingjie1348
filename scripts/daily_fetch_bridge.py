@@ -66,7 +66,7 @@ def main(argv=None):
     parser.add_argument('--date', help='验证开盘日 (YYMMDD), 默认昨天')
     args = parser.parse_args(argv)
 
-    # 本地用户级 CJK 字体 (无需 sudo), 供 predict/verify 生成 PDF 时注册
+    # 本地用户级 CJK 字体 (无需 sudo), 兼容历史依赖字体的辅助抓取路径
     font_dir = Path.home() / '.local' / 'share' / 'sportery-fonts'
     if not os.environ.get('SPORTTERY_FONT_DIR') and font_dir.is_dir():
         os.environ['SPORTTERY_FONT_DIR'] = str(font_dir)
@@ -110,6 +110,10 @@ def _execute(args, py):
 
     # 4. 重建统一库并导出结构化快照
     run([py, str(ROOT / 'scripts' / 'portal_db.py'), '--build'], '重建 portal.db')
+
+    # 4.2 刷新 CUSUM 漂移状态: 基于最新验证结果原子更新 drift_state.json,
+    #     供下一轮预测融合权重与后续校准周期评估使用 (失败不阻断取数与部署)。
+    run([py, str(ROOT / 'gen_drift_state.py')], '刷新 CUSUM 漂移状态')
 
     # 4.5 校准周期门控评估: 每 7 天评估一次 recalibrate_model, 仅通过留出检验才
     #     晋升生产参数; 非到期日直接跳过, 失败也不阻断取数与部署。

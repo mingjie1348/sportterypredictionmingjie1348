@@ -9,15 +9,19 @@ CUSUM 漂移响应生成器 (Ultra 13.5): 从 regression.db 动态计算, 不再
 
 流程:
   1. 从 verify_stats 加载验证批次 → v215_verify.cusum_drift_detection
+     (P2-6: 采用主验证默认基线口径 target_rate=None, 不再硬编码 0.5)
   2. 按检出漂移点切分, 从 verify_history 计算 漂移前/后命中率 (仅计有预测场次)
   3. 漂移后按预测方向统计失准 (direction_weakness)
-  4. 权重乘数随漂移幅度缩放:
+  4. 方向一致性护栏 (P2-6):
+       CUSUM 检出「上升」但实测命中率下降 ≥2pp, 或检出「下降」但实测退化 <2pp,
+       均判定为口径冲突/噪音 → 解除响应, 避免误降权 Power/Elo。
+  5. 权重乘数随漂移幅度缩放:
        基准响应 (漂移6pp时): market×1.12 / power×0.85 / poisson×1.0 / elo×0.70
        scale = min(1.5, drift_pp / 6.0)   — 上限1.5, 防过度反应
        mult = 1 + (基准-1) × scale        — market上限1.30, power/elo下限0.50
-  5. 写 predictions/drift_state.json (v215_e2e.compute_fuse_weights 读取)
+  6. 原子写 predictions/drift_state.json (v215_e2e._get_drift_multipliers 读取)
 
-未检出漂移时写入 drift_detected=false + 全1.0乘数 (即解除响应)。
+由自动流水线/每日桥接在验证后调用, 非检出漂移时写入 drift_detected=false + 全1.0乘数。
 """
 
 import json
@@ -103,42 +107,73 @@ def scaled_multipliers(drift_pp):
     return mult, round(scale, 2)
 
 
+def _write_state(state):
+    """原子写入, 防止自动刷新期间预测子进程读到半写 JSON。"""
+    tmp = f'{DRIFT_STATE_FILE}.tmp-{os.getpid()}'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, DRIFT_STATE_FILE)
+
+
+def _off_state(note, *, result=None, point='', extra=None):
+    """构造「响应解除」状态 (全1.0乘数), 保留 CUSUM 检出轨迹供追溯。"""
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    state = {
+        'drift_detected': False,
+        'weight_multipliers': {k: 1.0 for k in BASE_MULT},
+        'activated_at': now,
+        'refreshed_at': now,
+        'source': 'v215_verify.py CUSUM (Ultra 8.0, 基线口径 auto)',
+        'note': note,
+    }
+    if result is not None:
+        state['cusum_flagged'] = True
+        state['cusum_drift_point'] = point
+        state['cusum_direction'] = result.get('drift_direction', '无')
+        state['cusum_pos'] = result.get('cusum_pos', 0)
+        state['cusum_neg'] = result.get('cusum_neg', 0)
+        state['cusum_control_limit'] = result.get('control_limit')
+        state['cusum_target_rate'] = result.get('target_rate')
+    if extra:
+        state.update(extra)
+    return state
+
+
 def main():
     stats = load_stats()
-    print(f'[漂移响应] 验证批次 {len(stats)} 个, 场次 {sum(s["has_pred"] for s in stats)}')
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    meta = {
+        'source_batches': len(stats),
+        'source_matches': sum(s['has_pred'] for s in stats),
+        'as_of_date': stats[-1]['verify_date'] if stats else '',
+        'refreshed_at': now,
+    }
+    print(f'[漂移响应] 验证批次 {len(stats)} 个, 场次 {meta["source_matches"]}')
 
-    # ===== 1. CUSUM 检测 =====
-    result = cusum_drift_detection(stats, target_rate=0.5, threshold=3.0)
+    # ===== 1. CUSUM 检测 (与主验证 v215_verify 口径一致: target_rate=None 取前3批基线) =====
+    result = cusum_drift_detection(stats, threshold=3.0)
     detected = bool(result['drift_detected'])
     point = result['drift_point'] or ''
     print(f'  CUSUM: pos={result["cusum_pos"]:.3f} 漂移={"是" if detected else "否"} '
           f'{result["drift_direction"]} @ {point or "-"}')
 
     if not detected or not point:
-        state = {
-            'drift_detected': False,
-            'weight_multipliers': {k: 1.0 for k in BASE_MULT},
-            'activated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'source': 'v215_verify.py CUSUM (Ultra 8.0)',
-            'note': f'CUSUM未检出漂移 ({result["interpretation"][:60]}), 响应解除',
-        }
-        with open(DRIFT_STATE_FILE, 'w', encoding='utf-8') as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
+        state = _off_state(
+            f'CUSUM未检出漂移 ({result["interpretation"][:60]}), 响应解除',
+            extra=meta)
+        _write_state(state)
         print('[漂移响应] 未检出漂移 → 已写入全1.0乘数 (响应解除)')
         return
 
     # ===== 2. 漂移前后命中率 (清洁数据) =====
     (pre_n, pre_h, pre_r), (post_n, post_h, post_r) = match_rates(point)
     if pre_r is None or post_r is None:
-        state = {
-            'drift_detected': False,
-            'weight_multipliers': {k: 1.0 for k in BASE_MULT},
-            'activated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'source': 'v215_verify.py CUSUM (Ultra 8.0)',
-            'note': f'CUSUM检出{point}, 但漂移前后至少一侧无有效判定样本, 响应解除',
-        }
-        with open(DRIFT_STATE_FILE, 'w', encoding='utf-8') as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
+        state = _off_state(
+            f'CUSUM检出{point}, 但漂移前后至少一侧无有效判定样本, 响应解除',
+            result=result, point=point, extra=meta)
+        _write_state(state)
         print('[漂移响应] 漂移前后样本不足 → 已写入全1.0乘数 (响应解除)')
         return
     drift_pp = (pre_r - post_r) * 100
@@ -146,29 +181,33 @@ def main():
     print(f'  漂移后(≥{point}): {post_h}/{post_n} = {post_r*100:.1f}%')
     print(f'  漂移幅度: {drift_pp:+.1f}pp')
 
-    # ===== Ultra 13.16: 实测无退化护栏 =====
-    # CUSUM是累积量, 检出点可能被早期亏损主导; 补录清洁赛果后若漂移后命中率
-    # 并未低于漂移前(drift_pp<=0, 如08-16补录后39.5%→40.3%), 说明无实际退化,
-    # 不应再对Power/Elo降权 — 写入全1.0乘数解除响应, 只保留检出记录供追溯。
-    MIN_DRIFT_PP = 2.0   # 实测退化<2pp视为噪音, 不触发权重响应
-    if drift_pp < MIN_DRIFT_PP:
-        state = {
-            'drift_detected': False,
-            'cusum_flagged': True,
-            'cusum_drift_point': point,
-            'weight_multipliers': {k: 1.0 for k in BASE_MULT},
+    # ===== Ultra 13.16 + P2-6: 实测无退化 & 方向一致性护栏 =====
+    # CUSUM 是累积量, 检出点与方向可能被早期小样本波动主导:
+    #   - 实测退化 <2pp: 噪音, 不触发降权
+    #   - CUSUM 报「上升」而实测命中率下降 ≥2pp: 方向与退化事实冲突,
+    #     不得据此对 Power/Elo 降权 — 解除响应, 仅保留检出轨迹供追溯。
+    MIN_DRIFT_PP = 2.0
+    if drift_pp < MIN_DRIFT_PP or '上升' in result['drift_direction']:
+        if '上升' in result['drift_direction']:
+            note = (f'CUSUM累积量于{point}越限且方向为「上升」, 但实测漂移{drift_pp:+.1f}pp'
+                    f'(漂移后{post_r*100:.1f}% vs 漂移前{pre_r*100:.1f}%), '
+                    f'方向与退化事实冲突 → 权重响应解除(全1.0)')
+            label = 'CUSUM方向与实测冲突'
+            extra = {'direction_conflict': True}
+        else:
+            note = (f'CUSUM累积量于{point}越限, 但实测漂移{drift_pp:+.1f}pp<{MIN_DRIFT_PP}pp'
+                    f'(补录清洁赛果后漂移后{post_r*100:.1f}% vs 漂移前{pre_r*100:.1f}%), '
+                    f'无实际退化 → 权重响应解除(全1.0)')
+            label = '无退化'
+            extra = {}
+        extra.update({
             'measured_drift_pp': round(drift_pp, 1),
             'pre_hit_rate': round(pre_r, 3),
             'post_hit_rate': round(post_r, 3),
-            'activated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'source': 'v215_verify.py CUSUM (Ultra 8.0)',
-            'note': (f'CUSUM累积量于{point}越限, 但实测漂移{drift_pp:+.1f}pp<{MIN_DRIFT_PP}pp'
-                     f'(补录清洁赛果后漂移后{post_r*100:.1f}% vs 漂移前{pre_r*100:.1f}%), '
-                     f'无实际退化 → 权重响应解除(全1.0)'),
-        }
-        with open(DRIFT_STATE_FILE, 'w', encoding='utf-8') as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
-        print(f'[漂移响应] 实测漂移{drift_pp:+.1f}pp<{MIN_DRIFT_PP}pp(无退化) → 已写入全1.0乘数 (响应解除)')
+        })
+        state = _off_state(note, result=result, point=point, extra={**meta, **extra})
+        _write_state(state)
+        print(f'[漂移响应] {label} ({drift_pp:+.1f}pp) → 已写入全1.0乘数 (响应解除)')
         return
 
     # ===== 3. 方向失准 =====
@@ -202,15 +241,15 @@ def main():
         'early_warning': result.get('early_warning', False),
         'consecutive_low': result.get('consecutive_low', False),
 
-        'activated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'source': 'v215_verify.py CUSUM (Ultra 8.0) + regression.db 清洁数据 (跨周污染修复后)',
+        'activated_at': now,
+        'source': 'v215_verify.py CUSUM (Ultra 8.0, 基线口径 auto) + regression.db 清洁数据',
         'note': (f'CUSUM漂移响应: 漂移{drift_pp:.1f}pp → '
                  f'市场×{mult["market"]}/Power×{mult["power"]}/Elo×{mult["elo"]} '
                  f'(缩放{scale}×); 配合 recalibrate_model.py 同步重标定'),
     }
+    state.update(meta)
 
-    with open(DRIFT_STATE_FILE, 'w', encoding='utf-8') as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
+    _write_state(state)
     print(f'[漂移响应] 已写入 {DRIFT_STATE_FILE}')
     print(f'  乘数: ' + '  '.join(f'{k}×{v}' for k, v in mult.items()))
 

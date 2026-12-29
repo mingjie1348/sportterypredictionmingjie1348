@@ -50,6 +50,7 @@ PUBLISH_PATHS = [
     'predictions/model_upgrades_params.json',
     'predictions/calibration_cycle.json',
     'predictions/calibration_ablation.json',
+    'predictions/drift_state.json',
 ]
 
 DEFAULT_MESSAGE = 'auto(pipeline): 更新结构化预测与回测数据'

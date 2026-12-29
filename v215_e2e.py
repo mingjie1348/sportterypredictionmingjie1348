@@ -2160,24 +2160,34 @@ def fetch_one_match(match_num, match_info, fixture_id):
 # ============================================================
 # Phase 4: 七步预测计算
 # ============================================================
-# Ultra 13.4: 漂移乘数加载 (进程内缓存, drift_state.json 变更后需重启)
-_DRIFT_MULT_CACHE = {'loaded': False, 'data': None}
+# Ultra 13.4 + P2-6: 漂移乘数按文件指纹失效 (自动刷新后无需重启即生效)
+_DRIFT_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 'predictions', 'drift_state.json')
+_DRIFT_MULT_CACHE = {'key': None, 'data': None}
 
 def _get_drift_multipliers():
-    """读取漂移响应乘数; 未检测到漂移或文件缺失返回 None"""
-    if not _DRIFT_MULT_CACHE['loaded']:
-        _DRIFT_MULT_CACHE['loaded'] = True
-        try:
-            _p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                              'predictions', 'drift_state.json')
-            if os.path.exists(_p):
-                with open(_p, encoding='utf-8') as _f:
-                    _d = json.load(_f)
-                if _d.get('drift_detected'):
-                    _DRIFT_MULT_CACHE['data'] = _d.get('weight_multipliers')
-        except Exception:
-            _DRIFT_MULT_CACHE['data'] = None
-    return _DRIFT_MULT_CACHE['data']
+    """读取漂移响应乘数; 按 (mtime_ns, size) 失效, 未检出漂移或文件缺失返回 None"""
+    _p = _DRIFT_STATE_FILE
+    try:
+        _st = os.stat(_p)
+        _key = (_st.st_mtime_ns, _st.st_size)
+    except OSError:
+        _DRIFT_MULT_CACHE['key'] = None
+        _DRIFT_MULT_CACHE['data'] = None
+        return None
+    if _DRIFT_MULT_CACHE['key'] == _key:
+        return _DRIFT_MULT_CACHE['data']
+    _data = None
+    try:
+        with open(_p, encoding='utf-8') as _f:
+            _d = json.load(_f)
+        if _d.get('drift_detected'):
+            _data = _d.get('weight_multipliers')
+    except (OSError, ValueError, TypeError):
+        _data = None
+    _DRIFT_MULT_CACHE['key'] = _key
+    _DRIFT_MULT_CACHE['data'] = _data
+    return _data
 
 
 # ============================================================
