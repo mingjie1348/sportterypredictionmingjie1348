@@ -430,7 +430,7 @@ UPGRADES = {
     'h2h_shrink':         True,   # 4 对赛小样本贝塔收缩
     'dc_lambda':          True,   # 5 DC攻防强度λ (与市场λ混合)
     'bivariate_poisson':  True,   # 6 二元泊松比分矩阵 (共同冲击λ3)
-    'learned_fusion':     True,   # 7 融合权重历史Brier学习
+    'learned_fusion':     False,  # 7 [P1-3 停用] 静态权重 OOS 劣于动态自适应，恒用 compute_fuse_weights
     'hhad_same_source':   True,   # 8 HHAD与比分矩阵同源 (随升级6自动生效)
     'draw_window_model':  True,   # 9 平局窗口 logistic 概率化
     'conf_ece':           True,   # 10 置信度 ECE 校准

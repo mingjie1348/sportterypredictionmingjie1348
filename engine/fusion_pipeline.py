@@ -150,10 +150,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         xg_proxy=_xg_is_proxy, ppda_stab=_ppda_stab_factor,
         drift_mult=drift_mult_fn() if drift_mult_fn else None,
         xg_missing=_xg_missing)
-    if mu and upgrades and upgrades.get('learned_fusion') and upg_params and upg_params.get('fusion_weights'):
-        _lw = upg_params['fusion_weights'].get('weights')
-        if _lw and len(_lw) == 4 and abs(sum(_lw) - 1.0) < 0.05:
-            fuse_weights = _lw
+    # P1-3: learned_fusion 已停用；恒用 compute_fuse_weights 动态自适应权重
+    # (dq 渐变 / xG 真实性分级 / Elo 精度分级 / CUSUM 漂移响应)
     if _xg_is_proxy:
         print(f"  [融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
     if _xg_missing:

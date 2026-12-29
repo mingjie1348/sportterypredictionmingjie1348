@@ -20,7 +20,6 @@ from model_upgrades import (
     h2h_beta_shrink,
     hhad_from_matrix,
     kalman_blend_goal_line,
-    learn_fusion_weights,
     load_upgrades,
     matrix_wdl,
     robust_goal_line,
@@ -33,6 +32,6 @@ __all__ = [
     "dc_ratio_fit", "dc_lambda", "bp_matrix", "matrix_wdl",
     "DrawWindowModel", "build_draw_window_samples",
     "fit_confidence_calibrator", "calibrated_confidence",
-    "h2h_beta_shrink", "learn_fusion_weights", "hhad_from_matrix",
+    "h2h_beta_shrink", "hhad_from_matrix",
     "robust_goal_line", "kalman_blend_goal_line",
 ]

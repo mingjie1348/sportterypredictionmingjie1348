@@ -22,7 +22,6 @@ DATA_SOURCE_PRIORITY: dict[DataSourceName, int] = {
 # 校准器最小样本量（与 model_upgrades.py MIN_SAMPLES 保持一致）
 MIN_SAMPLES: dict[str, int] = {
     "odds_cal": 150,
-    "fusion_weights": 50,
     "draw_window": 40,
     "conf_ece": 40,
     "dc_fit": 120,

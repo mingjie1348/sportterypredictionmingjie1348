@@ -153,8 +153,6 @@ def doctor(*, json_output=False, offline=False):
                       f"odds_calibrator n={oc.get('n', '?')} | "
                       f"dc_model n={dc.get('n', '?')}/teams={len(dc.get('teams') or {})}")
             rec('OK', f"已训参数: {trained}", detail)
-            if 'fusion_weights' not in params:
-                rec('WARN', 'fusion_weights', '未纳入重训 (沿用内置权重)')
         except Exception as e:
             rec('FAIL', '重训参数解析', str(e)[:80])
 

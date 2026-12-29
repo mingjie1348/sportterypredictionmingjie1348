@@ -21,7 +21,7 @@
 | 4 | h2h_shrink | parse_h2h_record | 小样本交锋向联赛基准贝塔收缩（保留 raw 值） |
 | 5 | dc_lambda | λ clamp 前 | DC 攻防强度λ 与市场λ 65/35 混合（n=939/89 球队已训） |
 | 6 | bivariate_poisson | compute_dc_matrix | BP 共同冲击 λ3 矩阵与 NB+DC 结果 50/50 混合 |
-| 7 | learned_fusion | ensemble_fuse 前 | 历史 Brier 学习权重（**缺参休眠**，守卫回退） |
+| 7 | learned_fusion | ensemble_fuse 前 | **P1-3 停用**：静态权重留出集劣于动态权重，恒用 `compute_fuse_weights` |
 | 8 | hhad_same_source | compute_scores | HHAD 改从统一比分矩阵求和（随 #6 生效） |
 | 9 | draw_window_model | 平局窗口规则 | logistic elif 分支（**缺参休眠**） |
 | 10 | conf_ece | 置信度终算前 | Δ→命中率 ECE 封顶（**缺参休眠**） |
@@ -39,7 +39,7 @@
 | 主推方向 | HAD负 / HHAD让负 | 不变 | 方向稳定，仅概率结构优化 |
 | 耗时 | 2.4s | 1.3s | 无性能退化 |
 
-休眠项：fusion_weights / draw_window / conf_calibrator 需 regression.db 积累后 `model_upgrades.train_all()` 重训激活。dc_lambda 本场回退（大阪钢巴为日职球队，不在历史库覆盖联赛内）。
+休眠项：draw_window / conf_calibrator 需 regression.db 积累后 `model_upgrades.train_all()` 重训激活；fusion_weights 已于 P1-3 停用并移除。dc_lambda 本场回退（大阪钢巴为日职球队，不在历史库覆盖联赛内）。
 
 ## 三、遗留事项（需用户决策）
 
