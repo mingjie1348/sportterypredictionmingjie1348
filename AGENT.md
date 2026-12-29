@@ -173,19 +173,15 @@ TARGET_DATE = None          # 不限日期
 TARGET_WEEKDAY = "周日"      # 按周几过滤 (None=不过滤)
 MATCH_NUMBERS = ["201"]     # 场次编号后3位
 
-RECOMMEND_MODE = 'hybrid'   # prob=命中率优先 | ev=EV优先 | hybrid=阈值-决胜法
-HYBRID_PROB_TOLERANCE = 3.0 # hybrid误差带(pp): 概率≥p_max-3pp视为等价, 候选内取EV最高
+RECOMMEND_MODE = 'prob'     # 命中率优先 (唯一支持模式; ev/hybrid 已退役)
+HYBRID_PROB_TOLERANCE = 3.0 # 平局提示误差带(pp), 仅用于平局关注提示
 
 AUTO_SWOT = True            # True=预测后自动获取SWOT并融合
 ```
 
 ### 推荐模式说明
 
-| 模式 | 逻辑 | 适用场景 |
-|------|------|----------|
-| `prob` | 概率最高且通过EV护栏 | 追求命中率、稳健投注 |
-| `ev` | EV期望值最高 | 追求长期收益、价值投注 |
-| `hybrid` (默认) | 概率≥p_max−3pp的候选内取EV最高 | 平衡命中率与收益 |
+现行生产仅支持 `prob`（命中率优先）：按模型概率选主推方向，不再计算 EV/Kelly 或按收益排序；`ev`、`hybrid` 模式已退役。
 
 ---
 

@@ -1,6 +1,6 @@
 # 竞彩足球预测 Skill Pro 3.0
 
-> **退役说明（2026-12-29，2026-12-30 补充）**：本项目已转为纯自动流水线 + 全数据模式，并彻底清除模拟投注/串关/票单功能；ROI/Kelly/EV 收益与旧四档投注指南亦已通过 `portal` v6 与 `verification` v2 迁移彻底删列退役。
+> **退役说明（2026-12-29，2026-12-30 补充）**：本项目已转为纯自动流水线 + 全数据模式，并彻底清除模拟投注/串关/票单功能；ROI/Kelly/EV 收益与旧四档投注指南亦已彻底删列退役（当前 `portal` v5 / `verification` v1 为干净基线）。
 > 下文涉及 `模拟投注`、`v215_simulate.py`、`msn_simulator.py`、`sim_bets`、`settle_sim_bets()`、`kelly_criterion`、`verify_bet_guide`、`engine/four_tier.py`、`script/shadow_kelly.py`、HTML/PDF 报告及 ROI/EV/旧四档指标的章节均为历史存档，不再适用于当前代码与运行链路；现行口径以 `README.md` / `AGENT.md` / `ABOUT.md` / `EVALUATION_DESIGN.md` 为准。
 
 > **版本**：Pro 3.4（5星置信度系统+增量合并保存+Dixon-Coles+Kelly+动态主场+HTTP重试+数据质量评分+趋势追踪+变更警报+智能缓存+ROI+Brier+置信度校准+**体彩投注规则知识库**+**五大玩法全覆盖**+**跨玩法EV价值分析**+**HAD双选对比**+**模拟投注**）

@@ -19,7 +19,7 @@ def test_from_dict_parity_and_dict_compat():
         assert cfg.get(k) is v
     assert set(cfg) == set(raw)
     assert len(cfg) == len(raw)
-    assert cfg.as_dict()['RECOMMEND_MODE'] == 'hybrid'
+    assert cfg.as_dict()['RECOMMEND_MODE'] == 'prob'
 
 
 def test_unknown_keys_are_preserved_not_rejected():

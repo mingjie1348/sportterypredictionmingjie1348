@@ -69,7 +69,7 @@ def make_runtime(*, xg_fn=None):
         "LEAGUE_HOME_ADV": {"英超": 1.15},
         "LEAGUE_AVG_GOALS_MAP": {"英超": 2.8},
         "DC_LAMBDA_BLEND": 0.35,
-        "RECOMMEND_MODE": "hybrid",
+        "RECOMMEND_MODE": "prob",
     }
 
 

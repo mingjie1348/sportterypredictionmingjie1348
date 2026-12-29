@@ -206,7 +206,7 @@
 | Bootstrap CI | `bootstrap_confidence_interval`, `bootstrap_metrics` | 命中率/指标不确定性 |
 | CUSUM 漂移 + 星级分布监控 | `gen_drift_state.py` | 权重响应与高档空转监控 |
 
-ROI/Kelly/旧四档已通过 `portal` v6 与 `verification` v2 迁移彻底删列退役，不再存在兼容读取层。
+ROI/Kelly/旧四档已彻底删列退役（`portal` v5 / `verification` v1 为当前干净基线），不再存在兼容读取层。
 
 ### 3.3 三套星级分档与用途（禁止跨套混算）
 

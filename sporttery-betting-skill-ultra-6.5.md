@@ -1,5 +1,7 @@
 # 竞彩足球预测系统 — 完整 Skill (Ultra 6.5)
 
+> **退役说明（2026-12-30）**：本文为 Ultra 6.5 历史存档，所描述的 PDF 报告、人工触发、`RECOMMEND_MODE` 的 `ev`/`hybrid` 模式、Kelly/EV/ROI 收益与旧四档投注指南均已退役，不再适用于当前代码与运行链路。现行口径以 `README.md` / `AGENT.md` / `ABOUT.md` / `EVALUATION_DESIGN.md` 为准（当前 `RECOMMEND_MODE = 'prob'`，`portal` v5 / `verification` v1）。
+
 ## 概述
 
 本 Skill 实现竞彩足球比赛的端到端预测：从体彩场次编号出发，自动获取赔率与统计数据，通过多源概率融合模型生成 HAD/HHAD/比分/半全场/总进球预测，融合 SWOT 数据增强，最终输出带第一/第二推荐的 **PDF 报告**（不出 HTML）。
