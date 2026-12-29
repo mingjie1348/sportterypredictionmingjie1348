@@ -149,26 +149,31 @@ def doctor(*, json_output=False, offline=False):
             oc = params.get('odds_calibrator') or {}
             dc = params.get('dc_model') or {}
             detail = (f"trained_at={params.get('trained_at', '?')} | "
+                      f"dc_model_trained_at={params.get('dc_model_trained_at', '-')} | "
                       f"odds_calibrator n={oc.get('n', '?')} | "
                       f"dc_model n={dc.get('n', '?')}/teams={len(dc.get('teams') or {})}")
             rec('OK', f"已训参数: {trained}", detail)
         except Exception as e:
             rec('FAIL', '重训参数解析', str(e)[:80])
 
-        # 校准参数新鲜度: 多份静态标定 JSON 由周期门控评估刷新, 过期需告警
+        # 校准参数契约: 4 份静态历史标定 + 2 份门控参数按结构校验,
+        # 新鲜度改由周期门控评估链路衡量, 不再以日历天数误报受控冻结参数。
         try:
             from scripts.calibration_cycle import check_freshness
             fresh = check_freshness(WORKSPACE)
-            if fresh['stale']:
-                for item in fresh['checks']:
-                    if item['status'] == 'stale':
-                        rec('WARN', f"校准新鲜度 {item['file']}",
-                            f"距生成 {item['days']} 天 > {item['warn_days']} 天 "
-                            f"({item['generated_at']})")
+            problems = [item for item in fresh['checks'] if item['status'] != 'ok']
+            if problems:
+                for item in problems:
+                    rec('WARN', f"校准参数 {item['file']}", item['detail'])
             else:
-                rec('OK', '校准新鲜度', f"{len(fresh['checks'])} 份参数均在有效期内")
+                rec('OK', '校准参数契约',
+                    f"{len(fresh['checks'])} 份标定文件完整 "
+                    f"(4 静态历史标定 + 2 门控参数)")
+            cycle = fresh['cycle']
+            rec('OK' if cycle['status'] == 'ok' else 'WARN',
+                '校准周期链路', cycle['detail'])
         except Exception as e:
-            rec('WARN', '校准新鲜度', f'检查失败: {str(e)[:80]}')
+            rec('WARN', '校准参数契约', f'检查失败: {str(e)[:80]}')
 
         # 漂移状态新鲜度: 自动流水线/每日桥接在验证后原子刷新, 超 14 天视为断链告警
         drift_path = os.path.join(WORKSPACE, 'predictions', 'drift_state.json')

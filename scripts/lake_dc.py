@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,6 +79,9 @@ def main(argv=None):
         params = mu._load_params()
         params['dc_model'] = m_lake
         params['dc_model_src'] = 'parquet_lake'
+        # 仅局部回写 dc_model, 不冒充 train_all 全量重训: 单独记录局部拟合时间,
+        # 保留 trained_at 表示最近一次全量训练 (避免时间戳语义错位)。
+        params['dc_model_trained_at'] = datetime.now().strftime('%Y-%m-%d %H:%M')
         mu._save_params(params)
         report['written'] = True
     print(json.dumps(report, ensure_ascii=False, indent=2) if args.json else

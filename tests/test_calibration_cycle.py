@@ -1,4 +1,4 @@
-"""校准新鲜度与周期门控评估测试"""
+"""校准参数契约与周期门控评估测试"""
 from __future__ import annotations
 
 import json
@@ -13,22 +13,94 @@ def _write_json(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
 
 
-def test_check_freshness_classifies_stale_and_fresh(tmp_path):
-    now = datetime(2026, 12, 29, 18, 0, 0)
-    pred = tmp_path / 'predictions'
-    _write_json(pred / 'model_calibration.json',
-                {'generated_at': (now - timedelta(days=10)).isoformat(timespec='seconds')})
-    _write_json(pred / 'advanced_calibration.json',
-                {'generated_at': (now - timedelta(days=120)).isoformat(timespec='seconds')})
+def _valid_payloads(now):
+    """6 份生产校准文件的最小合法结构 (含 120 天前的静态历史标定)。"""
+    old = (now - timedelta(days=120)).isoformat(timespec='seconds')
+    recent = (now - timedelta(days=10)).isoformat(timespec='seconds')
+    return {
+        'model_calibration.json': {
+            'generated_at': recent, 'version': 'Ultra 10.3',
+            'overall': {}, 'probability_correction': {},
+        },
+        'model_upgrades_params.json': {
+            'trained_at': old, 'dc_model': {},
+        },
+        'advanced_calibration.json': {
+            'generated_at': old, 'total_matches': 4000, 'ht_ft_transition': {},
+        },
+        'odds_movement_calibration.json': {
+            'generated_at': old, 'total_matches_analyzed': 3274,
+            'overall': {}, 'calibration': {},
+        },
+        'odds_change_analysis_calibration.json': {
+            'generated_at': old, 'total_had_sample': 3274, 'draw_change': {},
+        },
+        'sporttery_pools_calibration.json': {
+            'generated_at': old, 'ttg': {}, 'hafu': {}, 'crs': {},
+        },
+    }
 
-    report = cc.check_freshness(tmp_path, now=now, warn_days=45)
+
+def _seed(tmp_path, now, cycle_status='insufficient_data', cycle_days=2):
+    pred = tmp_path / 'predictions'
+    for name, payload in _valid_payloads(now).items():
+        _write_json(pred / name, payload)
+    _write_json(pred / 'calibration_cycle.json', {
+        'last_evaluated_at': (now - timedelta(days=cycle_days)).isoformat(timespec='seconds'),
+        'last_status': cycle_status, 'last_exit_code': 0,
+    })
+
+
+def test_static_calibration_not_stale_by_calendar(tmp_path):
+    now = datetime(2026, 12, 29, 18, 0, 0)
+    _seed(tmp_path, now)
+
+    report = cc.check_freshness(tmp_path, now=now)
     by_file = {item['file']: item for item in report['checks']}
-    assert by_file['model_calibration.json']['status'] == 'fresh'
-    assert by_file['model_calibration.json']['days'] == 10
-    assert by_file['advanced_calibration.json']['status'] == 'stale'
+    assert report['status'] == 'ok'
+    assert report['problems'] == []
+    assert by_file['advanced_calibration.json']['status'] == 'ok'
+    assert by_file['advanced_calibration.json']['category'] == 'static'
     assert by_file['advanced_calibration.json']['days'] == 120
-    assert report['status'] == 'stale'
-    assert report['stale'] == ['advanced_calibration.json']
+    assert by_file['model_calibration.json']['status'] == 'ok'
+    assert by_file['model_calibration.json']['category'] == 'gated'
+    assert by_file['model_upgrades_params.json']['days'] == 120
+    assert report['cycle']['status'] == 'ok'
+    assert 'insufficient_data' in report['cycle']['detail']
+
+
+def test_check_freshness_reports_missing_and_corrupt(tmp_path):
+    now = datetime(2026, 12, 29, 18, 0, 0)
+    _seed(tmp_path, now)
+    pred = tmp_path / 'predictions'
+    (pred / 'sporttery_pools_calibration.json').unlink()
+    (pred / 'odds_movement_calibration.json').write_text('{bad json', encoding='utf-8')
+    _write_json(pred / 'advanced_calibration.json', {'generated_at': '2026-01-01'})
+
+    report = cc.check_freshness(tmp_path, now=now)
+    by_file = {item['file']: item for item in report['checks']}
+    assert report['status'] == 'degraded'
+    assert set(report['problems']) == {
+        'sporttery_pools_calibration.json',
+        'odds_movement_calibration.json',
+        'advanced_calibration.json',
+    }
+    assert by_file['sporttery_pools_calibration.json']['status'] == 'missing'
+    assert by_file['odds_movement_calibration.json']['status'] == 'corrupt'
+    assert '关键键' in by_file['advanced_calibration.json']['detail']
+
+
+def test_check_cycle_health_detects_stall_and_error(tmp_path):
+    now = datetime(2026, 12, 29, 18, 0, 0)
+    _seed(tmp_path, now, cycle_days=20)
+    assert cc.check_cycle_health(tmp_path, now=now)['status'] == 'warn'
+
+    _seed(tmp_path, now, cycle_status='error', cycle_days=1)
+    assert cc.check_cycle_health(tmp_path, now=now)['status'] == 'warn'
+
+    empty = tmp_path / 'empty'
+    empty.mkdir()
+    assert cc.check_cycle_health(empty, now=now)['status'] == 'warn'
 
 
 def test_due_for_evaluation_uses_cycle_state_first(tmp_path):

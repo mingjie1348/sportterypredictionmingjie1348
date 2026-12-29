@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""校准新鲜度检查与周期性门控评估 (自动链路, 纯标准库)。
+"""校准参数契约检查与周期性门控评估 (自动链路, 纯标准库)。
 
 背景:
-  生产预测叠加了多份静态校准 JSON, 但每日桥接此前只做取数/预测/验证,
-  从不触发重标定, 导致 advanced_calibration 等文件停留在 2026-08-17,
-  model_calibration.json 自 2026-11-12 起未晋升 (recalibrate_model 门控
-  判定 insufficient_data)。本模块把「新鲜度告警」与「周期门控评估」接入
-  自动链路:
+  生产预测叠加的 6 份校准 JSON 分属两类, 不能一律按「距时间戳 > 45 天」判过期:
 
-  - check_freshness(): 只读, 供 run.py doctor 输出 WARN;
+  - static (一次性历史快照统计标定): advanced / odds_movement /
+    odds_change_analysis / sporttery_pools。统计基准是固定的历史全量快照,
+    其中 advanced 与 odds_change_analysis 已无在线生成器; 按日历刷新既无
+    生成器, 也会在无留出门控的情况下改写生产概率表。对这类文件校验「存在 +
+    JSON 可解析 + 关键结构完整」, generated_at 仅作溯源信息。
+  - gated (门控/训练参数): model_calibration / model_upgrades_params。由
+    recalibrate_model.py 的 400 样本时间留出 + 分块 bootstrap 门控保护,
+    或由 model_upgrades.train_all() 重训晋升; 样本未达标时按设计冻结,
+    并非断链。对这类文件同样校验契约, 而新鲜度由「周期评估链路是否按期运行」
+    衡量 (见 check_cycle_health)。
+
+因此真正的告警只针对: 文件缺失/损坏、周期评估链路断链 (>14 天) 或执行失败。
+
+  - check_freshness(): 只读, 供 run.py doctor 输出参数契约与周期链路状态;
   - --run: 默认每 7 天评估一次 recalibrate_model.py。该脚本自带时间留出 +
     分块 bootstrap 门控, 只有验证通过才原子晋升生产参数; 样本不足时保留
     原参数。非到期日直接跳过, 不触碰任何校准文件;
   - 评估失败只写状态与日志, 不阻断每日取数与部署。
 
 用法:
-    python scripts/calibration_cycle.py                # 只读新鲜度报告
+    python scripts/calibration_cycle.py                # 只读契约与周期报告
     python scripts/calibration_cycle.py --check --json
     python scripts/calibration_cycle.py --run          # 到期则执行门控评估
     python scripts/calibration_cycle.py --run --dry-run
@@ -32,18 +41,25 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA = 'calibration.cycle.v1'
-WARN_DAYS = 45
+SCHEMA = 'calibration.cycle.v2'
 DEFAULT_INTERVAL_DAYS = 7
+CYCLE_STALE_DAYS = 14
 
-# 校准/参数文件 → 文件内时间字段 (值可为 None, 表示按文件 mtime 判断)
+# (文件名, 时间字段, 类别, 必需顶层键)
+# static: 固定历史快照的一次性标定表; gated: 门控晋升/训练参数
 CALIBRATION_FILES = (
-    ('model_calibration.json', 'generated_at'),
-    ('model_upgrades_params.json', 'trained_at'),
-    ('advanced_calibration.json', 'generated_at'),
-    ('odds_movement_calibration.json', 'generated_at'),
-    ('odds_change_analysis_calibration.json', 'generated_at'),
-    ('sporttery_pools_calibration.json', 'generated_at'),
+    ('model_calibration.json', 'generated_at', 'gated',
+     ('version', 'overall', 'probability_correction')),
+    ('model_upgrades_params.json', 'trained_at', 'gated',
+     ('dc_model',)),
+    ('advanced_calibration.json', 'generated_at', 'static',
+     ('total_matches', 'ht_ft_transition')),
+    ('odds_movement_calibration.json', 'generated_at', 'static',
+     ('total_matches_analyzed', 'overall', 'calibration')),
+    ('odds_change_analysis_calibration.json', 'generated_at', 'static',
+     ('total_had_sample', 'draw_change')),
+    ('sporttery_pools_calibration.json', 'generated_at', 'static',
+     ('ttg', 'hafu', 'crs')),
 )
 
 
@@ -91,38 +107,16 @@ def _read_json(path: Path):
         return {}
 
 
-def check_freshness(workspace=None, *, now=None, warn_days=WARN_DAYS):
-    """盘点生产校准参数新鲜度, 返回结构化结果 (只读)。"""
-    ws = _workspace(workspace)
-    now = now or datetime.now()
-    checks = []
-    for name, time_key in CALIBRATION_FILES:
-        path = ws / 'predictions' / name
-        if not path.is_file():
-            checks.append({'file': name, 'status': 'missing', 'days': None,
-                           'generated_at': None})
-            continue
-        meta = _read_json(path)
-        stamp = _parse_dt(meta.get(time_key))
-        source = time_key
-        if stamp is None:
-            stamp = datetime.fromtimestamp(path.stat().st_mtime)
-            source = 'mtime'
-        days = max(0, (now - stamp).days)
-        status = 'stale' if days > warn_days else 'fresh'
-        checks.append({'file': name, 'status': status, 'days': days,
-                       'generated_at': stamp.isoformat(timespec='seconds'),
-                       'time_source': source, 'warn_days': warn_days})
-    stale = [c['file'] for c in checks if c['status'] == 'stale']
-    missing = [c['file'] for c in checks if c['status'] == 'missing']
-    return {
-        'schema': SCHEMA,
-        'checked_at': now.isoformat(timespec='seconds'),
-        'status': 'stale' if stale else 'fresh',
-        'stale': stale,
-        'missing': missing,
-        'checks': checks,
-    }
+def _load_calibration_object(path: Path):
+    """返回 (obj, error); error 为 None 表示 JSON 合法且顶层为对象。"""
+    try:
+        with open(path, 'r', encoding='utf-8') as fh:
+            obj = json.load(fh)
+    except (OSError, ValueError) as exc:
+        return None, str(exc)[:80]
+    if not isinstance(obj, dict):
+        return None, '顶层不是 JSON 对象'
+    return obj, None
 
 
 def last_evaluated_at(workspace=None):
@@ -134,6 +128,78 @@ def last_evaluated_at(workspace=None):
         val = _read_json(ws / 'predictions' / 'model_calibration.validation.json')
         stamp = _parse_dt(val.get('generated_at'))
     return stamp
+
+
+def check_cycle_health(workspace=None, *, now=None, stale_days=CYCLE_STALE_DAYS):
+    """检查周期门控评估链路: 按期运行且无失败为 ok, 否则 warn。"""
+    ws = _workspace(workspace)
+    now = now or datetime.now()
+    state = _read_json(ws / 'predictions' / 'calibration_cycle.json')
+    stamp = last_evaluated_at(ws)
+    last_status = state.get('last_status') or 'unknown'
+    exit_code = state.get('last_exit_code')
+    base = {
+        'schema': SCHEMA,
+        'last_status': last_status,
+        'last_evaluated_at': stamp.isoformat(timespec='seconds') if stamp else None,
+        'days': None,
+        'stale_days': stale_days,
+    }
+    if stamp is None:
+        return {**base, 'status': 'warn',
+                'detail': '缺少周期评估记录 (calibration_cycle.json / validation.json)'}
+    days = max(0, (now - stamp).days)
+    base['days'] = days
+    if last_status == 'error' or exit_code not in (None, 0):
+        return {**base, 'status': 'warn',
+                'detail': f'最近一次周期评估失败 (status={last_status}, exit={exit_code})'}
+    if days > stale_days:
+        return {**base, 'status': 'warn',
+                'detail': f'距上次评估 {days} 天 > {stale_days} 天, 周期链路可能断链'}
+    return {**base, 'status': 'ok',
+            'detail': (f'距上次评估 {days} 天, 状态={last_status}'
+                       ' (门控未晋升属受控冻结, 非断链)')}
+
+
+def check_freshness(workspace=None, *, now=None):
+    """盘点 6 份校准参数契约与周期链路, 返回结构化结果 (只读)。"""
+    ws = _workspace(workspace)
+    now = now or datetime.now()
+    checks = []
+    for name, time_key, category, required in CALIBRATION_FILES:
+        path = ws / 'predictions' / name
+        base = {'file': name, 'category': category, 'days': None, 'generated_at': None}
+        if not path.is_file():
+            checks.append({**base, 'status': 'missing', 'detail': '文件缺失'})
+            continue
+        obj, err = _load_calibration_object(path)
+        if err:
+            checks.append({**base, 'status': 'corrupt', 'detail': err})
+            continue
+        missing_keys = [k for k in required if k not in obj]
+        if missing_keys:
+            checks.append({**base, 'status': 'corrupt',
+                           'detail': '缺少关键键: ' + ', '.join(missing_keys)})
+            continue
+        stamp = _parse_dt(obj.get(time_key))
+        source = time_key
+        if stamp is None:
+            stamp = datetime.fromtimestamp(path.stat().st_mtime)
+            source = 'mtime'
+        days = max(0, (now - stamp).days)
+        checks.append({**base, 'status': 'ok', 'days': days,
+                       'generated_at': stamp.isoformat(timespec='seconds'),
+                       'time_source': source})
+    problems = [c['file'] for c in checks if c['status'] != 'ok']
+    cycle = check_cycle_health(ws, now=now)
+    return {
+        'schema': SCHEMA,
+        'checked_at': now.isoformat(timespec='seconds'),
+        'status': 'degraded' if problems or cycle['status'] != 'ok' else 'ok',
+        'problems': problems,
+        'checks': checks,
+        'cycle': cycle,
+    }
 
 
 def due_for_evaluation(workspace=None, *, now=None, interval_days=DEFAULT_INTERVAL_DAYS):
@@ -228,11 +294,15 @@ def main(argv=None):
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:
-        tag = '校准周期' if args.run else '校准新鲜度'
+        tag = '校准周期' if args.run else '校准参数契约'
+        fresh = result['freshness'] if args.run else result
         print(f'[{tag}] status={result["status"]}')
-        for item in result['freshness']['checks'] if args.run else result['checks']:
-            print(f'  {item["status"]:7s} {item["file"]:40s} '
-                  f'{item["days"]}d ({item["generated_at"] or "missing"})')
+        for item in fresh['checks']:
+            detail = f' {item["detail"]}' if item.get('detail') else ''
+            print(f'  {item["status"]:7s} {item["category"]:6s} {item["file"]:40s} '
+                  f'{str(item["days"]) + "d" if item["days"] is not None else "-":>4s} '
+                  f'({item["generated_at"] or "missing"}){detail}')
+        print(f'  周期链路: {fresh["cycle"]["status"]:4s} {fresh["cycle"]["detail"]}')
         if args.run and result.get('tail'):
             print(result['tail'][-600:])
     # 评估失败不阻断每日桥接; 仅 --check 时把过期体现在退出码上供监控可选使用
