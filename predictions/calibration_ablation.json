@@ -1,0 +1,409 @@
+{
+ "schema": "calibration.ablation.v1",
+ "generated_at": "2026-12-29T18:39:20",
+ "source": "regression.db.verify_history + pred_*.json.prob_state.had",
+ "n_verified": 266,
+ "min_n": 150,
+ "convention": "gain = loss(before) - loss(after); 正=环节降低损失",
+ "comparisons": [
+  {
+   "name": "mid_cascade",
+   "description": "中段校准链: odds_calibrator + advanced_calibration + odds_change + 初始偏差",
+   "n": 157,
+   "stages": [
+    "raw_fuse",
+    "draw_calib_in"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": -0.015885,
+     "ci_low": -0.034468,
+     "ci_high": 0.0015
+    },
+    "rps": {
+     "gain": -0.00702,
+     "ci_low": -0.015586,
+     "ci_high": 0.001138
+    },
+    "logloss": {
+     "gain": -0.018102,
+     "ci_low": -0.04571,
+     "ci_high": 0.008168
+    },
+    "hit_pp": {
+     "gain": -2.548,
+     "ci_low": -7.006,
+     "ci_high": 1.911
+    }
+   },
+   "half_brier_gain": [
+    -0.031646,
+    -0.000324
+   ],
+   "half_consistent": true,
+   "strata": {
+    "low_lt45": {
+     "n": 39,
+     "brier_gain": -0.029018,
+     "ci_low": -0.076638,
+     "ci_high": 0.016983
+    },
+    "mid_45_60": {
+     "n": 72,
+     "brier_gain": -0.012058,
+     "ci_low": -0.037123,
+     "ci_high": 0.01245
+    },
+    "high_ge60": {
+     "n": 46,
+     "brier_gain": -0.010743,
+     "ci_low": -0.036541,
+     "ci_high": 0.013035
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "post_fusion_draw_calib",
+   "description": "融合后平局校准 (post_fusion_draw_calibration)",
+   "n": 157,
+   "stages": [
+    "draw_calib_in",
+    "draw_calib_out"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": 0.002518,
+     "ci_low": -0.002614,
+     "ci_high": 0.008464
+    },
+    "rps": {
+     "gain": 0.000635,
+     "ci_low": -0.00049,
+     "ci_high": 0.001944
+    },
+    "logloss": {
+     "gain": 0.003777,
+     "ci_low": -0.004921,
+     "ci_high": 0.013761
+    },
+    "hit_pp": {
+     "gain": 0.0,
+     "ci_low": null,
+     "ci_high": null
+    }
+   },
+   "half_brier_gain": [
+    0.002299,
+    0.002734
+   ],
+   "half_consistent": true,
+   "strata": {
+    "low_lt45": {
+     "n": 37,
+     "brier_gain": 0.006436,
+     "ci_low": -0.006257,
+     "ci_high": 0.021178
+    },
+    "mid_45_60": {
+     "n": 67,
+     "brier_gain": -0.003615,
+     "ci_low": -0.008659,
+     "ci_high": 0.000971
+    },
+    "high_ge60": {
+     "n": 53,
+     "brier_gain": 0.007535,
+     "ci_low": -0.002581,
+     "ci_high": 0.018487
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "home_bias_rule",
+   "description": "HAD 主场偏差修正 (Ultra 8.0)",
+   "n": 157,
+   "stages": [
+    "draw_calib_out",
+    "model_pre_anchor"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": -7.1e-05,
+     "ci_low": -0.010651,
+     "ci_high": 0.010898
+    },
+    "rps": {
+     "gain": -0.000184,
+     "ci_low": -0.004267,
+     "ci_high": 0.004695
+    },
+    "logloss": {
+     "gain": -0.003018,
+     "ci_low": -0.020702,
+     "ci_high": 0.018589
+    },
+    "hit_pp": {
+     "gain": 0.0,
+     "ci_low": null,
+     "ci_high": null
+    }
+   },
+   "half_brier_gain": [
+    -0.003548,
+    0.003363
+   ],
+   "half_consistent": false,
+   "strata": {
+    "low_lt45": {
+     "n": 39,
+     "brier_gain": 0.001894,
+     "ci_low": 0.0,
+     "ci_high": 0.004767
+    },
+    "mid_45_60": {
+     "n": 66,
+     "brier_gain": -0.00087,
+     "ci_low": -0.003704,
+     "ci_high": 0.001228
+    },
+    "high_ge60": {
+     "n": 52,
+     "brier_gain": -0.00053,
+     "ci_low": -0.033105,
+     "ci_high": 0.03405
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "full_calibration_chain",
+   "description": "级联校准链总效应 (市场锚之前)",
+   "n": 266,
+   "stages": [
+    "raw_fuse",
+    "model_pre_anchor"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": -0.009378,
+     "ci_low": -0.022136,
+     "ci_high": 0.003577
+    },
+    "rps": {
+     "gain": -0.004507,
+     "ci_low": -0.010241,
+     "ci_high": 0.001203
+    },
+    "logloss": {
+     "gain": -0.013066,
+     "ci_low": -0.032846,
+     "ci_high": 0.006261
+    },
+    "hit_pp": {
+     "gain": -1.128,
+     "ci_low": -4.511,
+     "ci_high": 2.632
+    }
+   },
+   "half_brier_gain": [
+    -0.012347,
+    -0.00641
+   ],
+   "half_consistent": true,
+   "strata": {
+    "low_lt45": {
+     "n": 69,
+     "brier_gain": -0.005794,
+     "ci_low": -0.034749,
+     "ci_high": 0.023894
+    },
+    "mid_45_60": {
+     "n": 108,
+     "brier_gain": -0.017531,
+     "ci_low": -0.037301,
+     "ci_high": 0.002096
+    },
+    "high_ge60": {
+     "n": 89,
+     "brier_gain": -0.002265,
+     "ci_low": -0.021648,
+     "ci_high": 0.018389
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "market_anchor",
+   "description": "市场锚 λ 混合 (market_first)",
+   "n": 250,
+   "stages": [
+    "model_pre_anchor",
+    "market_mix"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": 0.010186,
+     "ci_low": -0.001345,
+     "ci_high": 0.021836
+    },
+    "rps": {
+     "gain": 0.004364,
+     "ci_low": -0.000349,
+     "ci_high": 0.009126
+    },
+    "logloss": {
+     "gain": 0.016435,
+     "ci_low": -0.000732,
+     "ci_high": 0.033362
+    },
+    "hit_pp": {
+     "gain": 0.8,
+     "ci_low": -1.6,
+     "ci_high": 3.6
+    }
+   },
+   "half_brier_gain": [
+    0.011525,
+    0.008847
+   ],
+   "half_consistent": true,
+   "strata": {
+    "low_lt45": {
+     "n": 68,
+     "brier_gain": 0.013169,
+     "ci_low": -0.010215,
+     "ci_high": 0.039074
+    },
+    "mid_45_60": {
+     "n": 97,
+     "brier_gain": 0.010783,
+     "ci_low": -0.007854,
+     "ci_high": 0.028319
+    },
+    "high_ge60": {
+     "n": 85,
+     "brier_gain": 0.007119,
+     "ci_low": -0.016772,
+     "ci_high": 0.028588
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "model_calibration",
+   "description": "分桶残差校准 (apply_model_calibration)",
+   "n": 250,
+   "stages": [
+    "market_mix",
+    "final"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": 0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    },
+    "rps": {
+     "gain": 0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    },
+    "logloss": {
+     "gain": 0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    },
+    "hit_pp": {
+     "gain": 0.0,
+     "ci_low": null,
+     "ci_high": null
+    }
+   },
+   "half_brier_gain": [
+    -0.0,
+    0.0
+   ],
+   "half_consistent": false,
+   "strata": {
+    "low_lt45": {
+     "n": 57,
+     "brier_gain": -0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    },
+    "mid_45_60": {
+     "n": 99,
+     "brier_gain": 0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    },
+    "high_ge60": {
+     "n": 94,
+     "brier_gain": 0.0,
+     "ci_low": -0.0,
+     "ci_high": 0.0
+    }
+   },
+   "verdict": "inconclusive"
+  },
+  {
+   "name": "full_end_to_end",
+   "description": "全链总效应 (含市场锚与分桶校准)",
+   "n": 266,
+   "stages": [
+    "raw_fuse",
+    "final"
+   ],
+   "metrics": {
+    "brier": {
+     "gain": 0.000195,
+     "ci_low": -0.00886,
+     "ci_high": 0.010075
+    },
+    "rps": {
+     "gain": -0.000405,
+     "ci_low": -0.004382,
+     "ci_high": 0.003974
+    },
+    "logloss": {
+     "gain": 0.002381,
+     "ci_low": -0.011681,
+     "ci_high": 0.017792
+    },
+    "hit_pp": {
+     "gain": -0.376,
+     "ci_low": -3.008,
+     "ci_high": 2.256
+    }
+   },
+   "half_brier_gain": [
+    0.006593,
+    -0.006203
+   ],
+   "half_consistent": false,
+   "strata": {
+    "low_lt45": {
+     "n": 69,
+     "brier_gain": -0.005084,
+     "ci_low": -0.024367,
+     "ci_high": 0.01549
+    },
+    "mid_45_60": {
+     "n": 108,
+     "brier_gain": 0.000821,
+     "ci_low": -0.011833,
+     "ci_high": 0.014086
+    },
+    "high_ge60": {
+     "n": 89,
+     "brier_gain": 0.003528,
+     "ci_low": -0.012939,
+     "ci_high": 0.02014
+    }
+   },
+   "verdict": "inconclusive"
+  }
+ ]
+}
