@@ -335,7 +335,7 @@ def _fmt_pick(r):
 def _fmt_ticket(t):
     mem = ' + '.join(f"{m.get('key')}{m.get('option')}{format_odds_display(m.get('odds'))}"
                      for m in t.get('matches') or [])
-    return (f"{t.get('bet_type')} {t.get('n_bets')}注 {t.get('stake')}元 "
+    return (f"{t.get('bet_type')} {t.get('n_bets')}注 "
             f"总赔率{t.get('total_odds')} [{mem}]")
 
 
@@ -442,8 +442,6 @@ def cmd_ab(args):
             parts.append(f"串型 {d['bet_type'][0]}→{d['bet_type'][1]}")
         if d['n_bets'][0] != d['n_bets'][1]:
             parts.append(f"注数 {d['n_bets'][0]}→{d['n_bets'][1]}")
-        if d['stake'][0] != d['stake'][1]:
-            parts.append(f"注额 {d['stake'][0]}→{d['stake'][1]}")
         if _odds_key(d['total_odds'][0]) != _odds_key(d['total_odds'][1]):
             parts.append(f"总赔率 {d['total_odds'][0]}→{d['total_odds'][1]}")
         print(f"  [{d['slot']}] " + ('; '.join(parts) or '无结构差异'))

@@ -591,7 +591,7 @@ def test_archive_domain_can_initialize_shared_database_first(tmp_path):
     rows = snapshots.execute('SELECT domain, version FROM schema_migrations ORDER BY domain, version').fetchall()
     assert rows == [('pred_snapshots', 1), ('pred_snapshots', 2), ('pred_snapshots', 3),
                     ('snapshot_archive', 1), ('snapshot_archive', 2),
-                    ('snapshot_archive', 3)]
+                    ('snapshot_archive', 3), ('snapshot_archive', 4)]
     snapshots.close()
 
 
@@ -861,7 +861,9 @@ def test_archive_v3_migration_corrects_only_provable_hhad_and_special_rows(tmp_p
         'SELECT ticket_key, ticket_caliber FROM ticket_snapshots '
         'ORDER BY ticket_key').fetchall()
     assert tickets == [('coverage-1', 'mixed'), ('special-1', None), ('special-2', None)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(ticket_snapshots)')}
+    assert not (cols & {'stake', 'multiplier', 'potential_payout'})
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
     conn.close()
 
 
@@ -1012,7 +1014,7 @@ def test_star_ticket_requires_provable_matching_row_caliber():
     assert not snapshot_archive._ticket_pair_comparable(None, coverage, False)
 
 
-def test_regression_domains_coexist_and_mark_legacy_money(tmp_path, monkeypatch):
+def test_regression_domains_coexist_and_drop_sim_bets_money(tmp_path, monkeypatch):
     import v215_simulate
     import v215_verify
 
@@ -1033,29 +1035,33 @@ def test_regression_domains_coexist_and_mark_legacy_money(tmp_path, monkeypatch)
     conn = sqlite_store.connect(path, read_only=True)
     assert conn.execute(
         'SELECT domain, version FROM schema_migrations ORDER BY domain, version').fetchall() == [
-            ('sim_bets', 1), ('sim_bets', 2), ('sim_bets', 3), ('sim_bets', 4), ('verification', 1)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
+            ('sim_bets', 1), ('sim_bets', 2), ('sim_bets', 3), ('sim_bets', 4),
+            ('sim_bets', 5), ('verification', 1)]
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
+    assert not (cols & {'stake', 'multiplier', 'potential_payout',
+                        'actual_payout', 'profit', 'legacy'})
     assert conn.execute(
-        'SELECT bet_id, legacy FROM sim_bets ORDER BY bet_id').fetchall() == [
-            ('clean', 0), ('legacy', 1)]
+        'SELECT bet_id, status FROM sim_bets ORDER BY bet_id').fetchall() == [
+            ('clean', 'pending'), ('legacy', 'pending')]
     indexes = {row[1] for row in conn.execute('PRAGMA index_list(verify_history)')}
     assert {'idx_vh_match_date', 'idx_vh_run_verify', 'idx_vh_league_date'} <= indexes
     conn.close()
 
 
-def test_sim_bets_unconfigured_pre_cutover_marked_legacy(tmp_path, monkeypatch):
+def test_sim_bets_v5_preserves_rows_and_status(tmp_path, monkeypatch):
     import v215_simulate
 
     path = tmp_path / 'regression.db'
     conn = sqlite_store.connect(path)
     v215_simulate._create_sim_schema(conn)
     conn.executemany(
-        'INSERT INTO sim_bets(bet_id, created_at, stake, multiplier, potential_payout) '
-        'VALUES(?, ?, ?, ?, ?)',
+        'INSERT INTO sim_bets(bet_id, created_at, status, stake, multiplier, potential_payout) '
+        'VALUES(?, ?, ?, ?, ?, ?)',
         [
-            ('old_no_money', '20261125_141834_771720', None, None, None),
-            ('old_with_money', '20261108_191650_599859', 20.0, 10, 200.0),
-            ('new_no_money', '20261229_200000_000001', None, None, None),
+            ('old_no_money', '20261125_141834_771720', 'partial', None, None, None),
+            ('old_with_money', '20261108_191650_599859', 'lost', 20.0, 10, 200.0),
+            ('new_no_money', '20261229_200000_000001', 'won', 200.0, 50, 400.0),
         ])
     conn.commit()
     conn.close()
@@ -1064,9 +1070,9 @@ def test_sim_bets_unconfigured_pre_cutover_marked_legacy(tmp_path, monkeypatch):
 
     conn = sqlite_store.connect(path, read_only=True)
     assert conn.execute(
-        'SELECT bet_id, legacy FROM sim_bets ORDER BY bet_id').fetchall() == [
-            ('new_no_money', 0), ('old_no_money', 1), ('old_with_money', 1)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
+        'SELECT bet_id, status FROM sim_bets ORDER BY bet_id').fetchall() == [
+            ('new_no_money', 'won'), ('old_no_money', 'partial'), ('old_with_money', 'lost')]
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
     conn.close()
 
 
@@ -1471,7 +1477,7 @@ def test_verification_missing_primary_odds_writes_null(tmp_path, monkeypatch):
     conn.close()
 
 
-def test_simulation_persists_default_money_without_legacy_marking(tmp_path, monkeypatch):
+def test_simulation_persists_without_money_columns(tmp_path, monkeypatch):
     import v215_simulate as sim
 
     pred_dir = tmp_path / 'predictions'
@@ -1488,10 +1494,12 @@ def test_simulation_persists_default_money_without_legacy_marking(tmp_path, monk
     sim.init_sim_db()
 
     conn = sqlite_store.connect(pred_dir / 'regression.db', read_only=True)
-    row = conn.execute(
-        'SELECT stake, multiplier, potential_payout, legacy FROM sim_bets').fetchone()
-    assert row == (100, 50, 200, 0)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 4
+    cols = [row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')]
+    assert not ({'stake', 'multiplier', 'potential_payout',
+                 'actual_payout', 'profit', 'legacy'} & set(cols))
+    rows = conn.execute('SELECT bet_type, total_odds, status FROM sim_bets').fetchall()
+    assert rows == [('单关', 2.0, 'pending')]
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
     conn.close()
 
 
@@ -1504,13 +1512,11 @@ def test_sim_bet_and_verification_writes_roll_back_as_one_unit(tmp_path, monkeyp
     monkeypatch.setattr(v215_verify, 'DB_PATH', str(path))
     v215_simulate.init_sim_db()
     v215_verify.init_db()
-    parlay = {'bet_type': '单关', 'legs': 1, 'stake': None, 'multiplier': None,
-              'total_odds': 2.0, 'potential_payout': None, 'matches': []}
+    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': []}
     v215_simulate.save_bet(parlay, 'pred_20261125.json', {})
     conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute(
-        'SELECT stake, multiplier, potential_payout, actual_payout, profit '
-        'FROM sim_bets').fetchone() == (None, None, None, None, None)
+    assert conn.execute('SELECT bet_type, total_odds, status FROM sim_bets').fetchone() == (
+        '单关', 2.0, 'pending')
     conn.close()
 
     def fail_after_write(conn, *_args):
@@ -1526,7 +1532,7 @@ def test_sim_bet_and_verification_writes_roll_back_as_one_unit(tmp_path, monkeyp
     conn.close()
 
 
-def test_settlement_commits_hit_without_money_and_rolls_back_failures(tmp_path, monkeypatch):
+def test_settlement_commits_hit_and_rolls_back_failures(tmp_path, monkeypatch):
     import v215_simulate
     from verification import settlement
 
@@ -1537,15 +1543,15 @@ def test_settlement_commits_hit_without_money_and_rolls_back_failures(tmp_path, 
     v215_simulate.init_sim_db()
     leg = {'key': 'A', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
            'bet_dir': '胜', 'option': '胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'stake': None, 'multiplier': None,
-              'total_odds': 2.0, 'potential_payout': None, 'matches': [leg]}
-    v215_simulate.apply_simulation_amount([parlay])
+    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
     bet_id = v215_simulate.save_bet(parlay, 'pred_20261125.json', {})
     settlement.settle_sim_bets([{'key': 'A', 'actual_had': '胜', 'actual_score': '1-0'}])
     conn = sqlite_store.connect(path, read_only=True)
     assert conn.execute(
-        'SELECT status, actual_payout, profit FROM sim_bets WHERE bet_id=?',
-        (bet_id,)).fetchone() == ('won', 200, 100)
+        'SELECT status, verified_at FROM sim_bets WHERE bet_id=?',
+        (bet_id,)).fetchone()[0] == 'won'
+    assert conn.execute(
+        'SELECT verified_at FROM sim_bets WHERE bet_id=?', (bet_id,)).fetchone()[0]
     conn.close()
 
     parlay['matches'] = [dict(leg, key='B')]
@@ -1575,8 +1581,7 @@ def test_settlement_matches_reused_key_by_date_or_unique_identity(tmp_path, monk
     sim.init_sim_db()
     leg = {'key': '周六001', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
            'bet_dir': '胜', 'option': 'HAD胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'stake': 100, 'multiplier': 50,
-              'total_odds': 2.0, 'potential_payout': 200, 'matches': [leg]}
+    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
     old_id = sim.save_bet(parlay, '', {})
     new_id = sim.save_bet(parlay, '', {})
     ambiguous_id = sim.save_bet(parlay, '', {})
@@ -1611,8 +1616,7 @@ def test_settlement_matches_reused_key_by_pred_file(tmp_path, monkeypatch):
     sim.init_sim_db()
     leg = {'key': '周六001', 'home': 'Home', 'away': 'Away', 'market': 'HAD',
            'bet_dir': '胜', 'option': 'HAD胜', 'odds': 2.0}
-    parlay = {'bet_type': '单关', 'legs': 1, 'stake': 100, 'multiplier': 50,
-              'total_odds': 2.0, 'potential_payout': 200, 'matches': [leg]}
+    parlay = {'bet_type': '单关', 'legs': 1, 'total_odds': 2.0, 'matches': [leg]}
     old_id = sim.save_bet(parlay, 'pred_20261124_周二.json', {})
     new_id = sim.save_bet(parlay, 'pred_20261125_周三.json', {})
 
@@ -1644,9 +1648,8 @@ def test_special_parlay_settlement_prints_market_result(tmp_path, monkeypatch, c
         'key': key, 'home': 'Home', 'away': 'Away', 'market': '总进球',
         'bet_dir': '1球', 'option': '1球', 'odds': 1.2,
     } for key in ('A', 'B', 'C', 'D')]
-    parlay = {'bet_type': '4串5', 'legs': 4, 'n_bets': 5, 'stake': 500,
-              'multiplier': 50, 'total_odds': 2.0736, 'potential_payout': None,
-              'matches': matches}
+    parlay = {'bet_type': '4串5', 'legs': 4, 'n_bets': 5,
+              'total_odds': 2.0736, 'matches': matches}
     bet_id = sim.save_bet(parlay, 'pred_20261125_周三.json', {})
 
     settlement.settle_sim_bets([{
@@ -1655,17 +1658,16 @@ def test_special_parlay_settlement_prints_market_result(tmp_path, monkeypatch, c
     } for key in ('A', 'B', 'C', 'D')])
 
     conn = sqlite_store.connect(path, read_only=True)
-    row = conn.execute(
-        'SELECT status, actual_payout, profit FROM sim_bets WHERE bet_id=?',
-        (bet_id,)).fetchone()
+    status = conn.execute(
+        'SELECT status FROM sim_bets WHERE bet_id=?', (bet_id,)).fetchone()[0]
     conn.close()
-    assert row == ('partial', 172.8, -327.2)
+    assert status == 'partial'
     out = capsys.readouterr().out
     assert '(实际1)' in out
     assert '(实际2)' in out
 
 
-def test_simulation_roi_excludes_pending_stake(tmp_path, monkeypatch, capsys):
+def test_simulation_stats_report_hits_and_average_odds_only(tmp_path, monkeypatch, capsys):
     import v215_simulate as sim
     from verification import settlement
 
@@ -1674,69 +1676,22 @@ def test_simulation_roi_excludes_pending_stake(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(settlement, 'DB_PATH', str(path))
     sim.init_sim_db()
     conn = sqlite_store.connect(path)
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake, actual_payout, profit) "
-                 "VALUES('settled', 'won', 100, 200, 100)")
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake) "
-                 "VALUES('pending', 'pending', 100)")
+    conn.executemany(
+        'INSERT INTO sim_bets(bet_id, status, total_odds) VALUES(?, ?, ?)',
+        [('won_1', 'won', 2.0), ('lost_1', 'lost', 3.0),
+         ('partial_1', 'partial', 4.0), ('pending_1', 'pending', 5.0)])
     conn.commit()
     conn.close()
 
     settlement.show_sim_stats()
     sim.show_history()
     out = capsys.readouterr().out
-    assert '投入100元 回收200元 盈亏+100元 ROI=+100.0%' in out
-    assert '待结算投入100元' in out
-    assert 'ROI: +100.0%' in out
-
-
-def test_simulation_stats_with_only_pending_show_no_settled_amounts(tmp_path, monkeypatch, capsys):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    sim.init_sim_db()
-    conn = sqlite_store.connect(path)
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake) "
-                 "VALUES('pending', 'pending', 100)")
-    conn.commit()
-    conn.close()
-
-    settlement.show_sim_stats()
-    sim.show_history()
-    out = capsys.readouterr().out
-    assert '暂无已结算注单' in out
-    assert '已结算投入— 回收— 盈亏—' in out
-    assert '待结算投入100元' in out
-    assert 'ROI: N/A（暂无已结算注单）' in out
-    assert '已结算投入0元' not in out
-    assert '盈亏+0' not in out
-
-
-def test_simulation_roi_requires_complete_settled_money(tmp_path, monkeypatch, capsys):
-    import v215_simulate as sim
-    from verification import settlement
-
-    path = tmp_path / 'regression.db'
-    monkeypatch.setattr(sim, 'DB_PATH', str(path))
-    monkeypatch.setattr(settlement, 'DB_PATH', str(path))
-    sim.init_sim_db()
-    conn = sqlite_store.connect(path)
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake, actual_payout, profit) "
-                 "VALUES('complete', 'won', 100, 200, 100)")
-    conn.execute("INSERT INTO sim_bets(bet_id, status, stake, actual_payout, profit) "
-                 "VALUES('incomplete', 'lost', 100, NULL, NULL)")
-    conn.commit()
-    conn.close()
-
-    settlement.show_sim_stats()
-    sim.show_history()
-    out = capsys.readouterr().out
-    assert '投入— 回收— 盈亏—' in out
-    assert 'ROI: N/A（资金未配置）' in out
-    assert 'ROI=+100.0%' not in out
-    assert 'ROI: 0.0%' not in out
+    assert '1中/1未中/1保本/1待结' in out
+    assert '已结算平均总赔率3.00' in out
+    assert '总注数: 4' in out
+    assert '元' not in out
+    assert 'ROI' not in out
+    assert '盈亏' not in out
 
 
 def test_hhad_single_scores_normalize_probability_vector(tmp_path, monkeypatch):

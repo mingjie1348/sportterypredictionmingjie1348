@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-29T12:12:39+00:00",
+  "generated_at": "2026-12-29T12:46:38+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -604,10 +604,10 @@
       "status": "ok",
       "warnings": [],
       "errors": [],
-      "size_bytes": 1519616,
+      "size_bytes": 1527808,
       "journal_mode": "wal",
-      "user_version": 4,
-      "freelist_count": 3,
+      "user_version": 5,
+      "freelist_count": 6,
       "integrity_check": "ok",
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
@@ -641,6 +641,13 @@
           "applied_at": "2026-12-29T12:12:18+00:00"
         },
         {
+          "domain": "sim_bets",
+          "version": 5,
+          "name": "drop_money_columns",
+          "checksum": "b29b496fe950adba8345c01665b31a78732b50617f46cd65d6d6dadc00e6e142",
+          "applied_at": "2026-12-29T12:46:26+00:00"
+        },
+        {
           "domain": "verification",
           "version": 1,
           "name": "query_indexes",
@@ -652,19 +659,20 @@
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 5,
-        "user_version": 4,
-        "expected_user_version": 4,
+        "migration_count": 6,
+        "user_version": 5,
+        "expected_user_version": 5,
         "domains": [
           {
             "domain": "sim_bets",
             "status": "ok",
-            "current_version": 4,
+            "current_version": 5,
             "versions": [
               1,
               2,
               3,
-              4
+              4,
+              5
             ],
             "continuous": true,
             "names_valid": true,
@@ -691,8 +699,8 @@
           {
             "domain": "sim_bets",
             "status": "ok",
-            "current_version": 4,
-            "code_version": 4
+            "current_version": 5,
+            "code_version": 5
           },
           {
             "domain": "verification",
@@ -705,7 +713,7 @@
       "tables": [
         {
           "name": "schema_migrations",
-          "rows": 5,
+          "rows": 6,
           "indexes": [
             {
               "name": "sqlite_autoindex_schema_migrations_1",
@@ -723,16 +731,6 @@
           "name": "sim_bets",
           "rows": 6,
           "indexes": [
-            {
-              "name": "idx_sim_legacy_status",
-              "unique": false,
-              "origin": "c",
-              "partial": false,
-              "columns": [
-                "legacy",
-                "status"
-              ]
-            },
             {
               "name": "idx_sim_status_created",
               "unique": false,
@@ -864,14 +862,8 @@
         }
       ],
       "table_count": 6,
-      "index_count": 13,
-      "orphan_checks": [
-        {
-          "name": "sim_bets_missing_money",
-          "count": 0,
-          "note": "当前模拟投注默认每注100元, 金额字段应完整; 金额配置启用前的无金额历史注单由 sim_bets migration 4 归入 legacy 口径"
-        }
-      ]
+      "index_count": 12,
+      "orphan_checks": []
     },
     {
       "label": "pred_snapshots",
@@ -881,10 +873,10 @@
       "status": "ok",
       "warnings": [],
       "errors": [],
-      "size_bytes": 16986112,
+      "size_bytes": 17199104,
       "journal_mode": "wal",
-      "user_version": 3,
-      "freelist_count": 0,
+      "user_version": 4,
+      "freelist_count": 53,
       "integrity_check": "ok",
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
@@ -930,15 +922,22 @@
           "name": "per_market_star_and_special_ticket_caliber",
           "checksum": "36ff2a10998d27c5689f263cc760467edf0e65a10f6325888d1b837281694874",
           "applied_at": "2026-11-26T07:49:58+00:00"
+        },
+        {
+          "domain": "snapshot_archive",
+          "version": 4,
+          "name": "drop_ticket_money_columns",
+          "checksum": "4c9a11495b4115cd582c86487f9a8b534888d2c2a43136d7480dba0902a3d6cc",
+          "applied_at": "2026-12-29T12:46:26+00:00"
         }
       ],
       "migration_audit": {
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 6,
-        "user_version": 3,
-        "expected_user_version": 3,
+        "migration_count": 7,
+        "user_version": 4,
+        "expected_user_version": 4,
         "domains": [
           {
             "domain": "pred_snapshots",
@@ -957,11 +956,12 @@
           {
             "domain": "snapshot_archive",
             "status": "ok",
-            "current_version": 3,
+            "current_version": 4,
             "versions": [
               1,
               2,
-              3
+              3,
+              4
             ],
             "continuous": true,
             "names_valid": true,
@@ -982,8 +982,8 @@
           {
             "domain": "snapshot_archive",
             "status": "ok",
-            "current_version": 3,
-            "code_version": 3
+            "current_version": 4,
+            "code_version": 4
           }
         ]
       },
@@ -1099,7 +1099,7 @@
         },
         {
           "name": "schema_migrations",
-          "rows": 6,
+          "rows": 7,
           "indexes": [
             {
               "name": "sqlite_autoindex_schema_migrations_1",
@@ -1377,14 +1377,14 @@
     "prefix": "regression",
     "max_age_hours": 48.0,
     "restore_check": false,
-    "count": 7,
+    "count": 8,
     "latest": {
-      "name": "regression_20261229_201239_168587_73c6a0.db",
-      "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261229_201239_168587_73c6a0.db",
-      "size_bytes": 1519616,
-      "modified_at": "2026-12-29T20:12:39",
+      "name": "regression_20261229_204637_732095_fd3c95.db",
+      "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261229_204637_732095_fd3c95.db",
+      "size_bytes": 1527808,
+      "modified_at": "2026-12-29T20:46:37",
       "age_hours": 0.0,
-      "user_version": 4,
+      "user_version": 5,
       "integrity_check": [
         "ok"
       ],
@@ -1392,19 +1392,20 @@
         "status": "ok",
         "ledger_present": true,
         "fingerprint_scope": "format_and_versions",
-        "migration_count": 5,
-        "user_version": 4,
-        "expected_user_version": 4,
+        "migration_count": 6,
+        "user_version": 5,
+        "expected_user_version": 5,
         "domains": [
           {
             "domain": "sim_bets",
             "status": "ok",
-            "current_version": 4,
+            "current_version": 5,
             "versions": [
               1,
               2,
               3,
-              4
+              4,
+              5
             ],
             "continuous": true,
             "names_valid": true,
@@ -1431,8 +1432,8 @@
           {
             "domain": "sim_bets",
             "status": "ok",
-            "current_version": 4,
-            "code_version": 4
+            "current_version": 5,
+            "code_version": 5
           },
           {
             "domain": "verification",
@@ -1445,7 +1446,7 @@
       "foreign_key_violations": [],
       "foreign_key_violations_truncated": false,
       "table_count": 6,
-      "row_count": 667
+      "row_count": 668
     },
     "status": "ok",
     "warnings": [],

@@ -149,7 +149,7 @@ python verify "2026-07-26 201,202,203,204"
 python simulate              # 自动选最新预测
 python simulate 周六          # 指定周几
 python simulate 2026-07-26   # 指定日期
-# → 按置信度选场 → 串关决策(2串1~5串1) → 默认每注100元(可用 --stake 自定义) → SQLite存储
+# → 按置信度选场 → 串关决策(2串1~5串1) → 仅记录注单结构与总赔率(不含金额) → SQLite存储
 ```
 
 ### 3.5 M串N复式模拟
@@ -378,7 +378,7 @@ leisu.com使用阿里云WAF (acw_sc__v2 cookie挑战):
 
 - `verify_history`: 逐场验证记录 (含Brier/ROI/各玩法命中)
 - `verify_stats`: 批次统计 (含累计命中率/平均Brier)
-- `sim_bets`: 模拟投注记录 (pending/won/lost + 盈亏)
+- `sim_bets`: 模拟投注记录 (注单结构/总赔率 + pending/won/lost/partial, 不含金额)
 - 使用 `INSERT OR REPLACE` 避免重复
 
 ### 贝叶斯反馈闭环

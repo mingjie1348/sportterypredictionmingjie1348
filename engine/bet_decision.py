@@ -290,10 +290,7 @@ def build_single_bet(candidate):
         'legs': 1,
         'bet_type': '单关',
         'n_bets': 1,
-        'stake': None,
-        'multiplier': None,
         'total_odds': candidate['odds'],
-        'potential_payout': None,
         'matches': _mk_legs([candidate]),
     }
 
@@ -318,10 +315,7 @@ def build_main_parlay(candidates):
         'legs': len(selected),
         'bet_type': f'{len(selected)}串1',
         'n_bets': 1,
-        'stake': None,
-        'multiplier': None,
         'total_odds': round(total_odds, 4),
-        'potential_payout': None,
         'matches': _mk_legs(selected),
     }
 
@@ -333,7 +327,7 @@ def build_coverage_parlay(selected, bet_type, keep_full=False):
     若保留等于同一组合被投两次。剔除后按剩余关数重新命名 (4串5→4串4,
     3串4→3串3, 5串6→5串5), 结算仍可按 M串N 表解析。
     keep_full=True: 保留全串注 (P-46 — 主串 4串1 被去除时使用, 票内无重复)。
-    注数 = Σ C(M, size); 金额由模拟层配置, 本模块不写入 stake / multiplier / potential_payout
+    注数 = Σ C(M, size); 本模块只输出注单结构与总赔率, 不含金额字段
     """
     m = len(selected)
     all_folds = PARLAY_FOLDS.get(m, {}).get(bet_type)
@@ -364,10 +358,7 @@ def build_coverage_parlay(selected, bet_type, keep_full=False):
         # keep_full 时未做剔除, 不标 orig (展示层的"剔除重合注"文案据此判断)
         'orig_bet_type': None if keep_full else bet_type,
         'n_bets': n_bets,
-        'stake': None,
-        'multiplier': None,
         'total_odds': round(total_odds, 4),
-        'potential_payout': None,
         'matches': _mk_legs(selected),
     }
 
@@ -423,10 +414,7 @@ def build_special_parlays(results, meta=None):
             'legs': 4,
             'bet_type': '4串5',
             'n_bets': 5,
-            'stake': None,
-            'multiplier': None,
             'total_odds': round(total_odds, 2),
-            'potential_payout': None,
             'matches': _mk_legs(sel),
             'kind': 'special',
             'special_market': label,
@@ -440,7 +428,7 @@ def add_risk_profile(bet):
 
     p_win 是「至少中一注」概率 (M串1 时等价于全部命中), 不等于盈利概率。
     ev 为固定 1 单位/注的期望盈亏 (单位数, 不是金额), roi 为百分比;
-    两者都不依赖资金配置, 不写 stake/multiplier/potential_payout。
+    两者都不依赖资金配置, 不写任何金额字段。
     """
     legs = bet.get('matches') or []
     rho = parlay_rho([leg.get('league', '') for leg in legs])
@@ -469,7 +457,7 @@ def add_risk_profile(bet):
     )
     bet['p_win'] = round(sim['p_any_win'] * 100.0, 1)
     # unit=1: cost=n_bets 单位; ev 为整票期望盈亏(单位), roi 为百分比。
-    # 金额字段(stake/multiplier/potential_payout)仍保持 None。
+    # 注单不含任何金额字段。
     bet['ev'] = round(sim['exp_profit'], 2)
     bet['roi'] = round(sim['roi'] * 100.0, 1)
     return bet
@@ -479,9 +467,8 @@ def build_all_bets(candidates, results=None, meta=None):
     """唯一注单编排: 官方单关 → 主串 → 容错串
 
     返回 list[dict], 每项含 kind('single'|'main'|'coverage'|'special') 供展示层区分;
-    其余字段与 sim_bets 落库字段一致 (bet_type/legs/stake/multiplier/total_odds/
-    potential_payout/matches), 另加 n_bets(注数)及模型自评风险画像。
-    stake/multiplier/potential_payout 在本模块一律为 None, 由模拟层按每注金额补齐。
+    其余字段与 sim_bets 落库字段一致 (bet_type/legs/total_odds/matches),
+    另加 n_bets(注数)及模型自评风险画像; 不含任何金额字段。
     容错串关按 COVERAGE_RULES 顺序命中第一条即止 (与原 v215_simulate 一致)。
     """
     bets = []

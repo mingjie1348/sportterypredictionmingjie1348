@@ -6,7 +6,6 @@
 import os
 import re
 import sys
-from math import isfinite
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,22 +105,10 @@ def _build_update(params):
     return _python('update.py') + [inp], f'更新 {inp}'
 
 
-def _simulation_stake(params):
-    raw = params.get('stake', 100)
-    try:
-        amount = float(raw)
-    except (TypeError, ValueError):
-        raise ValidationError('每注金额必须是数字') from None
-    if not isfinite(amount) or amount < 2 or amount % 2:
-        raise ValidationError('每注金额必须是 2 元或以上的 2 元整数倍')
-    return f'{amount:g}'
-
-
 def _build_simulate(params):
     inp = _text(params, 'input', '日期或周几', required=False)
-    stake = _simulation_stake(params)
-    cmd = _python('v215_simulate.py') + ([inp] if inp else []) + ['--stake', stake]
-    return cmd, f'模拟投注 {inp or "(最新预测)"} (每注{stake}元)'
+    cmd = _python('v215_simulate.py') + ([inp] if inp else [])
+    return cmd, f'模拟投注 {inp or "(最新预测)"} (仅记录命中与赔率)'
 
 
 def _build_doctor(_params):
@@ -234,12 +221,10 @@ ACTIONS = {
     },
     'simulate': {
         'label': '模拟投注', 'group': '核心流程', 'builder': _build_simulate,
-        'desc': '按预测星级/概率选场并生成串关注单; 默认每注100元, 多注票按注数累计',
+        'desc': '按预测星级/概率选场并生成串关注单; 仅记录命中与赔率, 不含金额',
         'fields': [
             {'name': 'input', 'label': '日期或周几 (可空)', 'type': 'text',
              'placeholder': '2026-11-21 或 周六'},
-            {'name': 'stake', 'label': '每注金额 (元)', 'type': 'number', 'default': 100,
-             'min': 2, 'step': 2, 'required': True},
         ],
     },
     'doctor': {

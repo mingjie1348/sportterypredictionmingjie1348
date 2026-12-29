@@ -44,9 +44,6 @@ class Selection:
     roi: float
     data_quality: float
     goal_line: float | None
-    stake: None = None
-    multiplier: None = None
-    potential_payout: None = None
 
 
 def _rejection_reasons(candidate, policy):

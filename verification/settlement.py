@@ -1,6 +1,6 @@
 """verification.settlement — 模拟投注结算与累计统计 (从 v215_verify.py 迁入)
 
-M串N 容错结算; 新模拟投注默认每注100元, 历史金额缺失时仍只记命中并留 NULL。
+M串N 容错结算; 仅记录命中状态与总赔率, 不做金额/盈亏计算。
 """
 import os
 import re
@@ -58,13 +58,13 @@ def _actual_for_market(result, market):
 
 
 def settle_sim_bets(verified_matches):
-    """结算模拟投注 — 验证赛果时自动计算盈亏
+    """结算模拟投注 — 验证赛果时仅判定命中状态
 
     逻辑:
         1. 从sim_bets表读取pending状态的投注
         2. 对每注的每场比赛, 检查赛果是否命中
-        3. M串1: 全部命中才中奖, 奖金 = 2元 × 各场赔率连乘 × 倍数
-        4. 更新status/actual_payout/profit
+        3. M串1: 全部命中才中奖; M串N: 按命中组合数判定 won/partial/lost
+        4. 更新status/verified_at (不计算金额与盈亏)
     """
     if not os.path.exists(DB_PATH):
         print("  无待结算的模拟投注")
@@ -73,8 +73,7 @@ def settle_sim_bets(verified_matches):
     with sqlite_store.connection(DB_PATH, read_only=True) as conn:
         try:
             pending_bets = conn.execute(
-                "SELECT bet_id, bet_type, stake, multiplier, total_odds, "
-                "potential_payout, matches_json, bet_date, pred_file "
+                "SELECT bet_id, bet_type, total_odds, matches_json, bet_date, pred_file "
                 "FROM sim_bets WHERE status='pending'"
             ).fetchall()
         except sqlite3.OperationalError:
@@ -128,8 +127,7 @@ def _settle_pending(conn, pending_bets, verified_matches):
     still_pending = 0
 
     for bet in pending_bets:
-        (bet_id, bet_type, stake, multiplier, total_odds, potential_payout,
-         matches_json, bet_date, pred_file) = bet
+        (bet_id, bet_type, total_odds, matches_json, bet_date, pred_file) = bet
         bet_date = _iso_date(bet_date)
         pred_file = _pred_name(pred_file)
 
@@ -204,96 +202,42 @@ def _settle_pending(conn, pending_bets, verified_matches):
         all_hit = all(hits)
         now = time.strftime('%Y-%m-%d %H:%M:%S')
         _mp = re.match(r'^(\d+)串(\d+)$', bet_type or '')
+        n_hit = sum(hits)
 
-        # 资金未配置: 只记录命中与状态, 金额字段留 NULL (不按 0 或 20 元兜底)
-        if stake is None or multiplier is None:
-            n_hit = sum(hits)
-            if _mp and _mp.group(2) != '1':
-                _M = int(_mp.group(1))
-                _folds = _PARLAY_FOLDS.get(_M, {}).get(bet_type, [_M])
-                status = ('won' if n_hit == len(hits)
-                          else ('partial' if n_hit >= min(_folds) else 'lost'))
-            else:
-                status = 'won' if all_hit else 'lost'
-            icon = '✅' if status == 'won' else ('🔶' if status == 'partial' else '❌')
-            print(f"  {icon} {bet_id} {bet_type} 命中{n_hit}/{len(hits)}场 "
-                  f"金额未配置（资金未配置，不做金额结算）")
-            c.execute('''UPDATE sim_bets SET status=?, actual_payout=?, profit=?, verified_at=?
-                         WHERE bet_id=?''',
-                      (status, None, None, now, bet_id))
-            settled_count += 1
-            continue
-
-        # M串N 容错串关结算 (借鉴 SportteryAPI parlay.ts):
-        # 奖金 = Σ 命中组合 (2元×Π赔率×倍数), 单票封顶500万
         if _mp and _mp.group(2) != '1':
-            from itertools import combinations as _comb
             _M = int(_mp.group(1))
             _folds = _PARLAY_FOLDS.get(_M, {}).get(bet_type, [_M])
-            hit_legs = [m for m, ok in zip(matches, hits) if ok]
-            payout = 0.0
-            for size in _folds:
-                for combo in _comb(hit_legs, size):
-                    co = 1.0
-                    for leg in combo:
-                        co *= leg['odds']
-                    payout += 2 * co * multiplier
-            actual_payout = round(min(payout, 5_000_000), 2)
-            profit = round(actual_payout - stake, 2)
-            status = 'won' if profit > 0 else ('partial' if actual_payout > 0 else 'lost')
-            n_hit = sum(hits)
-            icon = '✅' if status == 'won' else ('🔶' if status == 'partial' else '❌')
-            print(f"  {icon} {bet_id} {bet_type} 命中{n_hit}/{len(hits)}场 奖金{actual_payout}元 盈亏{profit:+.2f}元")
-            for m, ok in zip(matches, hits):
-                v = _verified_lookup(m, bet_date, pred_file, dated_map, file_map, verified_map) or {}
-                market = m['market']
-                actual = _actual_for_market(v, market)
-                print(f"     {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']} {'✓' if ok else '✗'} (实际{actual})")
-        elif all_hit:
-            # 中奖! 奖金 = 2元 × 总赔率 × 倍数
-            actual_payout = round(2 * total_odds * multiplier, 2)
-            profit = round(actual_payout - stake, 2)
-            status = 'won'
-            print(f"  ✅ {bet_id} {bet_type} 中奖! 奖金{actual_payout}元 净赚{profit}元")
-            for m in matches:
-                v = _verified_lookup(m, bet_date, pred_file, dated_map, file_map, verified_map) or {}
-                print(f"     {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']} ✓ ({v.get('actual_score','')})")
+            status = ('won' if n_hit == len(hits)
+                      else ('partial' if n_hit >= min(_folds) else 'lost'))
         else:
-            # 未中奖
-            actual_payout = 0
-            profit = round(-stake, 2)
-            status = 'lost'
-            print(f"  ❌ {bet_id} {bet_type} 未中奖 亏损{abs(profit)}元")
-            for m, ok in zip(matches, hits):
-                v = _verified_lookup(m, bet_date, pred_file, dated_map, file_map, verified_map) or {}
-                market = m['market']
-                actual = _actual_for_market(v, market)
-                print(f"     {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']} {'✓' if ok else '✗'} (实际{actual})")
+            status = 'won' if all_hit else 'lost'
 
-        c.execute('''UPDATE sim_bets SET status=?, actual_payout=?, profit=?, verified_at=?
+        icon = '✅' if status == 'won' else ('🔶' if status == 'partial' else '❌')
+        print(f"  {icon} {bet_id} {bet_type} 命中{n_hit}/{len(hits)}场 总赔率{total_odds}")
+        for m, ok in zip(matches, hits):
+            v = _verified_lookup(m, bet_date, pred_file, dated_map, file_map, verified_map) or {}
+            market = m['market']
+            actual = _actual_for_market(v, market)
+            print(f"     {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']} "
+                  f"{'✓' if ok else '✗'} (实际{actual})")
+
+        c.execute('''UPDATE sim_bets SET status=?, verified_at=?
                      WHERE bet_id=?''',
-                  (status, actual_payout, profit, now, bet_id))
+                  (status, now, bet_id))
         settled_count += 1
 
     return settled_count, still_pending
 
 
 def show_sim_stats():
-    """显示模拟投注累计统计"""
+    """显示模拟投注累计统计 (命中与总赔率, 不含金额)"""
     if not os.path.exists(DB_PATH):
         return
     conn = sqlite_store.connect(DB_PATH, read_only=True)
     c = conn.cursor()
     try:
-        # 历史遗留金额行 (legacy=1) 不参与累计统计
-        c.execute("SELECT status, COUNT(*), SUM(stake), SUM(actual_payout), SUM(profit) "
-                  "FROM sim_bets WHERE COALESCE(legacy,0)=0 GROUP BY status")
+        c.execute("SELECT status, COUNT(*), AVG(total_odds) FROM sim_bets GROUP BY status")
         rows = c.fetchall()
-        try:
-            legacy_n = c.execute(
-                "SELECT COUNT(*) FROM sim_bets WHERE legacy=1").fetchone()[0]
-        except sqlite3.OperationalError:
-            legacy_n = 0
     except sqlite3.OperationalError:
         # 修复: sim_bets 表不存在(全新环境)时不应崩溃, 静默跳过
         conn.close()
@@ -301,57 +245,19 @@ def show_sim_stats():
     conn.close()
 
     if not rows:
-        if legacy_n:
-            print(f"\n  📊 模拟投注累计: 无当前口径注单"
-                  f"（另有历史遗留金额行 {legacy_n} 注，已排除）")
         return
 
-    settled_rows = [row for row in rows if row[0] in ('won', 'lost', 'partial')]
-    pending_rows = [row for row in rows if row[0] == 'pending']
-    _has_missing = any(
-        value is None for row in settled_rows for value in row[2:]
-    )
-    settled_stake = sum(row[2] for row in settled_rows) if not _has_missing else None
-    settled_payout = sum(row[3] for row in settled_rows) if not _has_missing else None
-    pending_stake = (sum(row[2] for row in pending_rows)
-                     if all(row[2] is not None for row in pending_rows) else None)
-    won = lost = pending = partial = 0
-
-    for status, count, _stake, _payout, _profit in rows:
-        if status == 'won':
-            won = count
-        elif status == 'lost':
-            lost = count
-        elif status == 'partial':
-            partial = count
-        elif status == 'pending':
-            pending = count
-
+    stats = {row[0]: (row[1], row[2]) for row in rows}
+    won = stats.get('won', (0, None))[0]
+    lost = stats.get('lost', (0, None))[0]
+    partial = stats.get('partial', (0, None))[0]
+    pending = stats.get('pending', (0, None))[0]
+    odds_values = [row[2] for row in rows
+                   if row[0] in ('won', 'lost', 'partial') and row[2] is not None]
+    avg_odds = (sum(odds_values) / len(odds_values)) if odds_values else None
     _pt = f"/{partial}保本" if partial else ""
-    _legacy_note = (f"\n  （另有历史遗留金额行 {legacy_n} 注，旧口径已排除在统计外）"
-                    if legacy_n else "")
-    if not settled_rows:
-        pending_text = (f'{pending_stake:g}元' if pending_stake is not None
-                        else '—（资金未配置）')
-        pending_note = f" | 待结算投入{pending_text}" if pending_rows else ''
-        print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结 | "
-              f"暂无已结算注单，已结算投入— 回收— 盈亏—{pending_note}{_legacy_note}")
-        return
-    if _has_missing:
-        print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结 | "
-              f"投入— 回收— 盈亏—（含资金未配置注单）{_legacy_note}")
-        return
-
-    net_profit = settled_payout - settled_stake
-    print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结 | "
-          f"已结算投入{settled_stake:g}元 回收{settled_payout:.0f}元 盈亏{net_profit:+.0f}元", end='')
-    if settled_stake > 0:
-        print(f" ROI={net_profit/settled_stake*100:+.1f}%", end='')
-    if pending:
-        pending_text = (f'{pending_stake:g}元' if pending_stake is not None
-                        else '—（资金未配置）')
-        print(f" | 待结算投入{pending_text}", end='')
-    print(_legacy_note if _legacy_note else '')
+    _odds_txt = f" | 已结算平均总赔率{avg_odds:.2f}" if avg_odds is not None else ""
+    print(f"\n  📊 模拟投注累计: {won}中/{lost}未中{_pt}/{pending}待结{_odds_txt}")
 
 
 __all__ = [

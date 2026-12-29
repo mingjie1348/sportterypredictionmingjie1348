@@ -37,13 +37,7 @@ _ORPHAN_CHECKS = {
          '历史库未声明外键；match_db_id=0 的 ou 行由 _persist_ou_snapshot 按设计写入'
          '（按 date/home/away 关联），仅报告其他孤儿，不删除或改写记录'),
     ),
-    'regression.db': (
-        ('sim_bets_missing_money',
-         'SELECT COUNT(*) FROM sim_bets WHERE COALESCE(legacy,0)=0 '
-         'AND (stake IS NULL OR multiplier IS NULL OR potential_payout IS NULL)',
-         '当前模拟投注默认每注100元, 金额字段应完整; 金额配置启用前的无金额历史注单'
-         '由 sim_bets migration 4 归入 legacy 口径'),
-    ),
+    'regression.db': (),
     'pred_snapshots.db': (
         ('star_snapshots_missing_run',
          'SELECT COUNT(*) FROM star_snapshots s LEFT JOIN snapshot_runs r '

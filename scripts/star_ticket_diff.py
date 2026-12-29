@@ -134,7 +134,7 @@ def _print_diff(res):
             members = ', '.join(f"{m.get('match_date')} {m.get('key')} {sa._leg_label(m)}"
                                 for m in t.get('members') or [])
             print(f"  [{slot}] {label}: {t.get('bet_type')} {t.get('n_bets')}注 "
-                  f"{t.get('stake')}元 总赔率{t.get('total_odds')} 成员[{members}]")
+                  f"总赔率{t.get('total_odds')} 成员[{members}]")
             continue
         if p['status'] == 'caliber_na':
             print(f"  [{slot}] 口径缺失, 不判变化 "
@@ -152,8 +152,6 @@ def _print_diff(res):
             parts.append(f"串型 {p['bet_type'][0]}→{p['bet_type'][1]}")
         if p['n_bets'][0] != p['n_bets'][1]:
             parts.append(f"注数 {p['n_bets'][0]}→{p['n_bets'][1]}")
-        if p['stake'][0] != p['stake'][1]:
-            parts.append(f"注额 {p['stake'][0]}→{p['stake'][1]}")
         if _odds_key(p['total_odds'][0]) != _odds_key(p['total_odds'][1]):
             parts.append(f"总赔率 {p['total_odds'][0]}→{p['total_odds'][1]}")
         print(f"  [{slot}] " + '; '.join(parts))

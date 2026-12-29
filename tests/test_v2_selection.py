@@ -40,7 +40,7 @@ def test_thresholds_and_ev_are_numeric():
     assert rejected == ()
     assert decision.ev == decision.roi
     assert abs(decision.ev - (0.65 * 1.9 - 1.0)) < 1e-12
-    assert decision.stake is decision.multiplier is decision.potential_payout is None
+    assert not {'stake', 'multiplier', 'potential_payout'} & set(decision.__dict__)
 
 
 def test_rank_prefers_positive_ev_and_hhad_requires_line():

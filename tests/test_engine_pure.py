@@ -728,7 +728,7 @@ def test_special_parlays_keep_probability_and_ev_but_never_invent_stars():
         assert bet['total_odds'] == round(
             bet['matches'][0]['odds'] * bet['matches'][1]['odds']
             * bet['matches'][2]['odds'] * bet['matches'][3]['odds'], 2)
-        assert bet['stake'] is bet['multiplier'] is bet['potential_payout'] is None
+        assert not {'stake', 'multiplier', 'potential_payout'} & set(bet)
         for leg in bet['matches']:
             assert leg['conf'] is None
             assert leg['prob'] is not None
@@ -814,36 +814,19 @@ def test_risk_profile_fills_ev_roi_but_never_money():
     bet = add_risk_profile(build_single_bet(build_candidates(results, meta)[0]))
     assert bet['ev'] is not None and bet['roi'] is not None
     assert bet['p_win'] == pytest.approx(63.0)
-    assert bet['stake'] is None
-    assert bet['multiplier'] is None
-    assert bet['potential_payout'] is None
+    assert not {'stake', 'multiplier', 'potential_payout'} & set(bet)
     leg = bet['matches'][0]
     assert leg['ev_pct'] == pytest.approx(-8.0)
     assert leg['trap_risk'] is True
     assert leg['primary_alt']['option'] == 'HAD负'
 
 
-def test_simulation_default_amount_is_100_per_bet():
+def test_simulation_has_no_amount_api():
     import v215_simulate as sim
 
-    single = {'bet_type': '单关', 'n_bets': 1, 'total_odds': 2.0,
-              'matches': [{'odds': 2.0}]}
-    coverage = {'bet_type': '3串3', 'n_bets': 3, 'total_odds': 24.0,
-                'matches': [{'odds': 2.0}, {'odds': 3.0}, {'odds': 4.0}]}
-    sim.apply_simulation_amount([single, coverage])
-    assert (single['stake'], single['multiplier'], single['potential_payout']) == (100, 50, 200)
-    assert (coverage['stake'], coverage['multiplier'], coverage['potential_payout']) == (300, 50, 2600)
-
-
-def test_simulation_custom_amount_and_validation():
-    import v215_simulate as sim
-
-    bet = {'bet_type': '单关', 'n_bets': 1, 'matches': [{'odds': 3.0}]}
-    sim.apply_simulation_amount([bet], 50)
-    assert (bet['stake'], bet['multiplier'], bet['potential_payout']) == (50, 25, 150)
-    for invalid in (0, 1, 3, float('nan'), float('inf')):
-        with pytest.raises(ValueError, match='每注金额'):
-            sim.apply_simulation_amount([], invalid)
+    for name in ('apply_simulation_amount', '_potential_payout',
+                 '_normalize_stake', 'DEFAULT_STAKE_PER_BET'):
+        assert not hasattr(sim, name)
 
 
 def test_wilson_ci_small_sample_not_zero():
@@ -1363,7 +1346,7 @@ def test_star_statistics_do_not_treat_missing_as_zero():
     assert [item['name'] for item in confidence['items']] == ['★★★']
 
 
-def test_legacy_sim_bets_marked_not_deleted(tmp_path, monkeypatch):
+def test_sim_bets_migration_drops_money_columns_without_deleting_rows(tmp_path, monkeypatch):
     import v215_simulate as sim
     from storage import sqlite as sqlite_store
     from storage.migrations import migrate
@@ -1373,14 +1356,19 @@ def test_legacy_sim_bets_marked_not_deleted(tmp_path, monkeypatch):
     conn = sqlite_store.connect(db)
     sim._create_sim_schema(conn)
     migrate(conn, sim._SIM_MIGRATIONS[:2], domain='sim_bets')
-    conn.execute("INSERT INTO sim_bets (bet_id, stake, status) VALUES ('OLD_1', 20.0, 'lost')")
-    conn.execute("INSERT INTO sim_bets (bet_id, stake, status) VALUES ('NEW_1', NULL, 'pending')")
+    conn.execute("INSERT INTO sim_bets (bet_id, stake, status, total_odds) "
+                 "VALUES ('OLD_1', 20.0, 'lost', 3.4)")
+    conn.execute("INSERT INTO sim_bets (bet_id, stake, status, total_odds) "
+                 "VALUES ('NEW_1', 200.0, 'won', 2.0)")
     conn.commit()
     conn.close()
     sim.init_sim_db()
     conn = sqlite_store.connect(db, read_only=True)
-    rows = dict(conn.execute('SELECT bet_id, legacy FROM sim_bets').fetchall())
-    assert rows == {'OLD_1': 1, 'NEW_1': 0}
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
+    assert not (cols & {'stake', 'multiplier', 'potential_payout',
+                        'actual_payout', 'profit', 'legacy'})
+    rows = dict(conn.execute('SELECT bet_id, status FROM sim_bets').fetchall())
+    assert rows == {'OLD_1': 'lost', 'NEW_1': 'won'}
     conn.close()
 
 
@@ -1424,8 +1412,8 @@ def test_simulation_main_routes_json_path_without_writing(tmp_path, monkeypatch)
     captured = {}
     monkeypatch.setattr(sim, 'run_simulation', lambda **kwargs: captured.update(kwargs))
     target = str(tmp_path / 'pred_20261125_周三.json')
-    assert sim.main([target, '--stake', '50']) == 0
-    assert captured == {'pred_file': target, 'stake_per_bet': 50}
+    assert sim.main([target]) == 0
+    assert captured == {'pred_file': target}
 
 
 def test_verify_cli_keeps_all_positional_arguments(monkeypatch):

@@ -13,8 +13,7 @@ bookmaker_intent / historical_feedback / sporttery_pools), 在"同一份输入"�
     口径 = pre_swot (SWOT 融合前的生产星级), 与 pred_snapshots.stars_caliber
     为 pre_swot 的行同源; 不读取预测文件里 SWOT 融合后的 HAD.conf。
   - 票单: 生产 build_candidates + build_all_bets 同一路径; 仅把 HHAD 方向/赔率/
-    星级替换为变体值, 不改 2/3/5 串关结构; 金额未配置时 stake/potential_payout
-    为 None, 不参与对比。
+    星级替换为变体值, 不改 2/3/5 串关结构; 不含金额字段。
   - 变体赔率: 只从"同分布同盘口"的另一份落盘快照读取 (had.final 与
     hhad.final_probs 均在 1e-6 内一致); 找不到就保持 None 并标注, 不估算。
 """
@@ -307,12 +306,10 @@ def _diff_ticket(a, b):
         'member_odds_changed': member_odds_changed,
         'bet_type': (a.get('bet_type'), b.get('bet_type')),
         'n_bets': (a.get('n_bets'), b.get('n_bets')),
-        'stake': (a.get('stake'), b.get('stake')),
         'total_odds': (odds_a, odds_b),
         'changed': bool(added or removed or member_odds_changed
                         or a.get('bet_type') != b.get('bet_type')
                         or a.get('n_bets') != b.get('n_bets')
-                        or a.get('stake') != b.get('stake')
                         or _odds_key(odds_a) != _odds_key(odds_b)),
     }
 
@@ -337,7 +334,6 @@ def ticket_diff(a_bets, b_bets):
                         'added': [], 'removed': [],
                         'bet_type': (None, t.get('bet_type')) if b else (t.get('bet_type'), None),
                         'n_bets': (None, t.get('n_bets')) if b else (t.get('n_bets'), None),
-                        'stake': (None, t.get('stake')) if b else (t.get('stake'), None),
                         'total_odds': (None, t.get('total_odds')) if b else (t.get('total_odds'), None),
                         'changed': True, 'members': [f"{m.get('key')} {m.get('market')}{m.get('option')}"
                                                      for m in t.get('matches') or []]})

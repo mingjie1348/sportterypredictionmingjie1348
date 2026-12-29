@@ -3,14 +3,13 @@
 
 触发关键词: "模拟"
 功能:
-    1. 读取最新预测结果, 按「星级择优」选场 (口径见 engine/bet_decision)
+    1. 读取最新预测结果, 按「星级择优」选场 (口径见 engine.bet_decision)
     2. 自动构建注单: 官方单关 → 主串关(M串1) → 容错串关(M串N, 已剔除与主串重合的全中注)
-    3. 默认每注 100 元: multiplier=50, 多注票按注数累计 stake, 并计算潜在奖金
-    4. 验证赛果时按票面金额结算; 历史金额缺失的注单只记录命中, 金额留空
+    3. 仅记录注单结构、总赔率与命中状态, 不做任何金额/盈亏计算 (sim_bets migration 5)
 
 体彩串关规则:
     - M串1: M场比赛全部猜对才中奖
-    - 奖金 = 2元 × 各场赔率连乘 × 倍数
+    - 容错串关按命中组合数判定 won / partial / lost
 
 选场/方向/串数/容错规则全部来自 engine/bet_decision (与投注指南共用同一口径)。
 
@@ -19,7 +18,6 @@
     python3 v215_simulate.py pred_20260725_周六.json  # 指定预测文件
     python3 v215_simulate.py 2026-07-25         # 指定日期
     python3 v215_simulate.py 周六               # 指定周几
-    python3 v215_simulate.py --stake 50         # 自定义每注金额 (须为 2 元的整数倍)
 """
 
 import argparse
@@ -29,13 +27,9 @@ import json
 import sqlite3
 import re
 from datetime import datetime
-from itertools import combinations
-from math import isfinite
 from pathlib import Path
 
-from engine.bet_decision import (
-    PARLAY_FOLDS, build_all_bets, build_candidates,
-)
+from engine.bet_decision import build_all_bets, build_candidates
 from presentation.formatters import format_leg_confidence
 from storage import sqlite as sqlite_store
 from storage.migrations import Migration, migrate
@@ -45,62 +39,6 @@ from storage.migrations import Migration, migrate
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 PRED_DIR = os.path.join(_WORKSPACE, 'predictions')
 DB_PATH = os.path.join(PRED_DIR, 'regression.db')
-DEFAULT_STAKE_PER_BET = 100.0
-# 模拟层金额配置启用点 (created_at 字典序紧随最后一批无金额历史注单)
-MONEY_CONFIG_CUTOVER = '20261125_141835'
-
-
-def _normalize_stake(value):
-    try:
-        amount = float(value)
-    except (TypeError, ValueError):
-        raise ValueError('每注金额必须是数字') from None
-    if not isfinite(amount) or amount < 2 or amount % 2:
-        raise ValueError('每注金额必须是 2 元或以上的 2 元整数倍')
-    return int(amount) if amount.is_integer() else amount
-
-
-def _stake_arg(value):
-    try:
-        return _normalize_stake(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from None
-
-
-def _potential_payout(bet, multiplier):
-    matches = bet.get('matches') or []
-    if bet.get('bet_type') == '单关':
-        folds = [1]
-    else:
-        folds = PARLAY_FOLDS.get(len(matches), {}).get(bet.get('bet_type'))
-    if not folds or not matches:
-        return None
-    payout = 0.0
-    for size in folds:
-        for combo in combinations(matches, size):
-            odds = 1.0
-            for leg in combo:
-                try:
-                    value = float(leg['odds'])
-                except (KeyError, TypeError, ValueError):
-                    return None
-                if not isfinite(value) or value <= 1.0:
-                    return None
-                odds *= value
-            payout += 2 * odds * multiplier
-    return round(min(payout, 5_000_000), 2)
-
-
-def apply_simulation_amount(bets, stake_per_bet=DEFAULT_STAKE_PER_BET):
-    """按每注金额补齐票面总额、倍数与潜在奖金, 返回原注单列表。"""
-    amount = _normalize_stake(stake_per_bet)
-    multiplier = int(amount / 2)
-    for bet in bets:
-        n_bets = int(bet.get('n_bets') or 1)
-        bet['stake'] = round(amount * n_bets, 2)
-        bet['multiplier'] = multiplier
-        bet['potential_payout'] = _potential_payout(bet, multiplier)
-    return bets
 
 
 def find_pred_files(date_arg=None, weekday=None, pred_file=None):
@@ -148,6 +86,7 @@ def load_candidates(pred_file):
 
 
 def _create_sim_schema(conn):
+    """历史基表 (含金额列), 由 migration 5 统一重建为无金额结构"""
     conn.execute('''CREATE TABLE IF NOT EXISTS sim_bets (
         bet_id TEXT PRIMARY KEY,
         created_at TEXT,
@@ -183,7 +122,37 @@ def _mark_unconfigured_legacy(conn):
                  WHERE COALESCE(legacy,0)=0
                    AND (stake IS NULL OR multiplier IS NULL OR potential_payout IS NULL)
                    AND created_at IS NOT NULL AND created_at < ?''',
-                 (MONEY_CONFIG_CUTOVER,))
+                 ('20261125_141835',))
+
+
+def _drop_money_columns(conn):
+    """重建 sim_bets 去除金额列与 legacy 标记, 保留全部注单的命中/赔率/结算状态。"""
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(sim_bets)')}
+    money_cols = {'stake', 'multiplier', 'potential_payout',
+                  'actual_payout', 'profit', 'legacy'}
+    if not (cols & money_cols):
+        return
+    conn.execute('ALTER TABLE sim_bets RENAME TO sim_bets_money_legacy')
+    conn.execute('''CREATE TABLE sim_bets (
+        bet_id TEXT PRIMARY KEY,
+        created_at TEXT,
+        pred_file TEXT,
+        bet_date TEXT,
+        bet_type TEXT,
+        legs INTEGER,
+        total_odds REAL,
+        matches_json TEXT,
+        status TEXT DEFAULT 'pending',
+        verified_at TEXT
+    )''')
+    conn.execute('''INSERT INTO sim_bets
+        (bet_id, created_at, pred_file, bet_date, bet_type, legs,
+         total_odds, matches_json, status, verified_at)
+        SELECT bet_id, created_at, pred_file, bet_date, bet_type, legs,
+               total_odds, matches_json, status, verified_at
+        FROM sim_bets_money_legacy''')
+    conn.execute('DROP TABLE sim_bets_money_legacy')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_sim_status_created ON sim_bets(status, created_at)')
 
 
 _SIM_MIGRATIONS = (
@@ -197,6 +166,8 @@ _SIM_MIGRATIONS = (
               fingerprint='sim_bets.configured_money_cutover.v1'),
     Migration(4, 'unconfigured_legacy_money', apply=_mark_unconfigured_legacy,
               fingerprint='sim_bets.unconfigured_legacy_money.v1'),
+    Migration(5, 'drop_money_columns', apply=_drop_money_columns,
+              fingerprint='sim_bets.drop_money_columns.v1'),
 )
 
 
@@ -231,12 +202,11 @@ def save_bet(parlay, pred_file, pred_meta):
     try:
         with sqlite_store.transaction(conn, immediate=True):
             c.execute('''INSERT INTO sim_bets
-                (bet_id, created_at, pred_file, bet_date, bet_type, legs, stake, multiplier,
-                 total_odds, potential_payout, matches_json, status, actual_payout, profit)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL)''',
+                (bet_id, created_at, pred_file, bet_date, bet_type, legs,
+                 total_odds, matches_json, status, verified_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL)''',
                 (bet_id, now, pred_file, bet_date, parlay['bet_type'], parlay['legs'],
-                 parlay['stake'], parlay['multiplier'], parlay['total_odds'],
-                 parlay['potential_payout'], matches_json))
+                 parlay['total_odds'], matches_json))
     finally:
         conn.close()
     return bet_id
@@ -248,15 +218,7 @@ def print_bet_card(bet_id, parlay, pred_file):
     print(f'  【模拟投注】{bet_id}')
     print(f'  来源: {os.path.basename(pred_file)}')
     n_bets = parlay.get('n_bets', 1)
-    _stake = parlay.get('stake')
-    _mult = parlay.get('multiplier')
-    _pot = parlay.get('potential_payout')
-    _per_bet = (_stake / n_bets if _stake is not None and n_bets else None)
-    _stake_txt = (f'票面{_stake:g}元 (每注{_per_bet:g}元, {_mult}倍/注)'
-                  if _stake is not None and _mult is not None else '—（历史金额未配置）')
-    _pot_txt = f'{_pot:.2f}元' if _pot is not None else '—'
-    print(f'  类型: {parlay["bet_type"]} ({n_bets}注)  |  投注: {_stake_txt}')
-    print(f'  总赔率: {parlay["total_odds"]}  |  潜在奖金(全中): {_pot_txt}')
+    print(f'  类型: {parlay["bet_type"]} ({n_bets}注)  |  总赔率: {parlay["total_odds"]}')
     if parlay.get('p_win') is not None:
         _ev = parlay.get('ev')
         _roi = parlay.get('roi')
@@ -277,11 +239,7 @@ def print_bet_card(bet_id, parlay, pred_file):
     elif bt.endswith('串1'):
         print(f'  中奖条件: {parlay["legs"]}场全部猜对')
     else:
-        print(f'  中奖条件: 容错串关, 错1场仍有奖金 (详见{bt}规则)')
-    _last = (f'  若全中: {_pot:.2f}元 (净赚{_pot - _stake:.2f}元)'
-             if _pot is not None and _stake is not None
-             else '  若全中: —（历史金额未配置，无法计算）')
-    print(_last)
+        print(f'  中奖条件: 容错串关, 错1场仍有命中组合 (详见{bt}规则)')
     print('=' * 60)
 
 
@@ -303,89 +261,51 @@ def show_pending_bets():
     for row in rows:
         bet_id = row[0]
         bet_type = row[4]
-        stake = row[6]
-        total_odds = row[8]
-        potential = row[9]
-        matches_json = row[10]
+        total_odds = row[6]
+        matches_json = row[7]
         matches = json.loads(matches_json)
-        print(f"\n  {bet_id} | {bet_type} | "
-              f"{f'{stake}元' if stake is not None else '—（资金未配置）'} | 总赔率{total_odds}")
+        print(f"\n  {bet_id} | {bet_type} | 总赔率{total_odds}")
         for i, m in enumerate(matches, 1):
             print(f"    {i}. {m['key']} {m['home']} vs {m['away']} → {m['option']}@{m['odds']}")
-        print(f"    潜在奖金: {f'{potential}元' if potential is not None else '—'}")
     print(f"{'='*60}")
 
 
 def show_history():
-    """显示历史模拟投注统计 (排除历史遗留金额行)"""
+    """显示历史模拟投注统计 (命中与赔率, 不含金额)"""
     conn = sqlite_store.connect(DB_PATH, read_only=True)
     c = conn.cursor()
     try:
-        c.execute("SELECT bet_id, bet_type, stake, total_odds, potential_payout, status, actual_payout, profit FROM sim_bets WHERE COALESCE(legacy,0)=0 ORDER BY created_at DESC")
+        c.execute("SELECT bet_type, total_odds, status FROM sim_bets ORDER BY created_at DESC")
         rows = c.fetchall()
-        legacy_n = c.execute(
-            "SELECT COUNT(*) FROM sim_bets WHERE legacy=1").fetchone()[0]
     except sqlite3.OperationalError:
-        c.execute("SELECT bet_id, bet_type, stake, total_odds, potential_payout, status, actual_payout, profit FROM sim_bets ORDER BY created_at DESC")
-        rows = c.fetchall()
-        legacy_n = 0
+        conn.close()
+        print("  无历史模拟投注记录")
+        return
     conn.close()
 
     if not rows:
         print("  无历史模拟投注记录")
-        if legacy_n:
-            print(f"  （另有历史遗留金额行 {legacy_n} 注，口径已废弃，不计入统计）")
         return
 
-    settled_rows = [r for r in rows if r[5] in ('won', 'lost', 'partial')]
-    pending_rows = [r for r in rows if r[5] == 'pending']
-    _stakes = [r[2] for r in settled_rows]
-    total_stake = sum(_stakes) if _stakes and all(s is not None for s in _stakes) else None
-    _payouts = [r[6] for r in settled_rows]
-    total_payout = (sum(_payouts)
-                    if _payouts and all(value is not None for value in _payouts)
-                    else None)
-    pending_stake = (sum(r[2] for r in pending_rows)
-                     if pending_rows and all(r[2] is not None for r in pending_rows)
-                     else None)
-    _profits = [r[7] for r in settled_rows]
-    total_profit = (total_payout - total_stake
-                    if total_payout is not None and total_stake is not None
-                    and all(value is not None for value in _profits) else None)
-    won = sum(1 for r in rows if r[5] == 'won')
-    lost = sum(1 for r in rows if r[5] == 'lost')
-    partial = sum(1 for r in rows if r[5] == 'partial')
-    pending = sum(1 for r in rows if r[5] == 'pending')
-
+    settled_rows = [r for r in rows if r[2] in ('won', 'lost', 'partial')]
+    pending = sum(1 for r in rows if r[2] == 'pending')
+    won = sum(1 for r in rows if r[2] == 'won')
+    lost = sum(1 for r in rows if r[2] == 'lost')
+    partial = sum(1 for r in rows if r[2] == 'partial')
     _pt = f" | 保本{partial}" if partial else ""
+    odds_values = [r[1] for r in settled_rows if r[1] is not None]
+    avg_odds = (sum(odds_values) / len(odds_values)) if odds_values else None
+
     print(f"\n{'='*60}")
     print(f"  模拟投注历史统计")
     print(f"{'='*60}")
     print(f"  总注数: {len(rows)} (中奖{won} | 未中{lost}{_pt} | 待结算{pending})")
-    print(f"  已结算投入: {f'{total_stake}元' if total_stake is not None else '—（含资金未配置注单）'}")
-    print(f"  总回收: {f'{total_payout:.2f}元' if total_payout is not None else '—'}")
-    if pending:
-        pending_text = f'{pending_stake}元' if pending_stake is not None else '—（资金未配置）'
-        print(f"  待结算投入: {pending_text}（不计入已结算 ROI）")
-    if not settled_rows:
-        print("  总盈亏: —")
-        print("  ROI: N/A（暂无已结算注单）")
-    elif total_profit is None:
-        print("  总盈亏: —")
-        print("  ROI: N/A（资金未配置）")
-    else:
-        print(f"  总盈亏: {total_profit:+.2f}元")
-        print(f"  ROI: {total_profit/total_stake*100:+.1f}%" if total_stake > 0 else "  ROI: N/A")
-    if legacy_n:
-        print(f"  历史遗留: {legacy_n} 注（旧金额口径，已排除在统计外）")
+    print(f"  已结算平均总赔率: {f'{avg_odds:.2f}' if avg_odds is not None else '—'}")
     print(f"{'='*60}")
 
 
-def run_simulation(date_arg=None, weekday=None, stake_per_bet=DEFAULT_STAKE_PER_BET,
-                   pred_file=None):
-    """执行模拟投注流程: 星级选场 → 单关/主串/容错串 → 按每注金额落库"""
-    stake_per_bet = _normalize_stake(stake_per_bet)
-
+def run_simulation(date_arg=None, weekday=None, pred_file=None):
+    """执行模拟投注流程: 星级选场 → 单关/主串/容错串 → 无金额落库"""
     # 1. 查找预测文件
     files = find_pred_files(date_arg, weekday, pred_file=pred_file)
     if not files:
@@ -438,10 +358,6 @@ def run_simulation(date_arg=None, weekday=None, stake_per_bet=DEFAULT_STAKE_PER_
         print("  ⚠️ 本批次无法构建注单")
         return
 
-    bets = apply_simulation_amount(bets, stake_per_bet)
-    print(f"  [金额] 每注: {stake_per_bet:g}元 ({int(stake_per_bet / 2)}倍/注)")
-    _stakes = [bet.get('stake') for bet in bets]
-    total = sum(_stakes) if all(s is not None for s in _stakes) else None
     for bet in bets:
         kind = bet.get('kind')
         if kind == 'single':
@@ -466,29 +382,24 @@ def run_simulation(date_arg=None, weekday=None, stake_per_bet=DEFAULT_STAKE_PER_
         print(f"  💾 已保存: {bet_id}")
         print_bet_card(bet_id, bet, pred_file)
 
-    if total is None:
-        print("\n  💰 本批次金额: —（资金未配置；注单结构不受影响）")
-    else:
-        print(f"\n  💰 本批次合计投注: {total:.2f}元")
+    print(f"\n  📊 本批次生成 {len(bets)} 类注单 (仅记录结构与赔率, 不含金额)")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='模拟投注 (默认每注 100 元)')
+    parser = argparse.ArgumentParser(description='模拟投注 (仅记录命中与赔率, 不含金额)')
     parser.add_argument('target', nargs='?', help='预测 JSON 路径、日期或周几; 留空使用最新预测')
-    parser.add_argument('--stake', type=_stake_arg, default=DEFAULT_STAKE_PER_BET,
-                        help='每注金额, 须为 2 元或以上的 2 元整数倍 (默认: 100)')
     args = parser.parse_args(argv)
     target = args.target
     if target and target.lower().endswith('.json'):
-        run_simulation(pred_file=target, stake_per_bet=args.stake)
+        run_simulation(pred_file=target)
     elif target and '周' in target:
-        run_simulation(weekday=target, stake_per_bet=args.stake)
+        run_simulation(weekday=target)
     elif target and ('月' in target or '-' in target):
-        run_simulation(date_arg=target, stake_per_bet=args.stake)
+        run_simulation(date_arg=target)
     elif target:
-        run_simulation(weekday=target, stake_per_bet=args.stake)
+        run_simulation(weekday=target)
     else:
-        run_simulation(stake_per_bet=args.stake)
+        run_simulation()
     return 0
 
 

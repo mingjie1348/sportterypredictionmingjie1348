@@ -36,14 +36,14 @@ def test_mode_is_whitelisted():
     assert cmd[-2:] == ['--mode', 'update']
 
 
-def test_simulate_action_defaults_to_100_per_bet():
+def test_simulate_action_has_no_amount_parameter():
     cmd, title = actions.build_command('simulate', {})
-    assert cmd[1:] == [str(ROOT / 'v215_simulate.py'), '--stake', '100']
-    assert '每注100元' in title
+    assert cmd[1:] == [str(ROOT / 'v215_simulate.py')]
+    assert '仅记录命中与赔率' in title
     custom, _ = actions.build_command('simulate', {'input': '周六', 'stake': '50'})
-    assert custom[-3:] == ['周六', '--stake', '50']
-    with pytest.raises(actions.ValidationError, match='2 元整数倍'):
-        actions.build_command('simulate', {'stake': '3'})
+    assert custom[1:] == [str(ROOT / 'v215_simulate.py'), '周六']
+    fields = actions.ACTIONS['simulate']['fields']
+    assert all(field['name'] != 'stake' for field in fields)
 
 
 

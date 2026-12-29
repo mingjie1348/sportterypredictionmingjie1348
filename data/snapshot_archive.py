@@ -9,8 +9,7 @@
     缺失一律 None, 不用 0/均值/估算兜底; HAD 按归档阶段标注, HHAD 始终 pre_swot,
     TTG/CRS/HAFU 等玩法无星级, stars 与 stars_caliber 均为 NULL。
   - 票单结构复用生产同一路径 (build_candidates + build_all_bets), 成员/串型/
-    赔率连乘全部来自预测文件, 不另立规则, 不动 2/3/5 串关结构; 金额未配置时
-    stake/potential_payout 为 NULL。
+    赔率连乘全部来自预测文件, 不另立规则, 不动 2/3/5 串关结构; 不含金额字段。
   - run_id 由批次身份决定 (文件名|saved_at|mode|update_count|engine_version|比赛日集合),
     同一批次重复归档幂等; 文件重跑 (saved_at 变化) 视为新运行。
 
@@ -143,16 +142,13 @@ _TICKET_SCHEMA = """
 CREATE TABLE IF NOT EXISTS ticket_snapshots(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id TEXT NOT NULL,
-    ticket_key TEXT NOT NULL,        -- 结构内容哈希 (成员+串型+注额)
+    ticket_key TEXT NOT NULL,        -- 结构内容哈希 (成员+串型)
     kind TEXT,                       -- single / main / coverage / special
     bet_type TEXT,                   -- 单关 / 3串1 / 3串3 / 4串5 ...
     special_market TEXT,             -- 高赔玩法: 总进球 / 半全场 / 比分
     legs INTEGER,
     n_bets INTEGER,
-    stake REAL,
-    multiplier INTEGER,
     total_odds REAL,
-    potential_payout REAL,
     members_json TEXT,               -- [{match_date,key,market,option,odds,conf,prob,star_score}]
     ticket_caliber TEXT,             -- 该票构建时的来源口径 (pre_swot/post_swot/mixed/unknown)
     created_at TEXT,
@@ -240,6 +236,24 @@ def _migrate_market_calibers(conn):
     conn.execute("UPDATE ticket_snapshots SET ticket_caliber=NULL WHERE kind='special'")
 
 
+def _drop_ticket_money_columns(conn):
+    """重建 ticket_snapshots 去除金额列, 保留全部票单结构/赔率/口径行。"""
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(ticket_snapshots)')}
+    if not (cols & {'stake', 'multiplier', 'potential_payout'}):
+        return
+    conn.execute('ALTER TABLE ticket_snapshots RENAME TO ticket_snapshots_money_legacy')
+    conn.execute(_TICKET_SCHEMA)
+    conn.execute('''INSERT INTO ticket_snapshots
+        (run_id, ticket_key, kind, bet_type, special_market, legs, n_bets,
+         total_odds, members_json, ticket_caliber, created_at)
+        SELECT run_id, ticket_key, kind, bet_type, special_market, legs, n_bets,
+               total_odds, members_json, ticket_caliber, created_at
+        FROM ticket_snapshots_money_legacy''')
+    conn.execute('DROP TABLE ticket_snapshots_money_legacy')
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_ticket_run_kind '
+                 'ON ticket_snapshots(run_id, kind)')
+
+
 _SCHEMA_MIGRATIONS = (
     Migration(1, 'legacy_columns_and_caliber', apply=_migrate_archive,
               fingerprint='snapshot_archive.legacy_columns.caliber_backfill.v1'),
@@ -258,6 +272,8 @@ _SCHEMA_MIGRATIONS = (
     Migration(3, 'per_market_star_and_special_ticket_caliber',
               apply=_migrate_market_calibers,
               fingerprint='snapshot_archive.per_market_caliber.v3'),
+    Migration(4, 'drop_ticket_money_columns', apply=_drop_ticket_money_columns,
+              fingerprint='snapshot_archive.drop_ticket_money_columns.v4'),
 )
 
 
@@ -569,7 +585,6 @@ def _ticket_key(bet, members):
     sig = {
         'kind': bet.get('kind'), 'bet_type': bet.get('bet_type'),
         'special_market': bet.get('special_market'),
-        'stake': bet.get('stake'),
         'members': [(m.get('match_date'), m.get('key'), m.get('market'), m.get('option'),
                      round(float(m['odds']), 4) if m.get('odds') is not None else None)
                     for m in members],
@@ -697,12 +712,11 @@ def archive_pred_data(pred_data, source_path=None, label=None, conn=None, note=N
                 bet_caliber = None if bet.get('kind') == 'special' else ticket_caliber
                 conn.execute(
                     "INSERT OR IGNORE INTO ticket_snapshots(run_id, ticket_key, kind, bet_type, "
-                    "special_market, legs, n_bets, stake, multiplier, total_odds, potential_payout, "
+                    "special_market, legs, n_bets, total_odds, "
                     "members_json, ticket_caliber, created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     (run_id, tk, bet.get('kind'), bet.get('bet_type'), bet.get('special_market'),
-                     bet.get('legs'), bet.get('n_bets'), bet.get('stake'), bet.get('multiplier'),
-                     bet.get('total_odds'), bet.get('potential_payout'),
+                     bet.get('legs'), bet.get('n_bets'), bet.get('total_odds'),
                      json.dumps(members, ensure_ascii=False), bet_caliber, now))
                 ticket_rows += 1
 
@@ -835,20 +849,19 @@ def caliber_inventory(conn, run_id):
 
 def _load_tickets(conn, run_id):
     rows = conn.execute(
-        "SELECT kind, bet_type, special_market, legs, n_bets, stake, multiplier, "
-        "total_odds, potential_payout, members_json, ticket_caliber "
+        "SELECT kind, bet_type, special_market, legs, n_bets, total_odds, "
+        "members_json, ticket_caliber "
         "FROM ticket_snapshots WHERE run_id=? ORDER BY id", (run_id,)).fetchall()
     out = []
     for r in rows:
         try:
-            members = json.loads(r[9] or '[]')
+            members = json.loads(r[6] or '[]')
         except (TypeError, ValueError):
             members = []
         out.append({
             'kind': r[0], 'bet_type': r[1], 'special_market': r[2], 'legs': r[3],
-            'n_bets': r[4], 'stake': r[5], 'multiplier': r[6], 'total_odds': r[7],
-            'potential_payout': r[8], 'members': members,
-            'ticket_caliber': r[10]})
+            'n_bets': r[4], 'total_odds': r[5], 'members': members,
+            'ticket_caliber': r[7]})
     return out
 
 
@@ -900,15 +913,10 @@ def _diff_ticket(a, b):
     ]
     odds_changed = _odds_key(a.get('total_odds')) != _odds_key(b.get('total_odds'))
 
-    def _stake_key(x):
-        v = x.get('stake')
-        return None if v is None else round(float(v), 3)
-
-    stake_changed = _stake_key(a) != _stake_key(b)
     changed = bool(added or removed or member_odds_changed
                    or a.get('bet_type') != b.get('bet_type')
                    or a.get('legs') != b.get('legs') or a.get('n_bets') != b.get('n_bets')
-                   or odds_changed or stake_changed)
+                   or odds_changed)
     return {
         'slot': _ticket_slot(b if b else a),
         'status': 'changed' if changed else 'same',
@@ -920,7 +928,6 @@ def _diff_ticket(a, b):
         'bet_type': (a.get('bet_type'), b.get('bet_type')) if a and b else None,
         'legs': (a.get('legs'), b.get('legs')) if a and b else None,
         'n_bets': (a.get('n_bets'), b.get('n_bets')) if a and b else None,
-        'stake': (a.get('stake'), b.get('stake')) if a and b else None,
         'total_odds': (a.get('total_odds'), b.get('total_odds')) if a and b else None,
         'ticket_caliber_a': a.get('ticket_caliber'),
         'ticket_caliber_b': b.get('ticket_caliber'),
