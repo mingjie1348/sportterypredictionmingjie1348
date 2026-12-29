@@ -13,6 +13,7 @@ from contextlib import closing
 from pathlib import Path
 
 from engine.formatting import stars_to_score
+from engine.thresholds import STAR_TIER_STRAT, star_tier_stratified
 from verification.directions import norm_dir as _norm_dir
 from verification.db_utils import latest_verified_history_filter
 from verification.paths import DB_PATH, PREDICTIONS_DIR, PROJECT_ROOT as _PROJECT_ROOT
@@ -212,18 +213,7 @@ def stratified_significance(verified_matches, min_n=10):
     控制错误发现率, 避免"多个分层里挑显著的"假阳性。
     """
     def _tier(v):
-        stars = stars_to_score(v.get('pred_had_conf'))
-        if stars is None:
-            return '无星级/缺失'
-        if stars >= 4:
-            return '★★★★+'
-        if stars >= 3:
-            return '★★★'
-        if stars >= 2:
-            return '★★'
-        if stars > 0:
-            return '★'
-        return '无星级'
+        return star_tier_stratified(stars_to_score(v.get('pred_had_conf')))
 
     groups = []
     for key, label in [('league', '联赛'), ('conf', '置信度')]:
@@ -1387,7 +1377,7 @@ def confusion_matrix_stratified(verified_matches):
         sv = stars_to_score(v.get('pred_had_conf'))
         if sv is None:
             continue
-        if sv >= 3.0:
+        if sv >= STAR_TIER_STRAT:
             high_conf.append(v)
         else:
             low_conf.append(v)

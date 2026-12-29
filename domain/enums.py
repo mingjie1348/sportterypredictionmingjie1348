@@ -47,7 +47,11 @@ class DataQuality(str, Enum):
 
 
 class ConfidenceLevel(str, Enum):
-    """置信度星级（与 v215 报告展示口径一致）"""
+    """置信度星级（与 engine.formatting.STAR_SCORE 词表一致，0.5–5.0 半星）
+
+    基础分档最低 1.0★; ★½ (0.5★) 由 HHAD 低概率门槛与 SWOT 降星等封顶产生,
+    属于合法词表值, 表示低于常规单关门槛。
+    """
     FIVE = "★★★★★"
     FOUR_HALF = "★★★★½"
     FOUR = "★★★★"
@@ -57,3 +61,4 @@ class ConfidenceLevel(str, Enum):
     TWO = "★★"
     ONE_HALF = "★½"
     ONE = "★"
+    HALF = "½"

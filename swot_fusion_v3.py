@@ -364,6 +364,46 @@ def _score_to_conf(score):
     return format_stars(score)
 
 
+# P1-5: 词表化星级增量 (替代脆弱的 conf_adjust 字符串替换解析)
+_SWOT_CONF_DELTA = {'+1★': 1.0, '+0.5★': 0.5, '-0.5★': -0.5, '无调整': 0.0}
+
+
+def apply_swot_conf_adjust(had, conf_adjust, result=None):
+    """SWOT 星级调整统一入口 (P1-5 护栏)
+
+    - 仅接受词表化档位; 星级文本经 stars_to_score 严格解析 (支持 ½)
+    - conf_old 只在首次融合时保存, 二次融合不覆盖原始 pre_swot 星级
+    - 与 engine.confidence 同向的低赔热度封顶与顶档 ★★★★½ 护栏
+      (模型-市场分歧护栏需模型概率, 由生产引擎在 pre_swot 阶段已执行)
+    """
+    if conf_adjust not in _SWOT_CONF_DELTA or not isinstance(had, dict):
+        return [], False
+    conf_score = _conf_to_score(had.get('conf'))
+    if conf_score is None:
+        return [], False
+    notes = []
+    new_score = max(0.5, min(5.0, conf_score + _SWOT_CONF_DELTA[conf_adjust]))
+    odds = had.get('odds')
+    if new_score >= 4.0 and odds and odds < 1.8:
+        new_score = min(new_score, 2.5)
+        notes.append('低赔热量陷阱封顶★★½')
+    elif new_score >= 3.5 and odds and odds <= 2.0:
+        new_score = min(new_score, 3.0)
+        notes.append('低赔热门热度封顶★★★')
+    if new_score >= 4.5:
+        dq = (result or {}).get('data_quality') or {}
+        dq_score = dq.get('score') if isinstance(dq, dict) else None
+        if not (odds and 1.0 < odds <= 2.20 and dq_score is not None and dq_score >= 80):
+            new_score = 4.0
+            notes.append('顶档护栏封顶★★★★')
+    if abs(new_score - conf_score) < 1e-9:
+        return notes, False
+    if had.get('conf_old') is None:
+        had['conf_old'] = had.get('conf')
+    had['conf'] = _score_to_conf(new_score)
+    return notes, True
+
+
 def _sync_had_after_swot(result, probs, direction, refresh_cross_market=True):
     had = result.get('HAD')
     if not isinstance(had, dict):
@@ -636,15 +676,11 @@ def fuse_swot_into_predictions(pred_file):
             conf_adjust = '-0.5★'
             fusion_advice = '⚠️ SWOT与模型方向不一致, 置信度降低-0.5★'
         
-        # Ultra 6.4: 置信度调整实际生效 (不再只是建议文案)
-        conf_score = _conf_to_score(had.get('conf'))
-        if conf_score is not None and conf_adjust not in ('无调整',):
-            delta_star = float(conf_adjust.replace('★', '').replace('+', '') or 0)
-            new_conf_score = max(0.5, min(5.0, conf_score + delta_star))
-            if new_conf_score != conf_score:
-                had['conf_old'] = had.get('conf')
-                had['conf'] = _score_to_conf(new_conf_score)
-        
+        # Ultra 6.4 + P1-5: 置信度调整走统一护栏入口
+        _guard_notes, _ = apply_swot_conf_adjust(had, conf_adjust, result)
+        if _guard_notes:
+            fusion_advice += ' [' + ' / '.join(_guard_notes) + ']'
+
         # Ultra 7.4: 杯赛首回合大比分惩罚 — SWOT融合后仍需遵守置信度封顶
         cup_penalty = result.get('cup_leg_penalty')
         if cup_penalty and cup_penalty.get('applied'):

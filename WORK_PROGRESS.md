@@ -1,6 +1,6 @@
 # 足球预测系统 v215 — 工作进度文档
 
-> 更新时间: 2026-11-21
+> 更新时间: 2026-11-21（历史存档；现行架构与命令以 `README.md` / `AGENT.md` 为准）
 > 系统版本: Ultra 13.16+opt (引擎常量 `v215_e2e.ENGINE_VERSION`)
 > 工作目录: `C:\Users\CCJ\OneDrive\Desktop\sporttery`
 >
@@ -80,16 +80,9 @@ Phase 5: 验证回归 (v215_verify.py — 赛果来自体彩官方)
 ```bash
 cd "C:\Users\CCJ\OneDrive\Desktop\sporttery"
 
-# 推荐: 统一入口 run.py (自动 git 同步, 非仓库/无 git 时自动跳过; 也可加 --no-sync)
-python run.py doctor                                   # 环境自检 (依赖/数据库/参数/数据源)
-python run.py predict 261102周一001-005                 # 预测 (只给日期=该销售批次全部场次)
-python run.py guide predictions\pred_YYYYMMDD_周X.json  # 投注指南 (星级口径注单, 金额未配置显示 —)
-python run.py verify 261101                            # 赛果验证 (写库前自动备份)
-python run.py -- msn_simulator.py predictions\pred_YYYYMMDD_周X.json
-
-# 旧式直接调用 (仍兼容; 预测前需自行修改 v215_e2e.py 顶部 TARGET_WEEKDAY/MATCH_NUMBERS)
-python v215_e2e.py
-python gen_report_pdf.py predictions\pred_20260726_周日.json
+# 现行纯自动流水线: 人工入口/控制台/报告/模拟投注均已退役
+python run.py doctor                     # 唯一保留的自检入口
+python scripts/pipeline.py               # 自动流水线 (由定时桥接与 CI 调用)
 python v215_verify.py "2026-07-26 201,202,203,204"
 ```
 

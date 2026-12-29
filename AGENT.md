@@ -27,9 +27,7 @@
 |------|--------|------|
 | 预测 | `预测` | 全流程取数 → 七步预测 → SWOT自动融合 → 写预测 JSON。输入用竞彩官网编号日期: `260728 001,002` (或 `260728001,260728002`), 自动换算周几; 命令行 `python predict 260728 001,002` |
 | 更新 | `更新` | 增量更新赔率 → 趋势分析 → 变更警报 |
-| 模拟 | `模拟` | 按置信度选场 → 串关决策 → SQLite存储 |
 | 验证 | `验证` | 赛果匹配 → Brier/RPS/ECE → 回归入库 |
-| M串N | `M串N` | 32种容错过关组合模拟 → 中奖概率/期望盈亏/ROI |
 
 ---
 
@@ -61,7 +59,7 @@ Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 │   ├── result_builder.py    #   结果装配 (presentation/result_builder.py 仅为兼容壳)
 │   └── ...                  #   math/stats/markets/confidence/quality/history_features 等
 ├── verification/            # 验证脚本拆分模块 (行为与 CLI 不变)
-│   ├── core.py              #   单场验证/ROI/置信度校准/RPS
+│   ├── core.py              #   单场验证/置信度校准/RPS
 │   ├── stats.py             #   统计、校准、显著性、贝叶斯、技能分
 │   ├── lessons.py           #   纯文本回归分析 (写入 verify_stats.lessons)
 │   ├── directions.py / paths.py / db_utils.py
@@ -352,12 +350,11 @@ leisu.com使用阿里云WAF (acw_sc__v2 cookie挑战):
 | Brier分数 | 概率预测准确性 (越低越好, <0.15优秀) |
 | RPS | 排序概率分数 |
 | ECE | 期望校准误差 |
-| ROI追踪 | 固定1单位投注的累计收益 |
-| 置信度校准 | ★★★★+应≥60%, ★★~★★★½应≥45% |
+| 置信度校准 | ★★★★+应≥60%, ★★~★★★½应≥45%, ★½~★★应<50% |
 
 ### 回归数据库 (regression.db)
 
-- `verify_history`: 逐场验证记录 (含Brier/ROI/各玩法命中)
+- `verify_history`: 逐场验证记录 (含 Brier/RPS/各玩法命中)
 - `verify_stats`: 批次统计 (含累计命中率/平均Brier)
 - 使用 `INSERT OR REPLACE` 避免重复
 
@@ -390,12 +387,10 @@ Agent操作:
 ### 示例2: 赛后验证
 
 ```
-用户: 验证261101
-
-Agent操作:
-1. 运行: python verify 261101
-2. 查看命中率/Brier/RPS/ROI统计 (+ 自动重训提示)
-3. 预测快照自动结算 (写库前自动备份)
+自动流水线 (无人工命令):
+1. 定时桥接完成 发现→预测→验证→建库→漂移刷新→推送
+2. 查看命中率/Brier/RPS 统计与自动重训提示
+3. 本地自检: python run.py doctor
 ```
 
 ---

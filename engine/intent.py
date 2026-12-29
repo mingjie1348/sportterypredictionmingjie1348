@@ -2,6 +2,8 @@
 
 从 v215_e2e.py 迁入，行为完全一致。
 """
+from engine.thresholds import (INTENT_MARKET_DIVERGENCE_PP,
+                               INTENT_MARKET_PENALTY_STAR)
 
 
 def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '平', '负'),
@@ -71,8 +73,8 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
             model_p = float(had_probs[model_idx])
             div_pp = abs(model_p - market_implied[model_idx]) * 100.0
             out['market_div_pp'] = round(div_pp, 1)
-            if div_pp > 15.0:
-                market_penalty = -0.5
+            if div_pp > INTENT_MARKET_DIVERGENCE_PP:
+                market_penalty = INTENT_MARKET_PENALTY_STAR
         except (TypeError, ValueError, ZeroDivisionError):
             pass
     out['market_penalty'] = market_penalty
@@ -81,7 +83,8 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
         out['note'] = '三方向变动均<1%, 无有效资金信号'
         out['conf_delta'] = round(market_penalty, 2)
         if market_penalty < 0:
-            _mk_note = f"市场分歧{out['market_div_pp']}pp>15pp, 置信度{market_penalty:+.1f}★"
+            _mk_note = (f"市场分歧{out['market_div_pp']}pp>"
+                        f"{INTENT_MARKET_DIVERGENCE_PP:g}pp, 置信度{market_penalty:+.1f}★")
             out['note'] = (out['note'] + '；' + _mk_note) if out['note'] else _mk_note
         return out
 
@@ -132,6 +135,7 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
     # 依据的3233场数据集被污染(bulk源平局率33.1%), 干净子集(n=560)实测方向反转:
     # 平赔压缩→买平EV -25.0%(-2.5σ)。draw_compressed字段保留(事实观测), 不再附带方向性结论。
     if market_penalty < 0:
-        _mk_note = f"市场分歧{out['market_div_pp']}pp>15pp, 置信度{market_penalty:+.1f}★"
+        _mk_note = (f"市场分歧{out['market_div_pp']}pp>"
+                    f"{INTENT_MARKET_DIVERGENCE_PP:g}pp, 置信度{market_penalty:+.1f}★")
         out['note'] = (out['note'] + '；' + _mk_note) if out['note'] else _mk_note
     return out

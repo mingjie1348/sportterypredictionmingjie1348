@@ -4,6 +4,7 @@
 口径: 只统计有预测/可判定的场次, 不可判定场次不计入分母。
 """
 from engine.formatting import normalize_odds, stars_to_score
+from engine.thresholds import STAR_TIER_HIGH
 from verification.stats import recompute_primary_hit
 
 
@@ -87,7 +88,7 @@ def generate_lessons(verified_matches, stats):
     high_conf = [v for v in pred_matches
                  if v.get('had_hit') is not None
                  and (score := stars_to_score(v.get('pred_had_conf'))) is not None
-                 and score >= 4.0]
+                 and score >= STAR_TIER_HIGH]
     if high_conf:
         hc_hits = sum(1 for v in high_conf if v['had_hit'])
         hc_rate = hc_hits / len(high_conf) * 100

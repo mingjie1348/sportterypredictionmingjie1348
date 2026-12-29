@@ -26,6 +26,7 @@ import os
 import re
 
 from engine.formatting import format_stars
+from engine.thresholds import CUP_CONF_CAP, CUP_CONF_CAP_MIN
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 SWOT_DATA_FILE = os.path.join(_WORKSPACE, 'predictions', 'swot_data_refreshed.json')
@@ -72,13 +73,9 @@ LEADER_PENALTY = {
 }
 LEADER_PENALTY_MAX = 0.10  # 4球及以上上限
 
-# 置信度封顶 (分差越大, 次回合不确定性越高)
-CONF_CAP = {
-    1: 4.5,   # 1球分差: ★★★★½
-    2: 4.0,   # 2球分差: ★★★★
-    3: 3.5,   # 3球分差: ★★★½
-}
-CONF_CAP_MIN = 3.0  # 4球及以上: ★★★
+# 置信度封顶 (单一来源: engine.thresholds.CUP_CONF_CAP / CUP_CONF_CAP_MIN)
+CONF_CAP = CUP_CONF_CAP
+CONF_CAP_MIN = CUP_CONF_CAP_MIN
 
 
 def is_cup_competition(league):

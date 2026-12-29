@@ -6,7 +6,7 @@
 
 import math
 
-from engine.thresholds import GOAL_LINE_TWO_CAP_ODDS
+from engine.thresholds import DIFFICULTY_WEIGHTS, GOAL_LINE_TWO_CAP_ODDS
 
 
 def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
@@ -170,7 +170,9 @@ def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement,
     concentration_score = (1 - entropy / max_entropy) * 100
 
     # 加权综合
-    total = (gap_score * 0.30 + consistency_score * 0.25 +
-             dq_score * 0.25 + concentration_score * 0.20)
+    total = (gap_score * DIFFICULTY_WEIGHTS['gap'] +
+             consistency_score * DIFFICULTY_WEIGHTS['consistency'] +
+             dq_score * DIFFICULTY_WEIGHTS['dq'] +
+             concentration_score * DIFFICULTY_WEIGHTS['concentration'])
 
     return round(total, 1)

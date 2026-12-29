@@ -1,6 +1,6 @@
 """verification.core — 单场验证/评分 (从 v215_verify.py 迁入)
 
-覆盖 HAD/HHAD 命中验证、投注指南验证、ROI、置信度校准与 RPS。
+覆盖 HAD/HHAD 命中验证、主推命中验证、置信度校准与 RPS。
 行为与拆分前完全一致; 依赖统计工具来自 verification.stats。
 
 星级口径声明 (与 data.pred_log.STARS_CALIBER_* 同词表):
@@ -13,6 +13,8 @@ import re
 
 from engine.formatting import normalize_odds, stars_to_score
 from engine.four_tier import _parse_probs, classify
+from engine.thresholds import (CALIBRATION_EXPECTED, CALIBRATION_LABELS,
+                               CALIBRATION_TIERS, star_tier_calibration)
 from verification.directions import cmp_dir as _cmp_dir, norm_dir as _norm_dir
 from verification.stats import (_CAL_DIRS, _cal_parse_probs, _wilson_interval,
                                 recompute_primary_hit)
@@ -326,8 +328,8 @@ def calibrate_confidence(verified_matches):
     按置信度分为3档校准命中率:
     高 (4.0★+): 应 >= 60%
     中 (2.5-3.5★): 应 >= 45%
-    低 (1.0-2.0★): 应 < 50%
-    
+    低 (<2.5★, 含 ½): 应 < 50%
+
     返回: {
         'calibration': [
             {'level': '★★★★+', 'total': N, 'hits': N, 'rate': X%, 'expected': '>=60%', 'status': 'good/warn'},
@@ -336,8 +338,8 @@ def calibrate_confidence(verified_matches):
         'summary': '...',
     }
     """
-    # Pro 3.1: 使用stars_to_score进行分组(兼容旧3星格式)
-    conf_groups = {'高(4.0+)': [], '中(2.5-3.5)': [], '低(1.0-2.0)': []}
+    # P1-8: 分档阈值与标签统一由 engine.thresholds 定义
+    conf_groups = {level: [] for level in CALIBRATION_TIERS}
     skipped_no_stars = 0
     skipped_no_result = 0
     for v in verified_matches:
@@ -348,24 +350,19 @@ def calibrate_confidence(verified_matches):
         if v.get('had_hit') is None:
             skipped_no_result += 1
             continue
-        if score >= 4.0:
-            conf_groups['高(4.0+)'].append(v)
-        elif score >= 2.5:
-            conf_groups['中(2.5-3.5)'].append(v)
-        else:
-            conf_groups['低(1.0-2.0)'].append(v)
+        conf_groups[star_tier_calibration(score)].append(v)
 
     results = []
-    expected_map = {'高(4.0+)': 60, '中(2.5-3.5)': 45, '低(1.0-2.0)': 0}
-    label_map = {'高(4.0+)': '★★★★+', '中(2.5-3.5)': '★★~★★★½', '低(1.0-2.0)': '★~★★'}
-    for level in ['高(4.0+)', '中(2.5-3.5)', '低(1.0-2.0)']:
+    expected_map = CALIBRATION_EXPECTED
+    label_map = CALIBRATION_LABELS
+    for level in CALIBRATION_TIERS:
         matches = conf_groups[level]
         if not matches:
             continue
         hits = sum(1 for v in matches if v.get('had_hit'))
         rate = hits / len(matches) * 100
         threshold = expected_map[level]
-        if level == '低(1.0-2.0)':
+        if level == '低(<2.5)':
             status = 'good' if rate < 50 else 'warn'
         else:
             status = 'good' if rate >= threshold else 'warn'

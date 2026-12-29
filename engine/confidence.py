@@ -60,7 +60,9 @@ def hit_rate_to_score(p_cal):
     原 3★≥38% / 3.5★≥45% 两档合并为 3.5★≥38%: verify_history 148 场实测
     3.0★ 档 60.0%(n=25) 与 3.5★ 档 53.8%(n=65) 无区分度且排序相反, 合并后
     单档实际命中 56.6%(n=90), 仍高于原 3.5★ 设计门槛 45%。
-    3★ 不出现在基础分档中, 由难度/赔率/热度等封顶逻辑(≤3.0)产生。
+    3★ 不出现在基础分档中, 由难度/赔率/热度等封顶逻辑(≤3.0)产生;
+    ½ (0.5★) 同样不是基础分档, 由 HHAD 低概率门槛 (<0.35) 等封顶产生,
+    属合法词表值 (见 domain.enums.ConfidenceLevel.HALF)。
     """
     if p_cal >= 0.65:
         return 5.0
@@ -156,8 +158,6 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         had_conf_score = max(1.0, had_conf_score - 0.5)
         hhad_conf_score = _hhad_step(-0.5, floor=1.0)
         had_conf_score = min(had_conf_score, 3.0)
-    elif dq['score'] >= 80:
-        had_conf_score = min(5.0, had_conf_score + 0.0)
 
     # Ultra 7.6 (P12): proxy xG 置信度封顶★★★★
     if _xg_is_proxy:
@@ -210,7 +210,6 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     difficulty = match_difficulty_score(had_probs, poisson_wdl, dq.get('score'),
                                         model_agreement, notes=notes)
 
-    had_conf = format_stars(had_conf_score)
     # Ultra 6.0: 历史规律反馈
     historical_feedback = None
     if feedback_fn is not None:
@@ -229,38 +228,31 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         if historical_feedback.get('league_rate', 100) < 50 and historical_feedback.get('league_samples', 0) >= 3:
             had_conf_score = max(1.0, had_conf_score - 0.5)
             hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-            had_conf = format_stars(had_conf_score)
         if historical_feedback.get('direction_rate', 100) < 45 and historical_feedback.get('direction_samples', 0) >= 5:
             had_conf_score = max(1.0, had_conf_score - 0.5)
             hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-            had_conf = format_stars(had_conf_score)
         if historical_feedback.get('calibration_warning'):
             had_conf_score = max(1.0, had_conf_score - 0.5)
             hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-            had_conf = format_stars(had_conf_score)
         _hc_rate = historical_feedback.get('high_conf_rate', 100)
         _hc_samples = historical_feedback.get('high_conf_samples', 0)
         if _hc_rate < 45 and _hc_samples >= 3:
             had_conf_score = max(1.0, had_conf_score - 0.5)
             hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-            had_conf = format_stars(had_conf_score)
             notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%严重偏低, 追加-0.5★")
         if _hc_rate < 40 and _hc_samples >= 3:
             had_conf_score = min(had_conf_score, 3.5)
             hhad_conf_score = _hhad_step(cap=3.5)
-            had_conf = format_stars(had_conf_score)
             notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%极低, 硬封顶★★★½")
 
     # Ultra 7.7: xG超额表现回归风险
     if _xg_home and _xg_home.get('overperformance', 0) > 0.5:
         had_conf_score = max(1.0, had_conf_score - 0.5)
         hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-        had_conf = format_stars(had_conf_score)
         notes.append(f"[xG回归] 主队超额{_xg_home['overperformance']:+.2f}>+0.5, 置信度-0.5★")
     if _xg_away and _xg_away.get('overperformance', 0) > 0.5:
         had_conf_score = max(1.0, had_conf_score - 0.5)
         hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-        had_conf = format_stars(had_conf_score)
         notes.append(f"[xG回归] 客队超额{_xg_away['overperformance']:+.2f}>+0.5, 置信度-0.5★")
 
     # Ultra 13.12: 庄家意图联动置信度
@@ -272,7 +264,6 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         else:
             had_conf_score = max(1.0, had_conf_score + _bk_cd)
             hhad_conf_score = _hhad_step(_bk_cd, floor=1.0)
-        had_conf = format_stars(had_conf_score)
         notes.append(f"[庄家意图·{bookmaker_intent['tier_label']}] "
                       f"{bookmaker_intent['note']} → 置信度{_bk_cd:+.1f}★")
         if bookmaker_intent['tier'] in ('strong_confirm', 'caution', 'fade'):
@@ -283,7 +274,6 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         conf_cap = cup_leg_penalty_info.get('conf_cap', 4.0)
         if had_conf_score > conf_cap:
             had_conf_score = conf_cap
-            had_conf = format_stars(had_conf_score)
         if hhad_conf_score is not None and hhad_conf_score > conf_cap:
             hhad_conf_score = conf_cap
 
@@ -295,39 +285,46 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         had_conf_score = min(had_conf_score, 3.5)
         hhad_conf_score = _hhad_step(cap=3.5)
 
-    # Ultra 11.6: 高赔价值陷阱降置信
+    # Ultra 11.6: 高赔价值陷阱降置信 (与低赔热度惩罚互斥)
     if odds and odds > 2.5:
         _hc_odds_cap = 2.5 if odds <= 3.0 else 2.0
         had_conf_score = min(had_conf_score, _hc_odds_cap)
         notes.append(f"[回归] 高赔{odds:.2f}>2.5价值陷阱(命中率16.7%), 置信度封顶{format_stars(_hc_odds_cap)}")
 
-    # Ultra 11.7: 高置信热度惩罚
-    if had_conf_score >= 3.5 and odds and odds <= 2.0:
+    # Ultra 11.12: 深度因子分析ROI修正 —— 统一「先加星、后封顶」
+    # 封顶条件一律基于加星前的分数判定 (_pre_factor), 避免黄金窗口把 3.5★
+    # 推过 4.0★ 阈值反而触发更重的 2.5★ 热量陷阱 (加星反降星);
+    # 加码后再统一受 _had_cap 约束, 不得突破任何热度封顶。
+    _pre_factor = had_conf_score
+    _had_cap = 5.0
+
+    # ① 热量陷阱降权 (≥4.0★ 需在通用热度惩罚前判定, 否则永不可达)
+    if _pre_factor >= 4.0 and odds and odds < 1.8:
+        _had_cap = min(_had_cap, 2.5)
+        notes.append(f"[因子] 高置信≥4★+低赔{odds:.2f}<1.8热量陷阱(命中29%), 置信度封顶★★½")
+
+    # Ultra 11.7: 高置信热度惩罚 (扣星前保存原星级, 避免日志反推失真)
+    if _pre_factor >= 3.5 and odds and odds <= 2.0:
         had_conf_score = min(had_conf_score - 0.5, 3.0)
-        notes.append(f"[回归] 高置信{format_stars(had_conf_score+0.5 if had_conf_score<3.5 else 3.0)}低赔热门{odds:.2f}热度惩罚, 封顶★★★")
+        _had_cap = min(_had_cap, 3.0)
+        notes.append(f"[回归] 高置信{format_stars(_pre_factor)}低赔热门{odds:.2f}热度惩罚, 封顶★★★")
 
     # Ultra 11.9: 强化热度惩罚
     if odds and odds <= 1.5 and _xg_home and _xg_home.get('overperformance', 0) > 0.3:
         had_conf_score = min(had_conf_score, 2.0)
+        _had_cap = min(_had_cap, 2.0)
         notes.append(f"[回归] 低赔热门{odds:.2f}≤1.5+主队xG超额{_xg_home['overperformance']:+.2f}>+0.3热度陷阱, 置信度封顶★★, 提示反向风险")
 
-    # Ultra 11.12: 深度因子分析ROI修正
-    _had_main_prob = had_probs[had_min_idx] if had_probs else 0
-
-    # ① 热量陷阱降权
-    if had_conf_score >= 4.0 and odds and odds < 1.8:
-        had_conf_score = min(had_conf_score - 0.5, 2.5)
-        notes.append(f"[因子] 高置信≥4★+低赔{odds:.2f}<1.8热量陷阱(命中29%), 置信度封顶★★½")
-
-    # ③ 黄金窗口加码
+    # ③ 黄金窗口加码: 只加星, 不突破上述封顶
     golden_hit = False
     if had_dir == '负' and odds and odds < 1.5:
-        had_conf_score = min(5.0, had_conf_score + 0.5)
+        had_conf_score = min(had_conf_score + 0.5, _had_cap)
         golden_hit = True
         notes.append(f"[因子] HAD负+低赔{odds:.2f}<1.5黄金窗口(100%命中), 置信度+0.5★")
     if hhad_has_data and hhad_final_idx == 2 and hhad_odds_val and hhad_odds_val < 1.5:
         hhad_conf_score = _hhad_step(0.5, cap=5.0)
         notes.append(f"[因子] HHAD让负+低赔{hhad_odds_val:.2f}<1.5黄金窗口(75%命中), 置信度+0.5★")
+    had_conf_score = min(had_conf_score, _had_cap)
 
     # 升级10: 置信度 ECE 校准封顶
     if mu and upgrades and upgrades.get('conf_ece') and upg_params and upg_params.get('conf_calibrator'):

@@ -32,6 +32,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from engine.formatting import stars_to_score  # noqa: E402
+from engine.thresholds import BAND_LABELS, star_tier_band  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.metrics import (  # noqa: E402
     class_reliability, ece_bootstrap_ci, ece_top, multiclass_metrics,
@@ -130,10 +131,9 @@ def evaluate(data, min_n):
     ece_ci = ece_bootstrap_ci([(it['p'], it['y']) for it in items])
     overall['ece_ci'] = [ece_ci['lo'], ece_ci['hi']]
     bands = {}
-    for label, lo, hi in (('<3★', 0.0, 3.0), ('3-4★', 3.0, 4.0),
-                          ('>=4★', 4.0, 6.0)):
-        sub = [it for it in items if it['stars'] is not None
-               and lo <= it['stars'] < hi]
+    for label in BAND_LABELS:
+        sub = [it for it in items
+               if it['stars'] is not None and star_tier_band(it['stars']) == label]
         if sub:
             bands[label] = _block(sub)
     months = {}

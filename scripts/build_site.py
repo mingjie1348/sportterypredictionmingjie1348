@@ -143,7 +143,6 @@ main{padding:var(--space-8) 0 var(--space-16)}
 .kpi .v{font-size:var(--fs-2xl);font-weight:800;color:var(--ink);line-height:1.2;margin-top:var(--space-1);font-variant-numeric:tabular-nums;letter-spacing:-.5px}
 .kpi .v.red{color:var(--up)}.kpi .v.green{color:var(--down)}
 .kpi .hint-k{font-size:var(--fs-2xs);color:var(--muted);margin-top:2px}
-.roi-pos{color:var(--up)}.roi-neg{color:var(--down)}
 
 /* ---------- Section ---------- */
 .sec{font-size:var(--fs-xl);font-weight:800;margin:var(--space-12) 0 var(--space-4);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
@@ -251,9 +250,7 @@ tr.sig-row td{padding:0 var(--space-3) var(--space-3);border-bottom:1px solid va
 .chart-svg .bar-r{fill:var(--brand);opacity:.20}
 .chart-svg .bar-r:hover{opacity:.45}
 .chart-svg .line-rate{fill:none;stroke:var(--brand);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
-.chart-svg .line-roi{fill:none;stroke:var(--up);stroke-width:2;stroke-dasharray:5 3;stroke-linejoin:round;stroke-linecap:round}
 .chart-svg .dot-rate{fill:var(--surface);stroke:var(--brand);stroke-width:2.5}
-.chart-svg .dot-roi{fill:var(--up);stroke:var(--surface);stroke-width:1.5}
 .bt-table{width:100%;min-width:600px}
 .v2-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--space-3)}
 .v2-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-4);background:var(--surface-2)}
@@ -433,13 +430,19 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   });
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function dirCls(d){return d==='胜'||d==='让胜'?'win':d==='负'||d==='让负'?'lose':d==='平'||d==='让平'?'draw':''}
-  function stars(c){return c&&c.indexOf('★')>=0?'<span class="stars">'+esc(c)+'</span>':esc(c||'')}
+  var STAR_SCORE={'½':0.5,'★':1,'★½':1.5,'★★':2,'★★½':2.5,'★★★':3,'★★★½':3.5,'★★★★':4,'★★★★½':4.5,'★★★★★':5};
+  function stars(c){
+    var raw=String(c==null?'':c).trim();
+    if(raw===''||raw==='—'||raw==='-')return '<span class="na">星级缺失</span>';
+    if(STAR_SCORE[raw]==null&&raw.indexOf('★')<0&&raw!=='½')return '<span class="na">星级缺失</span>';
+    return '<span class="stars">'+esc(raw)+'</span>';
+  }
   function num(v,d){return v==null?'-':Number(v).toFixed(d==null?1:d)}
   function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
   function pct(v){return Math.max(0,Math.min(100,Number(v)||0))}
   var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','大小球',
-            '实际赛果','HAD','HHAD','比分','ROI'];
+            '实际赛果','HAD','HHAD','比分'];
   function sigNum(v,d){return v==null?'-':String(Number(Number(v).toFixed(d==null?2:d)))}
   function goalLine(v){return v==null?'-':sigNum(Math.abs(Number(v)),2)}
   function hcap(v){if(v==null)return '-';var n=Number(v);if(!isFinite(n))return '-';if(n===0)return '平手';return n<0?'主让'+sigNum(-n,2):'主受让'+sigNum(n,2)}
@@ -471,23 +474,24 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         ((mv==null||!isFinite(mv))?'':'<span class="sig-move '+(mv<0?'neg':(mv>0?'pos':''))+'">'+(mv>0?'+':'')+num(mv,1)+'%</span>')+
         (it.note?'<span class="sig-note">'+esc(it.note)+'</span>':'')+'</div>');
     }
-    return '<tr class="sig-row"><td colspan="15"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
+    return '<tr class="sig-row"><td colspan="14"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
   }
   function matchRows(list,batchId){
-    var head='<thead><tr class="th-group"><th colspan="10" class="grp-pred" scope="colgroup">预测结果 · 10 列</th>'+
+    var head='<thead><tr class="th-group"><th colspan="9" class="grp-pred" scope="colgroup">预测结果 · 9 列</th>'+
       '<th colspan="5" class="grp-verify" scope="colgroup">回测验证 · 5 列</th></tr><tr>'+
-      COLS.map(function(c,i){return '<th scope="col"'+(i>=10?' class="bt-col"':'')+'>'+c+'</th>'}).join('')+'</tr></thead>';
+      COLS.map(function(c,i){return '<th scope="col"'+(i>=9?' class="bt-col"':'')+'>'+c+'</th>'}).join('')+'</tr></thead>';
     function td(i,content){return '<td data-label="'+COLS[i]+'">'+content+'</td>'}
     var body=list.map(function(m){
       var v=m.verify||{};
       var real=(v.hs!=null&&v.as!=null)?'<span class="score-real">'+num(v.hs,0)+' : '+num(v.as,0)+'</span> <span class="mini">'+esc(v.hadResult||'')+'</span>':'<span class="na">—</span>';
-      var mhead='<tr class="m-head"><td colspan="15">'+
+      var mhead='<tr class="m-head"><td colspan="14">'+
         '<div class="m-head-top"><span class="m-no">'+esc(m.no)+'</span><span class="m-lg">'+esc(m.league)+'</span>'+
         (m.verify?'<span class="m-vtag">已验证</span>':'')+'</div>'+
         '<div class="m-vs"><b>'+esc(m.home)+'</b> vs '+esc(m.away)+'</div>'+
         '<div class="m-head-tags"><span class="dir '+dirCls(m.hadDir)+'">'+esc(m.hadDir||'-')+'</span>'+
         '<span class="pill">信心 '+stars(m.conf)+'</span>'+
-        (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+'</span>':'')+'</div></td></tr>';
+        (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+'</span>':'')+
+        (m.hhadConf?'<span class="pill">让球信心 '+stars(m.hhadConf)+'</span>':'')+'</div></td></tr>';
       var row='<tr class="m-row'+(m.verify?' verified-row':'')+'">'+
         td(0,esc(m.no))+td(1,esc(m.league))+td(2,'<b>'+esc(m.home)+'</b> vs '+esc(m.away))+
         td(3,'<span class="dir '+dirCls(m.hadDir)+'">'+esc(m.hadDir||'-')+'</span>')+
@@ -498,25 +502,21 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
         td(10,real)+
         td(11,'<span class="mark '+(v.hadHit==null?'na':(v.hadHit>=1?'hit':'miss'))+'">'+(v.hadHit==null?'—':(v.hadHit>=1?'✓':'✗'))+'</span>')+
         td(12,'<span class="mark '+(v.hhadHit==null?'na':(v.hhadHit>=1?'hit':'miss'))+'">'+(v.hhadHit==null?'—':(v.hhadHit>=1?'✓':'✗'))+'</span>')+
-        td(13,'<span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span>')+
-        td(14,(v.roi==null?'<span class="na">—</span>':'<span class="'+(v.roi>=0?'hit':'miss')+'">'+num(v.roi,1)+'</span>'))+'</tr>';
+        td(13,'<span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span>')+'</tr>';
       return '<tbody class="match-body">'+mhead+row+intentRow(m)+'</tbody>'
     }).join('');
-    return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 15 列</caption>'+
+    return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 14 列</caption>'+
       head+body+'</table>'
   }
   function btStrip(bt){
     if(!bt||!bt.verified)return '<div class="bt-empty">该批次暂无逐场验证数据（赛果未回写 / 待验证）</div>';
     function cell(v,cls,k,bar){return '<div class="cell"><div class="v '+cls+'">'+(v==null?'-':v)+'</div><div class="k">'+k+'</div>'+
       (bar==null?'':'<div class="mini-bar"><i class="'+cls+'" style="width:'+pct(bar)+'%"></i></div>')+'</div>'}
-    var roi=bt.avgRoi;
     return '<div class="bt-strip">'+
       cell(bt.verified+'/'+bt.total,'blue','已验证场次',bt.verified/bt.total*100)+
       cell(num(bt.hadRate)+'%','red','HAD命中率',bt.hadRate)+
       cell(num(bt.hhadRate)+'%','red','HHAD命中率',bt.hhadRate)+
       cell(num(bt.scoreRate)+'%','red','比分命中率',bt.scoreRate)+
-      cell((roi==null?'-':(roi>=0?'+':'')+num(roi,1)+'%'),(roi!=null&&roi>=0?'red':'green'),'平均ROI',
-           roi==null?null:Math.min(100,Math.abs(roi)*2+20))+
       cell(num(bt.avgRps,3),'blue','平均RPS',Math.max(0,100-(bt.avgRps||0)*160))+'</div>'
   }
   function renderCard(b){
@@ -532,8 +532,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '<div class="bcard-meta"><span>预测文件 '+esc(b.file)+'</span>'+(b.savedAt?'<span>生成 '+esc(b.savedAt)+'</span>':'')+
       (done?'<span>命中 '+bt.hits+' 场</span>':'')+'</div></div>';
     var foot='<div class="bcard-foot"><span>每场含 <b>胜平负/让球/比分/大小球</b> 预测</span>'+
+      '<span>信心口径: <b>HAD 为 SWOT 融合后 (post_swot), 让球为融合前 (pre_swot)</b></span>'+
       '<span>信号行: <b>初赔(欧赔/亚盘/大小球) → 即时 · 庄家意图档位</b></span>'+
-      '<span>回测列: <b>实际赛果 · HAD/HHAD/比分命中 · ROI</b></span></div>';
+      '<span>回测列: <b>实际赛果 · HAD/HHAD/比分命中</b></span></div>';
     return '<div class="bcard">'+head+btStrip(bt)+
       '<div class="tbl-wrap" tabindex="0" role="region" aria-label="'+esc(b.id)+' 逐场预测与回测明细, 可横向滚动">'+
       matchRows(b.matches||[],b.id)+'</div>'+foot+'</div>'
@@ -582,16 +583,11 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var maxN=Math.max.apply(null,trend.map(function(v){return v.has_pred||0}).concat([1]));
     var maxRate=Math.min(100,Math.max.apply(null,trend.map(function(v){return v.had_rate||0}).concat([60])));
     var rateTop=Math.min(100,Math.ceil((maxRate+6)/10)*10);
-    var rois=trend.map(function(v){return v.roi==null?0:v.roi});
-    var minRoi=Math.min.apply(null,rois.concat([0])),maxRoi=Math.max.apply(null,rois.concat([0]));
-    var roiPad=Math.max(5,(maxRoi-minRoi)*.15);
-    minRoi=minRoi-roiPad;maxRoi=maxRoi+roiPad;
     var x=function(i){return L+(trend.length<2?pw/2:i*pw/(trend.length-1))};
     var bw=Math.max(8,Math.min(26,pw/trend.length*.52));
     var yRate=function(v){return T+ph-(pct(v)/rateTop)*ph};
-    var yRoi=function(v){return T+ph-((v-minRoi)/(maxRoi-minRoi||1))*ph};
     var yN=function(v){return T+ph-(v/maxN)*ph*.65};
-    var s='<div class="chart-scroll"><svg class="chart-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近 '+trend.length+' 个验证日的场次、HAD 命中率与 ROI 趋势复合图, 具体数值见下方明细表">';
+    var s='<div class="chart-scroll"><svg class="chart-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近 '+trend.length+' 个验证日的场次与 HAD 命中率趋势复合图, 具体数值见下方明细表">';
     [0,25,50,75,100].forEach(function(p){
       var yy=T+ph-(p/100)*ph;
       s+='<line class="grid-l" x1="'+L+'" y1="'+yy.toFixed(1)+'" x2="'+(W-R)+'" y2="'+yy.toFixed(1)+'"/>';
@@ -600,19 +596,15 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var y60=yRate(60);
     s+='<line class="base-l" x1="'+L+'" y1="'+y60.toFixed(1)+'" x2="'+(W-R)+'" y2="'+y60.toFixed(1)+'"/>';
     s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(y60+4).toFixed(1)+'" fill="var(--warn)">60% 线</text>';
-    s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(T+8)+'" fill="var(--up)">ROI</text>';
-    s+='<text class="axis-t" x="'+(W-R+6)+'" y="'+(T+ph)+'" fill="var(--up)">'+num(minRoi,0)+'%</text>';
     trend.forEach(function(v,i){
       var cx=x(i),bh=T+ph-yN(v.has_pred||0);
       s+='<rect class="bar-r" x="'+(cx-bw/2).toFixed(1)+'" y="'+(T+ph-bh).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+bh.toFixed(1)+'" rx="3"><title>'+esc(v.date)+' · '+v.has_pred+' 场</title></rect>';
       if(i%(Math.ceil(trend.length/9))===0||i===trend.length-1)
         s+='<text class="axis-t" x="'+cx.toFixed(1)+'" y="'+(H-12)+'" text-anchor="middle">'+esc((v.date||'').slice(5))+'</text>';
     });
-    s+='<path class="line-roi" d="'+trend.map(function(v,i){return (i?'L':'M')+x(i).toFixed(1)+' '+yRoi(rois[i]).toFixed(1)}).join(' ')+'"/>';
     s+='<path class="line-rate" d="'+trend.map(function(v,i){return (i?'L':'M')+x(i).toFixed(1)+' '+yRate(v.had_rate||0).toFixed(1)}).join(' ')+'"/>';
     trend.forEach(function(v,i){
       var cx=x(i);
-      s+='<circle class="dot-roi" cx="'+cx.toFixed(1)+'" cy="'+yRoi(rois[i]).toFixed(1)+'" r="3"><title>'+esc(v.date)+' · ROI '+num(v.roi,1)+'%</title></circle>';
       s+='<circle class="dot-rate" cx="'+cx.toFixed(1)+'" cy="'+yRate(v.had_rate||0).toFixed(1)+'" r="4"><title>'+esc(v.date)+' · HAD '+num(v.had_rate)+'%</title></circle>';
     });
     return s+'</svg></div>'
@@ -625,23 +617,22 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '<div class="bt-kpi"><div class="v">'+num(vs.batches,0)+'</div><div class="k">验证批次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(vs.matches,0)+'</div><div class="k">验证场次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(vs.avg_rate)+'%</div><div class="k">平均胜平负命中率</div></div>'+
-      '<div class="bt-kpi"><div class="v '+(vs.avg_roi>=0?'pos':'neg')+'">'+(vs.avg_roi>=0?'+':'')+num(vs.avg_roi,1)+'%</div><div class="k">平均 ROI</div></div>'+
+      '<div class="bt-kpi"><div class="v">'+num(vs.avg_brier,3)+'</div><div class="k">平均 Brier</div></div>'+
       '</div>';
     var trend=(bt.verify||[]).slice(0,20).reverse();
     if(trend.length){
-      h+='<div class="bt-panel"><div class="panel-h"><h3>胜平负命中率 · ROI 趋势</h3>'+
+      h+='<div class="bt-panel"><div class="panel-h"><h3>胜平负命中率趋势</h3>'+
         '<div class="legend"><span><i class="line" style="background:var(--brand)"></i>HAD 命中率</span>'+
-        '<span><i class="line" style="background:var(--up)"></i>ROI</span>'+
         '<span><i style="background:var(--brand);opacity:.25"></i>验证场次</span></div></div>'+
         trendSvg(trend)+'</div>';
       h+='<div class="bt-panel"><div class="panel-h"><h3>验证明细</h3><div class="legend">近 20 个验证日</div></div>'+
         '<div class="tbl-wrap" tabindex="0" role="region" aria-label="近 20 批验证明细, 可横向滚动">'+
         '<table class="bt-table"><caption class="sr-only">近 20 批验证明细</caption><thead><tr>'+
         '<th scope="col">验证日</th><th scope="col">场次</th><th scope="col">HAD命中</th><th scope="col">HHAD命中</th>'+
-        '<th scope="col">ROI</th><th scope="col">RPS</th><th scope="col">主推命中</th></tr></thead><tbody>'+
+        '<th scope="col">RPS</th><th scope="col">主推命中</th></tr></thead><tbody>'+
         (bt.verify||[]).slice(0,20).map(function(v){
           return '<tr><td>'+esc(v.date)+'</td><td>'+v.has_pred+'</td><td>'+num(v.had_rate)+'%</td>'+
-            '<td>'+num(v.hhad_rate)+'%</td><td class="'+(v.roi>=0?'hit':'miss')+'">'+(v.roi>=0?'+':'')+num(v.roi,1)+'%</td>'+
+            '<td>'+num(v.hhad_rate)+'%</td>'+
             '<td>'+num(v.rps,3)+'</td><td>'+num(v.primary_rate)+'%</td></tr>'
         }).join('')+'</tbody></table></div></div>';
     }
@@ -680,19 +671,17 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var rows=d.rows||[];
     if(!rows.length)return '<div class="empty">该维度暂无聚合数据</div>';
     var head='<thead><tr>'+
-      ['维度','场次','HAD命中','HHAD命中','比分命中','平均ROI','平均RPS'].map(function(c){
+      ['维度','场次','HAD命中','HHAD命中','比分命中','平均RPS'].map(function(c){
         return '<th scope="col">'+c+'</th>'}).join('')+'</tr></thead>';
     var body=rows.map(function(r){
       return '<tr><td><b>'+esc(r.dim)+'</b></td><td>'+fmtN(r.n)+'</td>'+
         '<td>'+num(r.had_rate)+'%</td><td>'+num(r.hhad_rate)+'%</td>'+
         '<td>'+num(r.score_rate)+'%</td>'+
-        '<td class="'+(r.avg_roi!=null&&r.avg_roi>=0?'hit':'miss')+'">'+
-          (r.avg_roi==null?'-':(r.avg_roi>=0?'+':'')+num(r.avg_roi,2))+'</td>'+
         '<td>'+num(r.avg_rps,4)+'</td></tr>'
     }).join('');
     return '<div class="tbl-wrap" tabindex="0" role="region" aria-label="'+esc(d.label||'维度')+' 聚合明细, 可横向滚动">'+
       '<table class="bt-table"><caption class="sr-only">'+esc(d.label||'维度')+
-      ' 维度下的命中率与收益聚合, 共 '+rows.length+' 组</caption>'+head+'<tbody>'+body+'</tbody></table></div>'
+      ' 维度下的命中率与 RPS 聚合, 共 '+rows.length+' 组</caption>'+head+'<tbody>'+body+'</tbody></table></div>'
   }
   function renderAnalytics(a){
     var box=document.getElementById('analytics');
@@ -702,8 +691,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       '<div class="bt-kpi"><div class="v">'+fmtN(ov.n)+'</div><div class="k">关联验证场次</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(ov.had_rate)+'%</div><div class="k">HAD 命中率</div></div>'+
       '<div class="bt-kpi"><div class="v">'+num(ov.hhad_rate)+'%</div><div class="k">HHAD 命中率</div></div>'+
-      '<div class="bt-kpi"><div class="v '+(ov.avg_roi>=0?'pos':'neg')+'">'+
-        (ov.avg_roi==null?'-':(ov.avg_roi>=0?'+':'')+num(ov.avg_roi,2))+'</div><div class="k">平均 ROI</div></div>'+
+      '<div class="bt-kpi"><div class="v">'+num(ov.avg_rps,4)+'</div><div class="k">平均 RPS</div></div>'+
       '</div>';
     if(keys.length){
       h+='<div class="bt-panel"><div class="an-bar"><h3>维度聚合</h3>'+
@@ -717,20 +705,18 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
       h+='<div class="bt-panel"><div class="an-bar"><h3>按验证日趋势</h3>'+
         '<span class="tip">近 '+Math.min(trend.length,20)+' 个验证日 · 窗口聚合</span></div>'+
         '<div class="tbl-wrap" tabindex="0" role="region" aria-label="按验证日的多维聚合趋势, 可横向滚动">'+
-        '<table class="bt-table"><caption class="sr-only">按验证日的命中率与收益趋势, 共 '+trend.length+' 个日期</caption>'+
+        '<table class="bt-table"><caption class="sr-only">按验证日的命中率与 RPS 趋势, 共 '+trend.length+' 个日期</caption>'+
         '<thead><tr><th scope="col">验证日</th><th scope="col">场次</th><th scope="col">HAD命中</th>'+
-        '<th scope="col">HHAD命中</th><th scope="col">比分命中</th><th scope="col">平均ROI</th>'+
+        '<th scope="col">HHAD命中</th><th scope="col">比分命中</th>'+
         '<th scope="col">平均RPS</th></tr></thead><tbody>'+
         trend.slice(0,20).map(function(r){
           return '<tr><td>'+esc(r.date)+'</td><td>'+fmtN(r.n)+'</td><td>'+num(r.had_rate)+'%</td>'+
             '<td>'+num(r.hhad_rate)+'%</td><td>'+num(r.score_rate)+'%</td>'+
-            '<td class="'+(r.avg_roi!=null&&r.avg_roi>=0?'hit':'miss')+'">'+
-              (r.avg_roi==null?'-':(r.avg_roi>=0?'+':'')+num(r.avg_roi,2))+'</td>'+
             '<td>'+num(r.avg_rps,4)+'</td></tr>'
         }).join('')+'</tbody></table></div></div>';
     }
     h+='<div class="db-note">分析引擎 <b>'+esc(a.engine||'duckdb')+'</b> 只读 '+
-      esc(a.source||'portal.db')+' 做多表 JOIN 聚合 (联赛 / 方向 / 难度 / 数据质量 × 命中率 · ROI · RPS), '+
+      esc(a.source||'portal.db')+' 做多表 JOIN 聚合 (联赛 / 方向 / 难度 / 数据质量 × 命中率 · RPS), '+
       '结果快照回写主库 <b>analytics</b> 表, 生成于 '+esc(a.generated_at||'-')+'。'+
       'DuckDB 为可选 OLAP 分析层, 不改动 SQLite 正式主库职责, 缺失时门户与回测数据照常更新。</div>';
     box.innerHTML=h;
@@ -851,10 +837,10 @@ def render_index(out_dir, payload):
     verified_matches = sum(b['backtest']['verified'] for b in payload['batches'])
     vs = payload['backtest'].get('verify_summary') or {}
     avg_rate = vs.get('avg_rate')
-    avg_roi = vs.get('avg_roi')
+    avg_brier = vs.get('avg_brier')
     analytics = payload.get('analytics') or {}
     ov = analytics.get('overview') or {}
-    # 全站统一命中率口径: 优先 verify_summary.avg_rate (与平均 ROI 同源), 否则回退 analytics.overview.had_rate
+    # 全站统一命中率口径: 优先 verify_summary.avg_rate, 否则回退 analytics.overview.had_rate
     had_rate = float(avg_rate if avg_rate is not None else (ov.get('had_rate') or 0))
     rate_text = f'{had_rate:.1f}%' if had_rate else '-'
     circ = 2 * 3.14159265 * 36
@@ -903,7 +889,7 @@ def render_index(out_dir, payload):
         <div>
           <div class="hs-v">{len(payload['batches'])} <span style="font-size:13px;font-weight:600">批次</span></div>
           <div class="hs-k">累计 {total_matches} 场预测 · {verified_matches} 场逐场验证</div>
-          <div class="hs-k" style="margin-top:4px">平均 ROI <span class="{'roi-pos' if (avg_roi or 0) >= 0 else 'roi-neg'}">{(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</span></div>
+          <div class="hs-k" style="margin-top:4px">平均 Brier <b>{f'{avg_brier:.3f}' if avg_brier is not None else '-'}</b></div>
         </div>
       </div>
       <div class="hero-mini">
@@ -938,8 +924,8 @@ def render_index(out_dir, payload):
     <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
     <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 大小球</div></div>
     <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
-    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分 / ROI</div></div>
-    <div class="kpi{' kpi-pos' if (avg_roi or 0) >= 0 else ' kpi-neg'}"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 ROI <span class="{'roi-pos' if (avg_roi or 0) >= 0 else 'roi-neg'}">{(f'{avg_roi:+.1f}%' if avg_roi is not None else '-')}</span></div></div>
+    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分命中</div></div>
+    <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{f'{avg_brier:.3f}' if avg_brier is not None else '-'}</b></div></div>
   </div>
 
   <div class="sec" id="batches-sec"><span class="sec-no">01</span>批次卡片 <small>预测结果 + 回测验证，逐场对照</small><span class="sec-rule"></span></div>
@@ -953,10 +939,10 @@ def render_index(out_dir, payload):
   <div class="grid" id="batches"></div>
   <button class="btn more" id="more">加载更多</button>
 
-  <div class="sec" id="backtest-sec"><span class="sec-no">02</span>全局回测与验证 <small>命中率 / ROI 趋势 · 验证明细 · V2 影子 · 定期复查</small><span class="sec-rule"></span></div>
+  <div class="sec" id="backtest-sec"><span class="sec-no">02</span>全局回测与验证 <small>命中率趋势 · 验证明细 · V2 影子 · 定期复查</small><span class="sec-rule"></span></div>
   <div id="backtest"></div>
 
-  <div class="sec" id="analytics-sec"><span class="sec-no">03</span>DuckDB 多维分析 <small>可选 OLAP 分析层 · 联赛/方向/难度/数据质量 × 命中率·ROI·RPS</small><span class="sec-rule"></span></div>
+  <div class="sec" id="analytics-sec"><span class="sec-no">03</span>DuckDB 多维分析 <small>可选 OLAP 分析层 · 联赛/方向/难度/数据质量 × 命中率·RPS</small><span class="sec-rule"></span></div>
   <div id="analytics"></div>
 
   <div class="sec" id="db-sec"><span class="sec-no">04</span>统一数据库档案 <small>portal.db 表结构 · 存储分层</small><span class="sec-rule"></span></div>

@@ -1,211 +1,209 @@
 {
-  "generated_at": "2026-12-22 18:25:16",
-  "verify_date": "2026-12-21",
-  "n_verified": 5,
+  "generated_at": "2026-12-29 17:09:02",
+  "verify_date": "2026-12-28",
+  "n_verified": 4,
   "skill": null,
   "bayes": {
-    "posterior_mean": 0.5,
-    "ci_lower": 0.1466,
-    "ci_upper": 0.8534,
-    "shrinkage": 0.0,
-    "interpretation": "后验命中率50.0% (95%CI: 15%-85%), P(θ>33.3%)=0.790, 极低(严重依赖先验)",
-    "post_alpha": 3.0,
+    "posterior_mean": 0.4,
+    "ci_lower": 0.0676,
+    "ci_upper": 0.8059,
+    "shrinkage": 0.2,
+    "interpretation": "后验命中率40.0% (95%CI: 7%-81%), P(θ>33.3%)=0.593, 极低(严重依赖先验)",
+    "post_alpha": 2.0,
     "post_beta": 3.0,
-    "n": 4,
+    "n": 3,
     "baseline": 0.3333,
-    "p_above_baseline": 0.7901,
+    "p_above_baseline": 0.5926,
     "credible_excludes_baseline": false
   },
   "market": null,
   "roi": {
     "had": {
       "available": true,
-      "n": 4,
-      "hits": 2,
-      "hit_rate": 0.5,
-      "net": -0.88,
-      "roi": -0.22,
+      "n": 3,
+      "hits": 1,
+      "hit_rate": 0.3333,
+      "net": -1.53,
+      "roi": -0.51,
       "roi_ci95": [
         -1.0,
-        0.04
+        -0.265
       ],
       "roi_ci_method": "match_date_cluster_bootstrap",
       "n_days": 2,
-      "max_drawdown": 0.88,
-      "avg_odds": 1.65,
+      "max_drawdown": 1.53,
+      "avg_odds": 1.6567,
       "curve": [
         {
-          "date": "2026-12-21",
-          "net": -0.88,
-          "cum": -0.88
+          "date": "2026-12-28",
+          "net": -1.53,
+          "cum": -1.53
         }
       ],
       "by_odds": {
         "≤1.50": {
           "n": 1,
           "hits": 1,
-          "roi": 0.26
+          "roi": 0.47
         },
         "1.50-2.00": {
-          "n": 3,
-          "hits": 1,
-          "roi": -0.38
+          "n": 2,
+          "hits": 0,
+          "roi": -1.0
         }
       },
       "by_level": {
+        "cover": {
+          "n": 1,
+          "hits": 0,
+          "rate": 0.0,
+          "roi": -1.0
+        },
         "single": {
-          "n": 4,
-          "hits": 2,
+          "n": 2,
+          "hits": 1,
           "rate": 0.5,
-          "roi": -0.22
+          "roi": -0.265
         }
       }
     },
     "primary": {
       "available": true,
-      "n": 5,
-      "hits": 3,
-      "hit_rate": 0.6,
-      "net": -0.18,
-      "roi": -0.036,
+      "n": 4,
+      "hits": 1,
+      "hit_rate": 0.25,
+      "net": -2.53,
+      "roi": -0.6325,
       "roi_ci95": [
         -1.0,
-        0.205
+        -0.51
       ],
       "roi_ci_method": "match_date_cluster_bootstrap",
       "n_days": 2,
-      "max_drawdown": 0.18,
-      "avg_odds": 1.66,
+      "max_drawdown": 2.53,
+      "avg_odds": 1.6975,
       "curve": [
         {
-          "date": "2026-12-21",
-          "net": -0.18,
-          "cum": -0.18
+          "date": "2026-12-28",
+          "net": -2.53,
+          "cum": -2.53
         }
       ],
       "by_odds": {
         "≤1.50": {
           "n": 1,
           "hits": 1,
-          "roi": 0.26
+          "roi": 0.47
         },
         "1.50-2.00": {
-          "n": 4,
-          "hits": 2,
-          "roi": -0.11
+          "n": 3,
+          "hits": 0,
+          "roi": -1.0
         }
       },
       "by_level": {
+        "cover": {
+          "n": 1,
+          "hits": 0,
+          "rate": 0.0,
+          "roi": -1.0
+        },
         "single": {
-          "n": 5,
-          "hits": 3,
-          "rate": 0.6,
-          "roi": -0.036
+          "n": 3,
+          "hits": 1,
+          "rate": 0.3333,
+          "roi": -0.51
         }
       }
     },
     "guide": {
       "available": true,
-      "n": 5,
-      "hits": 3,
-      "hit_rate": 0.6,
-      "net": -0.18,
-      "roi": -0.036,
+      "n": 4,
+      "hits": 2,
+      "hit_rate": 0.5,
+      "net": -0.85,
+      "roi": -0.2125,
       "roi_ci95": [
         -1.0,
-        0.205
+        0.05
       ],
       "roi_ci_method": "match_date_cluster_bootstrap",
       "n_days": 2,
-      "max_drawdown": 0.18,
-      "avg_odds": 1.66,
+      "max_drawdown": 0.85,
+      "avg_odds": 1.65,
       "curve": [
         {
-          "date": "2026-12-21",
-          "net": -0.18,
-          "cum": -0.18
+          "date": "2026-12-28",
+          "net": -0.85,
+          "cum": -0.85
         }
       ],
       "by_odds": {
         "≤1.50": {
           "n": 1,
           "hits": 1,
-          "roi": 0.26
+          "roi": 0.47
         },
         "1.50-2.00": {
-          "n": 4,
-          "hits": 2,
-          "roi": -0.11
+          "n": 3,
+          "hits": 1,
+          "roi": -0.44
         }
       },
       "by_level": {
+        "cover": {
+          "n": 1,
+          "hits": 1,
+          "rate": 1.0,
+          "roi": 0.68
+        },
         "single": {
-          "n": 5,
-          "hits": 3,
-          "rate": 0.6,
-          "roi": -0.036
+          "n": 3,
+          "hits": 1,
+          "rate": 0.3333,
+          "roi": -0.51
         }
       }
     }
   },
   "primary": {
     "available": true,
-    "n": 5,
+    "n": 4,
     "primary": {
-      "n": 5,
-      "hits": 3,
-      "rate": 0.6,
+      "n": 4,
+      "hits": 1,
+      "rate": 0.25,
       "ci95": [
-        0.2307,
-        0.8824
+        0.0456,
+        0.6994
       ]
     },
     "pb": {
-      "n": 5,
-      "hits": 3,
-      "rate": 0.6,
+      "n": 4,
+      "hits": 1,
+      "rate": 0.25,
       "ci95": [
-        0.2307,
-        0.8824
+        0.0456,
+        0.6994
       ]
     },
     "guide": {
-      "n": 5,
-      "hits": 3,
-      "rate": 0.6,
+      "n": 4,
+      "hits": 2,
+      "rate": 0.5,
       "ci95": [
-        0.2307,
-        0.8824
+        0.15,
+        0.85
       ]
     },
-    "primary_candidates": 5,
+    "primary_candidates": 4,
     "primary_unresolved": 0,
     "coverage": 1.0,
     "candidate_coverage": 1.0,
     "resolved_coverage": 1.0,
     "guide_coverage": 1.0,
     "by_level": {
-      "single": {
-        "n": 5,
-        "hits": 3,
-        "rate": 0.6,
-        "ci95": [
-          0.2307,
-          0.8824
-        ]
-      }
-    },
-    "by_market": {
-      "HAD": {
-        "n": 4,
-        "hits": 2,
-        "rate": 0.5,
-        "ci95": [
-          0.15,
-          0.85
-        ]
-      },
-      "HHAD": {
+      "cover": {
         "n": 1,
         "hits": 1,
         "rate": 1.0,
@@ -213,33 +211,62 @@
           0.2065,
           1.0
         ]
+      },
+      "single": {
+        "n": 3,
+        "hits": 1,
+        "rate": 0.3333,
+        "ci95": [
+          0.0615,
+          0.7923
+        ]
+      }
+    },
+    "by_market": {
+      "HAD": {
+        "n": 3,
+        "hits": 1,
+        "rate": 0.3333,
+        "ci95": [
+          0.0615,
+          0.7923
+        ]
+      },
+      "HHAD": {
+        "n": 1,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0.0,
+          0.7935
+        ]
       }
     },
     "calibration": [
       {
         "bin": "45-60%",
-        "n": 3,
-        "hits": 2,
-        "actual": 0.6667,
-        "implied": 0.5584,
-        "avg_odds": 1.7933,
-        "ev_lower": -0.6276
+        "n": 2,
+        "hits": 0,
+        "actual": 0.0,
+        "implied": 0.5421,
+        "avg_odds": 1.845,
+        "ev_lower": -1.0
       },
       {
         "bin": "≥60%",
         "n": 2,
         "hits": 1,
         "actual": 0.5,
-        "implied": 0.698,
-        "avg_odds": 1.46,
-        "ev_lower": -0.862
+        "implied": 0.6469,
+        "avg_odds": 1.55,
+        "ev_lower": -0.8535
       }
     ],
     "threshold": {
       "recommended_min_implied": null,
       "reason": "样本不足, 不建议设门槛"
     },
-    "interpretation": "主推候选 5/5 场, 可判定 5 场, 命中 60.0% (95%CI 23-88%); 各档均未跑出正期望, 建议观望"
+    "interpretation": "主推候选 4/4 场, 可判定 4 场, 命中 25.0% (95%CI 5-70%); 各档均未跑出正期望, 建议观望"
   },
   "factors": {
     "lr_test": null,
@@ -247,38 +274,33 @@
     "significant_factors": null
   },
   "calibration": {
-    "n": 4,
-    "ece": 0.1875,
-    "ece_adaptive": 0.0575,
+    "n": 3,
+    "ece": 0.1867,
+    "ece_adaptive": 0.1867,
     "reliable": false,
     "signal": false,
-    "tier_ece": 0.1875,
+    "tier_ece": 0.1867,
     "high_conf_gap": null,
-    "draw_gap": -0.2525,
+    "draw_gap": 0.4067,
     "slope": null,
-    "hl_p": 0.2788,
+    "hl_p": null,
     "recal_deploy": null,
-    "alerts": [
-      {
-        "level": "warning",
-        "message": "平局概率高估 25.2pp (预测25.2% vs 实际0.0%)"
-      }
-    ]
+    "alerts": []
   },
   "cusum_hit": {
-    "cusum_pos": 0.4,
-    "cusum_neg": -0.0274,
-    "drift_detected": false,
-    "drift_direction": "无",
-    "drift_point": "",
-    "control_limit": 0.5181,
+    "cusum_pos": 0.8387,
+    "cusum_neg": 0,
+    "drift_detected": true,
+    "drift_direction": "下降(准确率显著降低)",
+    "drift_point": "2026-12-26",
+    "control_limit": 0.5386,
     "early_warning": true,
     "consecutive_low": false,
-    "recommendation": "⚡ CUSUM接近控制限, 建议降权Power/Elo源(增加市场赔率权重)",
-    "interpretation": "⚠️ 早期预警(CUSUM=0.40, 预警线=0.26, 控制限=0.52) | ⚡ CUSUM接近控制限, 建议降权Power/Elo源(增加市场赔率权重)",
-    "target_rate": 0.5,
+    "recommendation": "⚠️ 建议降权Power/Elo源(偏向市场赔率), 并触发模型重标定",
+    "interpretation": "检测到模型漂移: 下降(准确率显著降低), 起始点: 2026-12-26 | ⚠️ 建议降权Power/Elo源(偏向市场赔率), 并触发模型重标定",
+    "target_rate": 0.6,
     "target_source": "baseline_first3",
-    "n_batches": 9
+    "n_batches": 10
   },
   "cusum_rps": {
     "metric": "rps",
@@ -287,51 +309,39 @@
   },
   "xg": {
     "available": true,
-    "n": 5,
-    "nll": 0.58274,
-    "mae": 1.35187,
-    "bias": -0.921139,
-    "bias_neutral": -0.911662,
-    "bias_home": -0.466622,
-    "bias_away": -1.375655,
-    "level_bias": -1.842277,
-    "tilt_bias": 0.909034,
-    "home_adv_mean": 1.0746,
-    "rps": 0.225615,
-    "lam_mean_home": 1.3334,
-    "lam_mean_away": 1.6243,
-    "lam_mean_home_neutral": 1.2354,
-    "lam_mean_away_neutral": 1.7413,
-    "goals_mean_home": 1.8,
-    "goals_mean_away": 3.0,
+    "n": 4,
+    "nll": 0.854325,
+    "mae": 0.470296,
+    "bias": 0.103612,
+    "bias_neutral": 0.094502,
+    "bias_home": 0.298265,
+    "bias_away": -0.091041,
+    "level_bias": 0.207224,
+    "tilt_bias": 0.389306,
+    "home_adv_mean": 1.0555,
+    "rps": 0.121872,
+    "lam_mean_home": 1.5483,
+    "lam_mean_away": 1.159,
+    "lam_mean_home_neutral": 1.4659,
+    "lam_mean_away_neutral": 1.2231,
+    "goals_mean_home": 1.25,
+    "goals_mean_away": 1.25,
     "real_n": 0,
-    "proxy_n": 5,
+    "proxy_n": 4,
     "real_share": 0.0,
     "missing": 0,
     "by_league": {
       "葡超": {
-        "n": 2,
-        "nll": 0.1493,
-        "mae": 2.1259,
-        "rps": 0.0899
+        "n": 3,
+        "nll": 0.7714,
+        "mae": 0.4777,
+        "rps": 0.107
       },
       "澳超": {
         "n": 1,
-        "nll": 0.5468,
-        "mae": 0.9206,
-        "rps": 0.3794
-      },
-      "英超": {
-        "n": 1,
-        "nll": 1.1853,
-        "mae": 1.1152,
-        "rps": 0.3166
-      },
-      "西甲": {
-        "n": 1,
-        "nll": 0.8831,
-        "mae": 0.4718,
-        "rps": 0.2523
+        "nll": 1.103,
+        "mae": 0.4481,
+        "rps": 0.1665
       }
     },
     "note": "xG 全为实际进球代理 (team_xg 无数据): overperformance/PPDA 两段修正未生效, 结果仅反映攻防口径"

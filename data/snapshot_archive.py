@@ -268,6 +268,9 @@ _SCHEMA_MIGRATIONS = (
               fingerprint='snapshot_archive.drop_ticket_money_columns.v4'),
     Migration(5, 'retire_simulated_betting', apply=_retire_simulated_betting,
               fingerprint='snapshot_archive.retire_simulated_betting.v5'),
+    Migration(6, 'backfill_run_star_caliber', statements=(
+        "UPDATE snapshot_runs SET stars_caliber='unknown' WHERE stars_caliber IS NULL",
+    ), fingerprint='snapshot_archive.backfill_run_star_caliber.v6'),
 )
 
 

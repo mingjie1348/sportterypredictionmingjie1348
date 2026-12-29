@@ -6,8 +6,8 @@
     "poisson": 1.0,
     "elo": 1.0
   },
-  "activated_at": "2026-12-29 18:52:35",
-  "refreshed_at": "2026-12-29 18:52:35",
+  "activated_at": "2026-12-29 22:27:48",
+  "refreshed_at": "2026-12-29 22:27:48",
   "source": "v215_verify.py CUSUM (Ultra 8.0, 基线口径 auto)",
   "note": "CUSUM累积量于2026-11-06越限且方向为「上升」, 但实测漂移+1.7pp(漂移后54.0% vs 漂移前55.7%), 方向与退化事实冲突 → 权重响应解除(全1.0)",
   "cusum_flagged": true,
@@ -20,6 +20,35 @@
   "source_batches": 35,
   "source_matches": 413,
   "as_of_date": "2026-12-28",
+  "star_distribution": {
+    "caliber": "post_swot",
+    "source": "regression.db.verify_history.pred_had_conf",
+    "high_threshold": 4.0,
+    "total": 395,
+    "by_month": {
+      "2026-08": {
+        "n": 27,
+        "high_ge_4": 7,
+        "high_rate": 0.2593,
+        "mean_score": 2.907
+      },
+      "2026-11": {
+        "n": 303,
+        "high_ge_4": 28,
+        "high_rate": 0.0924,
+        "mean_score": 2.835
+      },
+      "2026-12": {
+        "n": 65,
+        "high_ge_4": 0,
+        "high_rate": 0.0,
+        "mean_score": 2.554
+      }
+    },
+    "high_star_cliff": true,
+    "high_star_drop_pp": 9.2,
+    "note": "2026-11 高星(>=4★)占比 9.2%(28/303) → 2026-12 0.0%(0/65), 下降9.2pp; 高置信反馈与高档校准样本不足, 仅监控不调权"
+  },
   "direction_conflict": true,
   "measured_drift_pp": 1.7,
   "pre_hit_rate": 0.557,

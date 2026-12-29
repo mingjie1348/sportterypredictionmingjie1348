@@ -47,6 +47,36 @@ _ORPHAN_CHECKS = {
          'SELECT COUNT(*) FROM pred_row_archive s LEFT JOIN snapshot_runs r '
          'ON r.run_id=s.run_id WHERE r.run_id IS NULL',
          '归档行缺少来源快照批次'),
+        # P1-6: 星级口径/值域/一致性检查 (历史 unknown 为合法口径, 不强制 pre_swot)
+        ('star_snapshots_invalid_caliber',
+         "SELECT COUNT(*) FROM star_snapshots WHERE stars IS NOT NULL "
+         "AND (stars_caliber IS NULL OR stars_caliber NOT IN "
+         "('pre_swot','post_swot','unknown'))",
+         '星级归档行存在非法星级口径 (须为 pre_swot/post_swot/unknown)'),
+        ('star_snapshots_invalid_stars',
+         'SELECT COUNT(*) FROM star_snapshots WHERE stars IS NOT NULL '
+         'AND (stars<0.5 OR stars>5.0 OR ABS(stars*2-ROUND(stars*2))>1e-9)',
+         '星级归档行超出 0.5–5.0 半星值域'),
+        ('pred_snapshots_invalid_caliber',
+         "SELECT COUNT(*) FROM pred_snapshots WHERE stars IS NOT NULL "
+         "AND (stars_caliber IS NULL OR stars_caliber NOT IN "
+         "('pre_swot','post_swot','unknown'))",
+         '生产快照行存在非法星级口径'),
+        ('pred_snapshots_invalid_stars',
+         'SELECT COUNT(*) FROM pred_snapshots WHERE stars IS NOT NULL '
+         'AND (stars<0.5 OR stars>5.0 OR ABS(stars*2-ROUND(stars*2))>1e-9)',
+         '生产快照行超出 0.5–5.0 半星值域'),
+        ('snapshot_runs_missing_caliber',
+         'SELECT COUNT(*) FROM snapshot_runs WHERE stars_caliber IS NULL',
+         '归档运行缺少星级口径声明 (历史运行应为 unknown)'),
+        ('star_caliber_conflict',
+         "SELECT COUNT(*) FROM star_snapshots s JOIN pred_snapshots p "
+         "ON p.match_date=s.match_date AND p.match_key=s.match_key "
+         "AND p.market=s.market WHERE s.stars IS NOT NULL AND p.stars IS NOT NULL "
+         "AND s.stars_caliber IN ('pre_swot','post_swot') "
+         "AND p.stars_caliber IN ('pre_swot','post_swot') "
+         "AND s.stars_caliber<>p.stars_caliber",
+         '已知星级口径冲突 (pre_swot 与 post_swot 混标); 历史 unknown 不参与比对'),
     ),
 }
 

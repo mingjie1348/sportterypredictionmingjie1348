@@ -590,7 +590,7 @@ def test_archive_domain_can_initialize_shared_database_first(tmp_path):
     assert rows == [('pred_snapshots', 1), ('pred_snapshots', 2), ('pred_snapshots', 3),
                     ('snapshot_archive', 1), ('snapshot_archive', 2),
                     ('snapshot_archive', 3), ('snapshot_archive', 4),
-                    ('snapshot_archive', 5)]
+                    ('snapshot_archive', 5), ('snapshot_archive', 6)]
     tables = {r[0] for r in snapshots.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert 'ticket_snapshots' not in tables
@@ -803,7 +803,7 @@ def test_archive_v5_retires_ticket_snapshots_and_fixes_hhad_caliber(tmp_path):
     assert 'ticket_snapshots' not in tables
     cols = {row[1] for row in conn.execute('PRAGMA table_info(snapshot_runs)')}
     assert 'ticket_caliber' not in cols
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
     conn.close()
 
 

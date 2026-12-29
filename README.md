@@ -95,9 +95,9 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 | `predict.py` / `verify.py` / `update.py` | 去版本号入口 wrapper（按 `__file__` 定位目标脚本，任意工作目录可运行） |
 | `v215_e2e.py` | 预测主入口（取数 → 多源融合 → 七步预测 → 写 JSON） |
 | `v215_verify.py` | 验证/复盘 CLI（取赛果 → 比对 → 写回归库与统计） |
-| `verification/` | 验证拆分包（行为不变）：`core`（单场验证/ROI/校准）、`stats`（统计/显著性/贝叶斯/技能分）、`lessons`（纯文本回归分析）、`directions`/`paths`/`db_utils` |
+| `verification/` | 验证拆分包：`core`（单场验证/置信度校准）、`stats`（统计/显著性/贝叶斯/技能分）、`lessons`（纯文本回归分析）、`directions`/`paths`/`db_utils` |
 | `engine/` | 预测算法分层：`predict`、`math`、`stats`、`scenario`、`matrix`、`markets`、`form`、`odds`、`fusion`、`fusion_pipeline`、`hhad_pipeline`、`lambda_model`、`lambda_adjust`、`lambda_pipeline`、`odds_pipeline`、`odds_change`、`odds_calibration`、`score_predictions`、`score_calibration`、`calibration`、`advanced_calibration`、`confidence`、`confidence_calc`、`cross_market`、`data_extract`、`quality`、`intent`、`formatting`、`history_features`、`result_builder`、`bma_weights`、`thresholds`、`prob_state` |
-| `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`cache`、`feedback`、`pred_log`、`hhad_log`、`offline_replay`、`fetch_diag` |
+| `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`feedback`、`pred_log`、`hhad_log`、`offline_replay`、`fetch_diag` |
 | `presentation/` | 数据格式化层：`formatters`、`result_builder`（兼容壳，逻辑在 `engine/result_builder.py`） |
 | `config/` | 配置与标定加载：`settings`、`calibration_loader` |
 | `domain/` | 领域模型与规则：`models`、`enums`、`rules` |

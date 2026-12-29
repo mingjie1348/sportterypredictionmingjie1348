@@ -3787,26 +3787,21 @@ def fetch_nowscore_for_matches(matches):
 # Ultra 8.1: 更新模式 — 数据比对与预测调整
 # ============================================================
 def compare_and_adjust_for_update(prev_results, new_results):
-    """更新模式: 比对上次预测与新数据, 根据变化调整预测结果
+    """更新模式: 比对上次预测与新数据, 记录赔率/方向变化 (不改写星级)
 
     比对维度:
       1. HAD/HHAD 赔率变化 (>5% 视为显著)
       2. 预测方向是否反转
-      3. 置信度是否需要修正
 
-    调整规则:
-      - 方向一致 + 赔率向有利于预测方向移动 → 置信度微升 (最多+0.5★)
-      - 方向一致 + 赔率反向移动 → 置信度不变 (市场分歧, 维持判断)
-      - 方向反转 → 置信度封顶 ★★★ (信号矛盾, 降级处理)
-      - 新增场次 → 不调整 (无对比基准)
+    星级口径 (P0-3): 本次重算场次的星级一律由 engine.confidence.compute_confidence
+    统一产出 (pre_swot), 融合后由 swot_fusion_v3 调整 (post_swot)。更新模式不再
+    叠加「方向反转封顶★★★ / 预测方向降赔+0.5★」等第二套规则, 只输出变化日志,
+    避免与低赔热度惩罚、顶档护栏及 SWOT 融合冲突。
 
     Returns:
-        (adjusted_results, change_log)
+        (new_results, change_log)
     """
     change_log = []
-    # 半星兼容: 用 stars_to_score (支持 ★★★½ 等半星) 替代只识别整星的 _STAR_MAP
-    def _star_score(conf_str):
-        return stars_to_score(conf_str or '')
 
     for key in new_results:
         new_r = new_results[key]
@@ -3859,49 +3854,44 @@ def compare_and_adjust_for_update(prev_results, new_results):
         if hhad_dir_reversed:
             changes_for_key.append(f"HHAD方向反转: {prev_hhad_dir}→{new_hhad_dir}")
 
-        # --- 调整置信度 ---
-        # HAD 方向反转 → 封顶 ★★★
+        # --- 变化标注 (不改写星级, 星级仅由生产引擎/SWOT 融合决定) ---
         if had_dir_reversed and new_had_dir:
-            cur_conf = new_had.get('conf')
-            cur_stars = _star_score(cur_conf)
-            if cur_stars is not None and cur_stars > 3:
-                new_had['conf'] = '★★★'
-                changes_for_key.append(f"HAD置信度降级: {cur_conf}→★★★ (方向反转)")
-
-        # HHAD 方向反转 → 封顶 ★★★
+            changes_for_key.append("HAD方向反转(信号矛盾, 星级由生产引擎重算)")
         if hhad_dir_reversed and new_hhad_dir:
-            cur_conf = new_hhad.get('conf')
-            cur_stars = _star_score(cur_conf)
-            if cur_stars is not None and cur_stars > 3:
-                new_hhad['conf'] = '★★★'
-                changes_for_key.append(f"HHAD置信度降级: {cur_conf}→★★★ (方向反转)")
+            changes_for_key.append("HHAD方向反转(信号矛盾, 星级由生产引擎重算)")
 
-        # 方向一致 + 预测方向赔率显著变化 → 微调
         # 只看预测方向的赔率变化 (而非三个赔率之和)
         if had_odds_changed and not had_dir_reversed and new_had_dir:
-            cur_conf = new_had.get('conf')
-            cur_stars = _star_score(cur_conf)
-            _cur_conf_text = format_stars(cur_stars) or '星级缺失'
             _dir_odds_key = {'胜': 'h', '平': 'd', '负': 'a'}.get(new_had_dir, '')
             if _dir_odds_key:
                 _po = prev_had.get(_dir_odds_key)
                 _no = new_had.get(_dir_odds_key)
                 if _po is not None and _no is not None and _po > 0 and _no > 0:
                     _pred_pct = (_no - _po) / _po
-                    # 预测方向赔率下降(概率上升) → 市场确认, 微升
-                    if (_pred_pct < -0.05 and cur_stars is not None
-                            and cur_stars < 5):
-                        new_stars = min(cur_stars + 0.5, 5)  # 修复: 文档说最多+0.5★, 原实现加1★
-                        new_had['conf'] = format_stars(new_stars)
-                        changes_for_key.append(f"HAD置信度微升: {_cur_conf_text}→{new_had['conf']} (市场确认, 赔率{_pred_pct*100:+.1f}%)")
-                    # 预测方向赔率上升(概率下降) → 市场分歧, 维持但标注
+                    if _pred_pct < -0.05:
+                        changes_for_key.append(f"HAD预测方向赔率下降(市场确认, {_pred_pct*100:+.1f}%)")
                     elif _pred_pct > 0.05:
-                        changes_for_key.append(f"HAD赔率上升(市场分歧, {_pred_pct*100:+.1f}%), 维持{_cur_conf_text}")
+                        changes_for_key.append(f"HAD预测方向赔率上升(市场分歧, {_pred_pct*100:+.1f}%)")
 
         if changes_for_key:
             change_log.append(f"  {key}: " + " | ".join(changes_for_key))
 
     return new_results, change_log
+
+
+def pre_swot_snapshot_view(pred_data, recomputed_keys=None):
+    """构造 pre_swot 快照视图 (P0-3)
+
+    update 模式合并后的 results 包含上次未重算场次, 其星级是上次的 post_swot,
+    不能与本次重算的 pre_swot 混标落库。仅保留本次重算场次可防止旧行被
+    错误口径覆盖; predict 模式 recomputed_keys=None, 直接返回原对象。
+    """
+    if recomputed_keys is None:
+        return pred_data
+    view = dict(pred_data)
+    view['results'] = {k: v for k, v in (pred_data.get('results') or {}).items()
+                       if k in recomputed_keys}
+    return view
 
 
 # ============================================================
@@ -4429,6 +4419,9 @@ def main():
             print(f"  [更新] 未找到上次预测文件, 降级为全新预测")
 
         # 比对数据变化并调整预测
+        # P0-3: 记录本次实际重算的场次 key; 这些场次星级才是 pre_swot,
+        # 合并保留的旧场次星级是上次预测的 post_swot, 不得混标为 pre_swot。
+        recomputed_keys = set(results)
         if prev_results:
             results, update_changes = compare_and_adjust_for_update(prev_results, results)
             if update_changes:
@@ -4509,10 +4502,14 @@ def main():
     except Exception as _he:
         print(f"  [HHAD快照] ⚠️ 记录失败(不影响保存): {_he}")
     # P2: 多市场预测快照持久化 (HAD/HHAD/TTG/CRS, 数据层失败不影响预测保存)
-    # 口径: 此处位于 Phase 5 SWOT 融合之前, 落库星级/概率明确为 SWOT 前 (pre_swot)
+    # 口径: 此处位于 Phase 5 SWOT 融合之前, 落库星级/概率明确为 SWOT 前 (pre_swot)。
+    # P0-3: update 模式只落本次重算场次; 合并保留的旧场次星级为上次 post_swot,
+    # 不得整批标 pre_swot 覆盖其真实口径。
+    _snap_view = pre_swot_snapshot_view(
+        pred_data, recomputed_keys if PRED_MODE == 'update' else None)
     try:
         from data.pred_log import (log_pred_snapshots, STARS_CALIBER_PRE_SWOT)
-        _mkt = log_pred_snapshots(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT,
+        _mkt = log_pred_snapshots(_snap_view, stars_caliber=STARS_CALIBER_PRE_SWOT,
                                   probs_caliber=STARS_CALIBER_PRE_SWOT)
         if isinstance(_mkt, dict):
             _failed = _mkt.get('failed') or []
@@ -4534,7 +4531,7 @@ def main():
         from data.snapshot_archive import archive_pred_data
         from data.pred_log import STARS_CALIBER_PRE_SWOT
         # 内存阶段不绑定文件路径, 以便 Phase 5 后的 post_swot 文件归档保留为独立运行
-        _ar = archive_pred_data(pred_data, stars_caliber=STARS_CALIBER_PRE_SWOT)
+        _ar = archive_pred_data(_snap_view, stars_caliber=STARS_CALIBER_PRE_SWOT)
         if _ar.get('reused'):
             print(f"  [星级归档] 已存在 {_ar['run_id']}")
         else:

@@ -77,19 +77,26 @@ _SIGNAL_STATEMENTS = (
     'ALTER TABLE matches ADD COLUMN market_gl_source TEXT',
 )
 
+# v5: 让球胜平负星级 (HHAD.conf, SWOT 融合前口径), 供门户与 HAD 星级并列展示
+_HHAD_STAR_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN hhad_conf TEXT',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
     Migration(version=2, name='portal_indexes', statements=_INDEX_STATEMENTS),
     Migration(version=3, name='portal_analytics', statements=_ANALYTICS_STATEMENTS),
     Migration(version=4, name='portal_match_signals', statements=_SIGNAL_STATEMENTS),
+    Migration(version=5, name='portal_hhad_star', statements=_HHAD_STAR_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
 
 # 等价可执行脚本 (不含 schema_migrations; 仅用于离线/调试 executescript)
 PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
-                            + list(_ANALYTICS_STATEMENTS) + list(_SIGNAL_STATEMENTS)) + ';\n')
+                            + list(_ANALYTICS_STATEMENTS) + list(_SIGNAL_STATEMENTS)
+                            + list(_HHAD_STAR_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([

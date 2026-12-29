@@ -36,6 +36,8 @@ DB = os.path.join(WORKSPACE, 'predictions', 'regression.db')
 DRIFT_STATE_FILE = os.path.join(WORKSPACE, 'predictions', 'drift_state.json')
 
 sys.path.insert(0, WORKSPACE)
+from engine.formatting import stars_to_score  # noqa: E402
+from engine.thresholds import STAR_TIER_HIGH  # noqa: E402
 from v215_verify import cusum_drift_detection   # noqa: E402  (口径与主验证一致)
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
@@ -94,6 +96,69 @@ def direction_weakness(point):
     return {d: round(h / n, 2) for d, n, h in rows if n}
 
 
+def star_distribution_monitor():
+    """P1-9: 星级分布与高星断崖监控 (只读 verify_history, 不影响权重乘数)
+
+    口径: verify_history.pred_had_conf = post_swot (预测文件 SWOT 融合后星级)。
+    高星阈值 STAR_TIER_HIGH (4.0★)。按月统计高星占比, 最近两个月均有 >=20
+    个可判定星级样本时, 若高星占比下降 >=5pp 或由 >=5% 跌至 0, 标记断崖,
+    提示高置信反馈 (data.feedback) 与高档校准 (calibrate_confidence) 空转风险。
+    """
+    import sqlite3
+    uri = Path(DB).resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
+        rows = conn.execute(
+            "SELECT verify_date, pred_had_conf FROM verify_history "
+            "WHERE had_hit IS NOT NULL AND pred_had_conf IS NOT NULL "
+            "ORDER BY verify_date").fetchall()
+    by_month = {}
+    for date, conf in rows:
+        score = stars_to_score(conf)
+        if score is None:
+            continue
+        month = str(date or '')[:7]
+        if not month:
+            continue
+        b = by_month.setdefault(month, {'n': 0, 'high_ge_4': 0, 'sum': 0.0})
+        b['n'] += 1
+        b['sum'] += score
+        if score >= STAR_TIER_HIGH:
+            b['high_ge_4'] += 1
+    months = sorted(by_month)
+    summary = {}
+    for m in months:
+        b = by_month[m]
+        summary[m] = {
+            'n': b['n'],
+            'high_ge_4': b['high_ge_4'],
+            'high_rate': round(b['high_ge_4'] / b['n'], 4),
+            'mean_score': round(b['sum'] / b['n'], 3),
+        }
+    cliff = False
+    drop_pp = 0.0
+    note = '高星占比无显著断崖'
+    if len(months) >= 2:
+        prev, cur = summary[months[-2]], summary[months[-1]]
+        if prev['n'] >= 20 and cur['n'] >= 20:
+            drop_pp = round((prev['high_rate'] - cur['high_rate']) * 100, 1)
+            cliff = (cur['high_ge_4'] == 0 and prev['high_rate'] >= 0.05) or drop_pp >= 5.0
+            if cliff:
+                note = (f"{months[-2]} 高星(>={STAR_TIER_HIGH:g}★)占比 "
+                        f"{prev['high_rate']*100:.1f}%({prev['high_ge_4']}/{prev['n']}) → "
+                        f"{months[-1]} {cur['high_rate']*100:.1f}%({cur['high_ge_4']}/{cur['n']}), "
+                        f"下降{abs(drop_pp):.1f}pp; 高置信反馈与高档校准样本不足, 仅监控不调权")
+    return {
+        'caliber': 'post_swot',
+        'source': 'regression.db.verify_history.pred_had_conf',
+        'high_threshold': STAR_TIER_HIGH,
+        'total': sum(b['n'] for b in summary.values()),
+        'by_month': summary,
+        'high_star_cliff': cliff,
+        'high_star_drop_pp': drop_pp,
+        'note': note,
+    }
+
+
 def scaled_multipliers(drift_pp):
     # Ultra 13.16: 统一返回 (mult, scale) 元组 — 原版 drift_pp<=0 分支只返回dict导致解包崩溃
     if drift_pp <= 0:
@@ -144,13 +209,17 @@ def _off_state(note, *, result=None, point='', extra=None):
 def main():
     stats = load_stats()
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    star_mon = star_distribution_monitor()
     meta = {
         'source_batches': len(stats),
         'source_matches': sum(s['has_pred'] for s in stats),
         'as_of_date': stats[-1]['verify_date'] if stats else '',
         'refreshed_at': now,
+        'star_distribution': star_mon,
     }
     print(f'[漂移响应] 验证批次 {len(stats)} 个, 场次 {meta["source_matches"]}')
+    print(f'  星级分布: 高星断崖={"是" if star_mon["high_star_cliff"] else "否"} '
+          f'({star_mon["high_star_drop_pp"]:+.1f}pp)')
 
     # ===== 1. CUSUM 检测 (与主验证 v215_verify 口径一致: target_rate=None 取前3批基线) =====
     result = cusum_drift_detection(stats, threshold=3.0)

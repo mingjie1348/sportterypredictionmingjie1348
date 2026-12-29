@@ -13,6 +13,7 @@ import re
 import time
 
 from engine.formatting import stars_to_score
+from engine.thresholds import STAR_TIER_HIGH
 from storage import sqlite as sqlite_store
 from verification.db_utils import latest_verified_history_filter
 
@@ -159,7 +160,7 @@ _FEEDBACK_CACHE_TTL = 30.0
 def _match_high_conf(conf):
     """高置信反馈只接收可证明的 4.0 星及以上标准文本。"""
     score = stars_to_score(conf)
-    return score is not None and score >= 4.0
+    return score is not None and score >= STAR_TIER_HIGH
 
 
 def _load_feedback_agg(db_path):

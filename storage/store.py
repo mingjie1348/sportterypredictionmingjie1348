@@ -335,7 +335,7 @@ class PortalStore:
                     had.get('odds') if isinstance(had.get('odds'), (int, float)) else None,
                     _text(had.get('p'), 24), _text(had.get('conf'), 12),
                     _text(hhad.get('dir'), 12), _num(hhad.get('handicap'), 1),
-                    _text(hhad.get('p'), 24),
+                    _text(hhad.get('p'), 24), _text(hhad.get('conf'), 12),
                     json.dumps(_top3(score.get('top3')), ensure_ascii=False),
                     _text(score.get('wdl'), 24), _text(score.get('main_dir'), 8),
                     _num(goals.get('total_expected'), 1), _text(goals.get('over_under'), 16),
@@ -357,10 +357,10 @@ class PortalStore:
             'n_matches,n_leagues,n_singles) VALUES(?,?,?,?,?,?,?,?)', batch_rows)
         conn.executemany(
             'INSERT OR REPLACE INTO matches(batch_id,no,league,home,away,match_time,'
-            'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,'
+            'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,hhad_conf,'
             'top3,wdl,main_dir,total_expected,ou,kelly_ev,agreement,difficulty,dq,'
             'initial,intent,market_gl_source) '
-            'VALUES(' + ','.join(['?'] * 26) + ')', match_rows)
+            'VALUES(' + ','.join(['?'] * 27) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_verify_detail(self, conn):
@@ -536,7 +536,9 @@ class PortalStore:
                         'hadDir': m['had_dir'], 'hadOdds': m['had_odds'],
                         'hadP': m['had_p'], 'conf': m['conf'],
                         'hhadDir': m['hhad_dir'], 'hhadHandicap': m['hhad_handicap'],
-                        'hhadP': m['hhad_p'], 'top3': top3, 'wdl': m['wdl'],
+                        'hhadP': m['hhad_p'],
+                        'hhadConf': (m['hhad_conf'] if 'hhad_conf' in cols else None),
+                        'top3': top3, 'wdl': m['wdl'],
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
                         'ou': m['ou'], 'kellyEv': m['kelly_ev'],
                         'agreement': m['agreement'], 'difficulty': m['difficulty'],
@@ -553,13 +555,11 @@ class PortalStore:
                     vals = [v[field] for v in vms if v.get(field) is not None]
                     return round(sum(1 for x in vals if x >= 1) / len(vals) * 100, 1) if vals else None
 
-                rois = [v['roi'] for v in vms if v.get('roi') is not None]
                 rpss = [v['rps'] for v in vms if v.get('rps') is not None]
                 backtest = {
                     'verified': len(vms), 'total': len(ms),
                     'hadRate': _rate('hadHit'), 'hhadRate': _rate('hhadHit'),
                     'scoreRate': _rate('scoreHit'),
-                    'avgRoi': round(sum(rois) / len(rois), 2) if rois else None,
                     'avgRps': round(sum(rpss) / len(rpss), 4) if rpss else None,
                     'hits': sum(1 for v in vms if (v.get('hadHit') or 0) >= 1),
                 }
@@ -584,13 +584,13 @@ class PortalStore:
                     'primary_rate': r['primary_rate'], 'brier': r['brier'],
                 })
             rates = [v['had_rate'] for v in verify if v['had_rate'] is not None]
-            rois = [v['roi'] for v in verify if v['roi'] is not None]
+            briers = [v['brier'] for v in verify if v['brier'] is not None]
             verify_summary = {
                 'batches': len(verify),
                 'matches': sum(v['has_pred'] for v in verify),
                 'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
                 'best_rate': max(rates) if rates else None,
-                'avg_roi': round(sum(rois) / len(rois), 2) if rois else None,
+                'avg_brier': round(sum(briers) / len(briers), 3) if briers else None,
             }
             v2 = []
             for r in conn.execute('SELECT * FROM v2_backtest'):

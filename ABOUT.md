@@ -204,12 +204,11 @@ predict_match → 预测 → v215_verify.py → regression.db
 | Brier 分数 | 概率预测准确性（越低越好，<0.15 优秀） |
 | RPS | 排序概率分数 |
 | ECE | 期望校准误差 |
-| ROI 追踪 | 固定 1 单位投注的累计收益 |
-| 置信度校准 | ★★★★+ 应 ≥60%, ★★~★★★½ 应 ≥45% |
+| 置信度校准 | ★★★★+ 应 ≥60%, ★★~★★★½ 应 ≥45%, ★½~★★ 应 <50% |
 
 ### 6.2 回归数据库（regression.db）
 
-- `verify_history`：逐场验证记录（含 Brier/ROI/各玩法命中）
+- `verify_history`：逐场验证记录（含 Brier/RPS/各玩法命中）
 - `verify_stats`：批次统计（含累计命中率/平均 Brier）
 
 ---

@@ -336,7 +336,8 @@ def test_swot_cup_cap_advice_matches_actual_half_star_cap(tmp_path, monkeypatch)
     pred.write_text(json.dumps({
         'meta': {'A': {'home': 'Home', 'away': 'Away'}},
         'results': {'A': {
-            'HAD': {'dir': '胜', 'odds': 2.0, 'conf': '★★★★★', 'p': None},
+                # P1-5: 赔率 2.30 避开低赔热度封顶, 专测杯赛封顶★★★½
+                'HAD': {'dir': '胜', 'odds': 2.30, 'conf': '★★★★★', 'p': None},
             'HHAD': {'dir': '让负', 'conf': '★★★'},
             'cup_leg_penalty': {'applied': True, 'conf_cap': 3.5},
         }},
@@ -681,7 +682,7 @@ def test_confidence_calibration_skips_missing_stars_and_unknown_results():
     assert result['skipped_no_stars'] == 2
     assert result['skipped_no_result'] == 1
     assert [(row['level'], row['total'], row['hits']) for row in result['calibration']] == [
-        ('★~★★', 1, 0)]
+            ('★½~★★', 1, 0)]
     assert '跳过无星级/缺失 2 场' in result['summary']
     assert '跳过赛果不可判定 1 场' in result['summary']
 
