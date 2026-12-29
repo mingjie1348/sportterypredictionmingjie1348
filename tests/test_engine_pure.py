@@ -1606,7 +1606,7 @@ def test_doctor_uses_workspace_data_and_script_code_paths(tmp_path, monkeypatch,
     pred_dir = workspace / 'predictions'
     code_dir.mkdir()
     pred_dir.mkdir(parents=True)
-    for name in ('regression.db', 'sporttery_history.db'):
+    for name in ('regression.db',):
         conn = sqlite3.connect(pred_dir / name)
         conn.execute('CREATE TABLE probe (id INTEGER)')
         conn.execute('INSERT INTO probe VALUES (1)')
@@ -1646,7 +1646,7 @@ def test_doctor_json_offline_is_machine_readable(tmp_path, monkeypatch, capsys):
     pred_dir = workspace / 'predictions'
     code_dir.mkdir()
     pred_dir.mkdir(parents=True)
-    for name in ('regression.db', 'sporttery_history.db'):
+    for name in ('regression.db',):
         conn = sqlite3.connect(pred_dir / name)
         conn.execute('CREATE TABLE probe(id INTEGER)')
         conn.execute('INSERT INTO probe VALUES(1)')
@@ -1693,7 +1693,7 @@ def test_doctor_json_uses_failure_exit_code(tmp_path, monkeypatch, capsys):
     report = json.loads(capsys.readouterr().out)
     assert report['status'] == 'fail'
     assert report['exit_code'] == 1
-    assert report['summary']['fail'] >= 2
+    assert report['summary']['fail'] >= 1
     assert any(item['name'] == '回归验证库 regression.db' and item['level'] == 'FAIL'
                for item in report['checks'])
 

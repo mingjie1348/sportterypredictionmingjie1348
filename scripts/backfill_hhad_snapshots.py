@@ -5,7 +5,7 @@
 两个数据来源, 只写 predictions/hhad_backtest.db, 历史库一律只读:
   (a) predictions/pred_*.json 与 predictions/archive/versions/pred_*.json
       -> origin='pred' (归档文件可能是 {'snapshot': {...}} 包裹)
-  (b) predictions/sporttery_history.db 的 HHAD 赔率 (close_json 优先, 否则 init_json)
+  (b) Parquet 湖仓 sporttery_history__* 冻结归档的 HHAD 赔率 (close_json 优先, 否则 init_json)
       -> 用 engine.math.shin_method / power_method 生成 origin='odds' 行
 
 幂等: 主键 (origin, match_date, home, away) + INSERT OR REPLACE。
@@ -22,8 +22,7 @@ if ROOT not in sys.path:
 
 from data.hhad_log import _pjson, connect, db_path, log_pred_snapshots  # noqa: E402
 from engine.math import power_method, shin_method  # noqa: E402
-
-HIST_DB = os.path.join(ROOT, 'predictions', 'sporttery_history.db')
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 COLS = ('origin, match_date, match_key, league, home, away, handicap, '
         'odds_h, odds_d, odds_a, p_shin, p_power, p_poisson, p_post_draw, '
         'p_final, engine_version, created_at')
@@ -85,23 +84,24 @@ def backfill_from_preds():
 
 def backfill_from_odds():
     """历史 HHAD 赔率 -> shin/power 概率, 返回 (候选场次, 写入行数)"""
-    if not os.path.exists(HIST_DB):
-        print(f"  [赔率回填] 未找到 {HIST_DB}, 跳过")
-        return 0, 0
-    src = sqlite3.connect(f'file:{HIST_DB}?mode=ro', uri=True)
     try:
-        rows = src.execute(
-            "SELECT m.matchDate, m.home, m.away, m.goalLine, o.init_json, o.close_json "
-            "FROM matches m JOIN odds o ON o.matchId = m.matchId "
-            "WHERE o.pool = 'HHAD'").fetchall()
-    finally:
-        src.close()
+        with FullLakeReader() as lake:
+            rows = lake.query(
+                "SELECT m.matchDate, m.home, m.away, m.goalLine, o.init_json, o.close_json "
+                "FROM sporttery_history__matches m "
+                "JOIN sporttery_history__odds o ON o.matchId = m.matchId "
+                "WHERE o.pool = 'HHAD'")
+    except Exception as exc:
+        print(f"  [赔率回填] 湖仓冻结归档不可用, 跳过: {exc}")
+        return 0, 0
 
     conn = connect()
     n_cand = 0
     n_rows = 0
     try:
-        for match_date, home, away, goal_line, init_json, close_json in rows:
+        for r in rows:
+            match_date, home, away = r['matchDate'], r['home'], r['away']
+            goal_line, init_json, close_json = r['goalLine'], r['init_json'], r['close_json']
             n_cand += 1
             if not (match_date and home and away):
                 continue

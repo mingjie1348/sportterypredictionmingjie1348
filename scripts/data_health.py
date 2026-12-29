@@ -15,6 +15,8 @@ import sys
 from datetime import date, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 PD = os.path.join(ROOT, 'predictions')
 
 
@@ -48,15 +50,22 @@ def main():
     rows.append(('team_xg', xg_n, xg_hi))
     H.close()
 
-    S = ro('sporttery_history.db')
-    m_n, m_hi = S.execute('SELECT count(1), max(matchDate) FROM matches').fetchone()
-    rows.append(('sporttery_matches', m_n, m_hi))
-    recent = S.execute("SELECT count(1) FROM matches WHERE matchDate >= date(?, '-14 day')", (str(today),)).fetchone()[0]
-    no_score = S.execute(
-        "SELECT count(1) FROM matches WHERE matchDate >= date(?, '-14 day') "
-        "AND (score IS NULL OR score='')", (str(today),)).fetchone()[0]
-    pool = dict(S.execute('SELECT pool, count(1) FROM odds GROUP BY pool'))
-    S.close()
+    # 已退役旧赛果库的冻结归档: 只读 Parquet 湖仓
+    from storage.lake.full_query import FullLakeReader
+    with FullLakeReader() as lake:
+        m_n, m_hi = lake.query_one(
+            'SELECT count(1), max(matchDate) FROM sporttery_history__matches')
+        rows.append(('sporttery_matches', m_n, m_hi))
+        recent = lake.query_one(
+            'SELECT count(1) FROM sporttery_history__matches '
+            'WHERE TRY_CAST(matchDate AS DATE) >= date(?) - INTERVAL 14 DAY',
+            (str(today),))[0]
+        no_score = lake.query_one(
+            "SELECT count(1) FROM sporttery_history__matches "
+            "WHERE TRY_CAST(matchDate AS DATE) >= date(?) - INTERVAL 14 DAY "
+            "AND (score IS NULL OR score='')", (str(today),))[0]
+        pool = dict(lake.query_tuples(
+            'SELECT pool, count(1) FROM sporttery_history__odds GROUP BY pool'))
 
     R = ro('regression.db')
     v_n, v_lo, v_hi = R.execute('SELECT count(1), min(match_date), max(match_date) FROM verify_history').fetchone()

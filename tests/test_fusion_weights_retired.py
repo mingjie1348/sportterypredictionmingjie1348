@@ -72,7 +72,7 @@ def test_doctor_no_longer_warns_for_missing_fusion_weights(tmp_path, monkeypatch
     code_dir.mkdir()
     pred_dir = workspace / 'predictions'
     pred_dir.mkdir(parents=True)
-    for name in ('regression.db', 'sporttery_history.db'):
+    for name in ('regression.db',):
         conn = __import__('sqlite3').connect(pred_dir / name)
         conn.execute('CREATE TABLE probe(id INTEGER)')
         conn.execute('INSERT INTO probe VALUES(1)')

@@ -45,10 +45,6 @@ class Settings:
         return self.layout.regression_db
 
     @property
-    def history_db(self) -> Path:
-        return self.layout.sporttery_history_db
-
-    @property
     def portal_db(self) -> Path:
         """正式主库 (统一存储基础)。"""
         return self.layout.primary_db

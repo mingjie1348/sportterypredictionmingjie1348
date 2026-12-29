@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from storage.lake.full import (
-    FULL_CONTRACT_VERSION, FULL_MANIFEST_NAME, FULL_REL, ROOT,
+    FROZEN_NAMESPACES, FULL_CONTRACT_VERSION, FULL_MANIFEST_NAME, FULL_REL, ROOT,
     load_full_manifest, sha256_file,
 )
 from storage.lake.query import (
@@ -44,9 +44,10 @@ def verify_full_manifest(out_dir: Path, root: Path, m: Dict,
     """按清单校验全部 Parquet 与源 SQLite 的 sha256。"""
     problems = []
     for ns, db in m['databases'].items():
-        src = Path(db['path'])
-        if not src.is_file() or sha256_file(src) != db['sha256']:
-            problems.append('%s: 源 SQLite 已变化或缺失' % ns)
+        if ns not in FROZEN_NAMESPACES:
+            src = Path(db['path'])
+            if not src.is_file() or sha256_file(src) != db['sha256']:
+                problems.append('%s: 源 SQLite 已变化或缺失' % ns)
         for table, entry in db['tables'].items():
             for f in entry['files']:
                 p = out_dir / f['path']
@@ -150,6 +151,17 @@ class FullLakeReader:
     def query(self, sql: str, params: Optional[Sequence] = None) -> List[Dict[str, Any]]:
         return [{k: _jsonable(v) for k, v in row.items()}
                 for row in self._execute_arrow(sql, params).to_pylist()]
+
+    def query_tuples(self, sql: str, params: Optional[Sequence] = None) -> List[tuple]:
+        """按 SELECT 列顺序返回 tuple 行, 便于迁移既有 sqlite3 消费端。"""
+        tbl = self._execute_arrow(sql, params)
+        cols = tbl.column_names
+        return [tuple(row[c] for c in cols) for row in tbl.to_pylist()]
+
+    def query_one(self, sql: str, params: Optional[Sequence] = None) -> Optional[tuple]:
+        """返回首行 tuple, 无结果返回 None。"""
+        rows = self.query_tuples(sql, params)
+        return rows[0] if rows else None
 
     def query_df(self, sql: str, params: Optional[Sequence] = None):
         return self._execute_arrow(sql, params).to_pandas()

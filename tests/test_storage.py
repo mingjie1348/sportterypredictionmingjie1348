@@ -91,7 +91,6 @@ def test_migration_rejects_changed_fingerprint():
 
 
 def test_schema_version_catalog_matches_current_definitions():
-    import sporttery_history
     import v215_simulate as sim
     from scripts import build_historical_odds as historical
     from storage.schema import portal_migrations
@@ -106,7 +105,6 @@ def test_schema_version_catalog_matches_current_definitions():
         'hhad_backtest': hhad_log._SCHEMA_MIGRATIONS,
         'sim_bets': sim._SIM_MIGRATIONS,
         'verification': VERIFICATION_MIGRATIONS,
-        'sporttery_history': sporttery_history._HISTORY_MIGRATIONS,
     }
     assert {domain: max(item.version for item in migrations)
             for domain, migrations in definitions.items()} == SCHEMA_VERSION_CATALOG
@@ -363,7 +361,7 @@ def test_storage_doctor_json_restore_check_is_read_only_for_workspace(tmp_path, 
     migrate(portal, PORTAL_MIGRATIONS, domain=PORTAL_DOMAIN)
     portal.close()
     for name in ('historical_odds.db', 'regression.db', 'pred_snapshots.db',
-                 'hhad_backtest.db', 'sporttery_history.db'):
+                 'hhad_backtest.db'):
         conn = sqlite_store.connect(pred_dir / name)
         conn.execute('CREATE TABLE probe(value INTEGER)')
         conn.execute('INSERT INTO probe VALUES(1)')
@@ -1277,12 +1275,6 @@ def test_deep_analysis_calibration_excludes_stale_runs_and_invalid_probabilities
 def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, capsys):
     from scripts import backtest_hhad_sources, backtest_ttg, rule_ablation
 
-    history_path = tmp_path / 'sporttery_history.db'
-    conn = sqlite3.connect(history_path)
-    conn.execute('CREATE TABLE matches(matchDate TEXT, home TEXT, away TEXT, score TEXT, goalLine REAL)')
-    conn.commit()
-    conn.close()
-
     verify_path = tmp_path / 'regression.db'
     conn = sqlite3.connect(verify_path)
     conn.execute('''CREATE TABLE verify_history (
@@ -1299,7 +1291,6 @@ def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, c
     ])
     conn.commit()
     conn.close()
-    history_before = history_path.read_bytes()
     verify_before = verify_path.read_bytes()
 
     monkeypatch.setattr(rule_ablation, 'VERIFY_DB', str(verify_path))
@@ -1308,7 +1299,17 @@ def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, c
     assert merged[('2026-11-28', 'Home', 'Away')] == {'idx': 0, 'total': 3}
     assert ('2026-11-28', 'OLD') not in merged
 
-    monkeypatch.setattr(backtest_hhad_sources, 'HIST_DB', str(history_path))
+    class _FakeLake:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def query_tuples(self, _sql):
+            return [('2026-11-28', 'Home', 'Away', '2:1', 0.0)]
+
+    monkeypatch.setattr(backtest_hhad_sources, 'FullLakeReader', _FakeLake)
     monkeypatch.setattr(backtest_hhad_sources, 'VERIFY_DB', str(verify_path))
     assert backtest_hhad_sources._load_results() == {
         ('2026-11-28', 'Home', 'Away'): (2, 1, 0.0)}
@@ -1320,7 +1321,6 @@ def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, c
          'model': {}, 'market': {}, 'league': 'Test'}], {}, {})
     output = capsys.readouterr().out
     assert re.search(r'\n\s*0\.55\s+1\s+100\.0%\s+100\.0%', output)
-    assert history_path.read_bytes() == history_before
     assert verify_path.read_bytes() == verify_before
 
 
@@ -1757,29 +1757,6 @@ def test_historical_domains_build_derived_rows_atomically(tmp_path):
     conn.close()
 
 
-def test_sporttery_history_migrates_and_writes_odds(tmp_path, monkeypatch):
-    import sporttery_history
-
-    path = tmp_path / 'sporttery_history.db'
-    monkeypatch.setattr(sporttery_history, 'DB_PATH', str(path))
-    conn = sporttery_history.db()
-    conn.execute('''INSERT INTO matches(matchId, matchDate, odds_fetched)
-                    VALUES(1, '2026-11-25', 0)''')
-    conn.commit()
-    conn.close()
-    rows = [(1, 'HAD', '{"h":2.0}', '{"h":1.8}')]
-    monkeypatch.setattr(sporttery_history, 'fetch_one', lambda _mid: (1, rows))
-    sporttery_history.odds(10)
-
-    conn = sqlite_store.connect(path, read_only=True)
-    assert conn.execute('SELECT odds_fetched FROM matches WHERE matchId=1').fetchone()[0] == 1
-    assert conn.execute('SELECT pool FROM odds').fetchall() == [('HAD',)]
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
-    indexes = {row[1] for row in conn.execute('PRAGMA index_list(matches)')}
-    assert {'idx_matches_date', 'idx_matches_odds_date'} <= indexes
-    conn.close()
-
-
 def test_hhad_connect_applies_indexes_and_uses_transaction(tmp_path, monkeypatch):
     path = tmp_path / 'hhad.db'
     conn = hhad_log.connect(str(path))
@@ -1798,46 +1775,3 @@ def test_hhad_connect_applies_indexes_and_uses_transaction(tmp_path, monkeypatch
     assert conn.execute('SELECT origin, p_final FROM hhad_snapshots').fetchone() == (
         'pred', '[0.45, 0.3, 0.25]')
     conn.close()
-
-
-def test_sporttery_history_legacy_db_adopts_ledger_without_data_loss(tmp_path):
-    """存量 sporttery_history.db (无台账、非 WAL) 可幂等接管, 不丢行。"""
-    import sporttery_history
-    from storage.migrations import audit_ledger, migrate
-
-    path = tmp_path / 'sporttery_history.db'
-    legacy = sqlite3.connect(str(path))
-    try:
-        legacy.execute('''CREATE TABLE matches(
-            matchId INTEGER PRIMARY KEY, matchDate TEXT, matchNumStr TEXT,
-            league TEXT, home TEXT, away TEXT, homeId INTEGER, awayId INTEGER,
-            score TEXT, halfScore TEXT, winFlag TEXT, goalLine TEXT,
-            close_h REAL, close_d REAL, close_a REAL, poolStatus TEXT,
-            odds_fetched INTEGER DEFAULT 0)''')
-        legacy.execute('''CREATE TABLE odds(
-            matchId INTEGER, pool TEXT, init_json TEXT, close_json TEXT,
-            PRIMARY KEY(matchId, pool))''')
-        legacy.execute('CREATE TABLE scan_meta('
-                       'league TEXT, matchDate TEXT, PRIMARY KEY(league, matchDate))')
-        legacy.execute("INSERT INTO matches(matchId, matchDate) VALUES(7, '2026-11-11')")
-        legacy.execute("INSERT INTO odds VALUES(7, 'HAD', '{}', '{}')")
-        legacy.commit()
-        assert legacy.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'delete'
-    finally:
-        legacy.close()
-
-    conn = sqlite_store.connect(path)
-    try:
-        assert conn.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'wal'
-        assert migrate(conn, sporttery_history._HISTORY_MIGRATIONS,
-                       domain='sporttery_history') == [1, 2, 3]
-        audit = audit_ledger(conn, expected_versions={'sporttery_history': 3})
-        assert audit['status'] == 'ok'
-        assert audit['migration_count'] == 3
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
-        assert conn.execute('SELECT COUNT(*) FROM matches').fetchone()[0] == 1
-        assert conn.execute('SELECT COUNT(*) FROM odds').fetchone()[0] == 1
-        indexes = {row[1] for row in conn.execute('PRAGMA index_list(matches)')}
-        assert {'idx_matches_date', 'idx_matches_odds_date'} <= indexes
-    finally:
-        conn.close()

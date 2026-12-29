@@ -31,7 +31,7 @@
 ```
 核心引擎(单体):   v215_e2e / v215_verify / v215_update / v215_simulate
 数据源:           nowscore_fetch / qiumiwu_fetch / collect_mls / collect_mls_500
-                  sporttery_history / leisu_session
+                  leisu_session
 报告生成:         gen_pred_pdf / gen_report_pdf / gen_report_v2 / gen_verify_pdf
                   gen_verify_analysis_html / gen_bet_guide_html
 SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
@@ -98,7 +98,7 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 ├─────────────────────────────────────────────────────────────┤
 │  storage/  持久化层                                         │
 │  ├─ regression_db.py    verify_history / verify_stats 读写   │
-│  ├─ history_db.py       sporttery_history.db 赛果+赔率历史   │
+│  ├─ (退役) 旧赛果库已迁至 Parquet 冻结归档                   │
 │  ├─ params_store.py     model_upgrades_params.json 读写      │
 │  └─ pred_store.py       pred_*.json 预测文件读写 + 版本归档  │
 ├─────────────────────────────────────────────────────────────┤
@@ -347,7 +347,7 @@ def run_retrain():
 |------|------|
 | 不改动铁律 | 5% 阈值、数据源优先级、不伪造数据 — 全部原样迁入 |
 | 不破坏命令 | `run.py predict/verify/update/...` 参数与输出格式保持兼容 |
-| 不丢数据 | regression.db / sporttery_history.db / *.json 格式不变 |
+| 不丢数据 | regression.db / *.json 格式不变；旧赛果已冻结入 Parquet 湖仓 |
 | 不一次重写 | 每阶段独立可验证，旧脚本与新模块并存直至验收通过 |
 | 不执行 commit | 重构期间不 git commit，完成后由用户决定 |
 

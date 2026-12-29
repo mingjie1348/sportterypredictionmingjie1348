@@ -51,37 +51,58 @@ def reconcile(root: Path, out_dir: Path) -> Dict:
               'tables': {}, 'errors': []}
     try:
         for ns, db in m['databases'].items():
-            src = sqlite3.connect(f'file:{db["path"]}?mode=ro', uri=True)
+            frozen = bool(db.get('frozen_archive'))
+            src = None if frozen else sqlite3.connect(f'file:{db["path"]}?mode=ro', uri=True)
             try:
                 for table, entry in db['tables'].items():
-                    cols, pk = _table_meta(src, table)
-                    rows = src.execute(f'SELECT * FROM "{table}"').fetchall()
-                    canonical, _ = _build_table(rows, cols, ns, table)
-                    date_col = entry['date_col']
-                    sort_keys = _sort_keys(canonical.column_names, pk, date_col)
-                    if sort_keys:
-                        canonical = canonical.sort_by([(c, 'ascending') for c in sort_keys])
                     glob = parquet_glob_for(out_dir, ns, table)
-                    cols_sql = ', '.join('"%s"' % c for c in canonical.column_names)
-                    actual = con.sql(
-                        "SELECT %s FROM read_parquet('%s', hive_partitioning=true)"
-                        % (cols_sql, glob)
-                    ).to_arrow_table()
-                    equal = (actual.num_rows == canonical.num_rows and
-                             actual.schema.names == canonical.schema.names and
-                             actual.cast(canonical.schema).equals(canonical,
-                                                                  check_metadata=False))
-                    report['tables'][entry['view']] = {
-                        'rows_sqlite': canonical.num_rows,
+                    if frozen:
+                        # 源库已退役: 与冻结快照清单比对行数与列 (sha256 由 --fresh 校验)
+                        expected_rows = entry['rows']
+                        columns = entry['columns']
+                        cols_sql = ', '.join('"%s"' % c for c in columns)
+                        actual = con.sql(
+                            "SELECT %s FROM read_parquet('%s', hive_partitioning=true)"
+                            % (cols_sql, glob)
+                        ).to_arrow_table()
+                        equal = (actual.num_rows == expected_rows and
+                                 actual.schema.names == columns)
+                    else:
+                        cols, pk = _table_meta(src, table)
+                        rows = src.execute(f'SELECT * FROM "{table}"').fetchall()
+                        canonical, _ = _build_table(rows, cols, ns, table)
+                        date_col = entry['date_col']
+                        sort_keys = _sort_keys(canonical.column_names, pk, date_col)
+                        if sort_keys:
+                            canonical = canonical.sort_by([(c, 'ascending') for c in sort_keys])
+                        expected_rows = canonical.num_rows
+                        columns = canonical.column_names
+                        cols_sql = ', '.join('"%s"' % c for c in columns)
+                        actual = con.sql(
+                            "SELECT %s FROM read_parquet('%s', hive_partitioning=true)"
+                            % (cols_sql, glob)
+                        ).to_arrow_table()
+                        equal = (actual.num_rows == canonical.num_rows and
+                                 actual.schema.names == canonical.schema.names and
+                                 actual.cast(canonical.schema).equals(canonical,
+                                                                      check_metadata=False))
+                    item = {
+                        'rows_sqlite': expected_rows,
                         'rows_parquet': actual.num_rows,
                         'exact_equal': equal,
-                        'columns': len(canonical.column_names),
+                        'columns': len(columns),
                     }
+                    if frozen:
+                        item['frozen_archive'] = True
+                    report['tables'][entry['view']] = item
                     if not equal:
                         report['ok'] = False
-                        report['errors'].append('%s: SQLite vs Parquet 不一致' % entry['view'])
+                        report['errors'].append('%s: %s vs Parquet 不一致'
+                                                % (entry['view'],
+                                                   '冻结归档清单' if frozen else 'SQLite'))
             finally:
-                src.close()
+                if src is not None:
+                    src.close()
     finally:
         con.close()
     return report

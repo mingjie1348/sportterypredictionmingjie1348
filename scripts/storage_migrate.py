@@ -34,7 +34,6 @@ STATUS_LABELS = {
 
 
 def _load_definitions() -> dict[str, Sequence[Migration]]:
-    import sporttery_history
     import v215_simulate as sim
     from data import hhad_log, pred_log, snapshot_archive
     from scripts import build_historical_odds as historical
@@ -50,7 +49,6 @@ def _load_definitions() -> dict[str, Sequence[Migration]]:
         'hhad_backtest': hhad_log._SCHEMA_MIGRATIONS,
         'sim_bets': sim._SIM_MIGRATIONS,
         'verification': VERIFICATION_MIGRATIONS,
-        'sporttery_history': sporttery_history._HISTORY_MIGRATIONS,
     }
     versions = {}
     for domain, items in definitions.items():

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-history_analysis.py — 基于 sporttery_history.db 的联赛校准分析
+history_analysis.py — 基于 Parquet 湖仓 sporttery_history__* 冻结归档的联赛校准分析
 
 分析内容 (全部基于体彩官方初赔/终赔/赛果):
 1. 联赛基础参数: 主胜/平/客胜率, 场均进球, 平局率 (对比 LEAGUE_DRAW_RATE 经验值)
@@ -9,26 +9,34 @@ history_analysis.py — 基于 sporttery_history.db 的联赛校准分析
 4. 热门-冷门偏差: 按终赔赔率段统计投注热门方的实际 ROI
 输出: predictions/history_analysis.md
 """
-import os, json, sqlite3
+import os, json, sys
 
 _WS = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB = os.path.join(_WS, 'predictions', 'sporttery_history.db')
+if _WS not in sys.path:
+    sys.path.insert(0, _WS)
+from storage.lake.full_query import FullLakeReader  # noqa: E402
+
 OUT = os.path.join(_WS, 'predictions', 'history_analysis.md')
 
 LEAGUE_ORDER = ['英超', '瑞超', '挪超', '芬超', '韩职', '巴甲']
 
 def load():
-    conn = sqlite3.connect(DB)
+    with FullLakeReader() as lake:
+        match_rows = lake.query_tuples(
+            "SELECT matchId,league,matchDate,score,halfScore,close_h,close_d,close_a "
+            "FROM sporttery_history__matches")
+        odds_rows = lake.query_tuples(
+            "SELECT matchId,pool,init_json,close_json FROM sporttery_history__odds "
+            "WHERE pool IN ('HAD','HHAD')")
     rows = {}
-    for mid, lg, date, sc, hsc, ch, cd, ca in conn.execute(
-            "SELECT matchId,league,matchDate,score,halfScore,close_h,close_d,close_a FROM matches"):
+    for mid, lg, date, sc, hsc, ch, cd, ca in match_rows:
         try:
             hg, ag = (int(x) for x in sc.split(':'))
         except Exception:
             continue
         rows[mid] = dict(league=lg, date=date, hg=hg, ag=ag,
                          close=(ch, cd, ca))
-    for mid, pool, ij, cj in conn.execute("SELECT matchId,pool,init_json,close_json FROM odds WHERE pool IN ('HAD','HHAD')"):
+    for mid, pool, ij, cj in odds_rows:
         if mid not in rows:
             continue
         i, c = json.loads(ij), json.loads(cj)
@@ -37,7 +45,6 @@ def load():
         else:
             rows[mid]['hh_init'] = (_f(i.get('h')), _f(i.get('d')), _f(i.get('a')), i.get('goalLine'))
             rows[mid]['hh_close'] = (_f(c.get('h')), _f(c.get('d')), _f(c.get('a')), c.get('goalLine'))
-    conn.close()
     return rows
 
 def _f(x):

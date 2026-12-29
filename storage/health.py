@@ -18,7 +18,6 @@ DATABASES = (
     ('regression', 'regression.db', True),
     ('pred_snapshots', 'pred_snapshots.db', True),
     ('hhad_backtest', 'hhad_backtest.db', True),
-    ('sporttery_history', 'sporttery_history.db', True),
 )
 
 DATABASE_DOMAINS = {
@@ -27,7 +26,6 @@ DATABASE_DOMAINS = {
     'regression.db': ('sim_bets', 'verification'),
     'pred_snapshots.db': ('pred_snapshots', 'snapshot_archive'),
     'hhad_backtest.db': ('hhad_backtest',),
-    'sporttery_history.db': ('sporttery_history',),
 }
 
 _ORPHAN_CHECKS = {
@@ -56,12 +54,6 @@ _ORPHAN_CHECKS = {
          'SELECT COUNT(*) FROM pred_row_archive s LEFT JOIN snapshot_runs r '
          'ON r.run_id=s.run_id WHERE r.run_id IS NULL',
          '归档行缺少来源快照批次'),
-    ),
-    'sporttery_history.db': (
-        ('odds_missing_match',
-         'SELECT COUNT(*) FROM odds o LEFT JOIN matches m ON m.matchId=o.matchId '
-         'WHERE m.matchId IS NULL',
-         '赔率行缺少比赛主记录'),
     ),
 }
 

@@ -36,7 +36,6 @@ SECONDARY_DB_FILENAMES: Dict[str, str] = {
     'regression': 'regression.db',
     'pred_snapshots': 'pred_snapshots.db',
     'hhad_backtest': 'hhad_backtest.db',
-    'sporttery_history': 'sporttery_history.db',
 }
 
 # 业务库 → 迁移域 (与 storage.migrations.SCHEMA_VERSION_CATALOG 对齐)
@@ -45,7 +44,6 @@ DATABASE_DOMAINS: Dict[str, tuple] = {
     'regression.db': ('sim_bets', 'verification'),
     'pred_snapshots.db': ('pred_snapshots', 'snapshot_archive'),
     'hhad_backtest.db': ('hhad_backtest',),
-    'sporttery_history.db': ('sporttery_history',),
 }
 
 # 已入库结构化源的逻辑键 (CI 现场重建 portal.db 的输入)
@@ -132,10 +130,6 @@ class Layout:
     @property
     def hhad_backtest_db(self) -> Path:
         return self.secondary_db('hhad_backtest')
-
-    @property
-    def sporttery_history_db(self) -> Path:
-        return self.secondary_db('sporttery_history')
 
     def databases(self) -> Dict[str, Path]:
         """逻辑键 → 库路径 (含主库)。"""

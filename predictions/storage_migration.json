@@ -5,7 +5,7 @@
   "read_only": false,
   "production_changed": false,
   "workspace": "/home/mingjie/football/sporttery-prediction",
-  "generated_at": "2026-12-29T11:15:07+00:00",
+  "generated_at": "2026-12-29T11:43:18+00:00",
   "fingerprint_scope": "format_versions_and_checksums",
   "expected_versions": {
     "portal": 4,
@@ -15,10 +15,9 @@
     "snapshot_archive": 3,
     "hhad_backtest": 1,
     "sim_bets": 3,
-    "verification": 1,
-    "sporttery_history": 3
+    "verification": 1
   },
-  "database_count": 6,
+  "database_count": 5,
   "blocked_database_count": 0,
   "pending_database_count": 0,
   "pending_migration_count": 0,
@@ -432,70 +431,6 @@
             "status": "ok",
             "current_version": 1,
             "code_version": 1
-          }
-        ]
-      },
-      "integrity_check": [
-        "ok"
-      ]
-    },
-    {
-      "label": "sporttery_history",
-      "path": "/home/mingjie/football/sporttery-prediction/predictions/sporttery_history.db",
-      "exists": true,
-      "status": "current",
-      "table_count": 4,
-      "domains": [
-        {
-          "domain": "sporttery_history",
-          "status": "current",
-          "current_version": 3,
-          "code_version": 3,
-          "applied_versions": [
-            1,
-            2,
-            3
-          ],
-          "pending_migrations": [],
-          "fingerprints_match": true,
-          "errors": []
-        }
-      ],
-      "pending_migration_count": 0,
-      "warnings": [],
-      "errors": [],
-      "migration_audit": {
-        "status": "ok",
-        "ledger_present": true,
-        "fingerprint_scope": "format_and_versions",
-        "migration_count": 3,
-        "user_version": 3,
-        "expected_user_version": 3,
-        "domains": [
-          {
-            "domain": "sporttery_history",
-            "status": "ok",
-            "current_version": 3,
-            "versions": [
-              1,
-              2,
-              3
-            ],
-            "continuous": true,
-            "names_valid": true,
-            "checksums_valid": true,
-            "timestamps_valid": true
-          }
-        ],
-        "warnings": [],
-        "errors": [],
-        "code_version_check": true,
-        "expected_domains": [
-          {
-            "domain": "sporttery_history",
-            "status": "ok",
-            "current_version": 3,
-            "code_version": 3
           }
         ]
       },

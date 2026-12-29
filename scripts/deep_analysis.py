@@ -23,9 +23,9 @@ if _WS not in sys.path:
     sys.path.insert(0, _WS)
 
 from engine.formatting import stars_to_score  # noqa: E402
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
-HDB = os.path.join(_WS, 'predictions', 'sporttery_history.db')
 RDB = os.path.join(_WS, 'predictions', 'regression.db')
 OUT_MD = os.path.join(_WS, 'predictions', 'deep_analysis.md')
 OUT_TR = os.path.join(_WS, 'predictions', 'team_ratings.json')
@@ -35,17 +35,18 @@ LEAGUES = ['英超', '瑞超', '挪超', '芬超', '韩职', '巴甲']
 SHRINK_K = 5  # 小样本收缩系数
 
 def load_matches():
-    conn = sqlite3.connect(HDB)
+    with FullLakeReader() as lake:
+        rows = lake.query_tuples(
+            "SELECT league,home,away,score,halfScore FROM sporttery_history__matches "
+            "WHERE score IS NOT NULL")
     ms = []
-    for lg, home, away, sc, hsc in conn.execute(
-            "SELECT league,home,away,score,halfScore FROM matches WHERE score IS NOT NULL"):
+    for lg, home, away, sc, hsc in rows:
         try:
             hg, ag = (int(x) for x in sc.split(':'))
             hh, ah = (int(x) for x in hsc.split(':')) if hsc else (None, None)
         except Exception:
             continue
         ms.append(dict(league=lg, home=home, away=away, hg=hg, ag=ag, hh=hh, ah=ah))
-    conn.close()
     return ms
 
 def wdl(g1, g2):
@@ -126,12 +127,18 @@ def task2(ms, L):
 
 # ---------- 任务3: 市场终赔隐含 vs 实际 ----------
 def task3(L):
-    conn = sqlite3.connect(HDB)
+    with FullLakeReader() as lake:
+        ttg_rows = lake.query_tuples(
+            "SELECT o.matchId, m.score, o.close_json FROM sporttery_history__odds o "
+            "JOIN sporttery_history__matches m ON o.matchId=m.matchId WHERE o.pool='TTG'")
+        hafu_rows = lake.query_tuples(
+            "SELECT o.matchId, m.score, m.halfScore, o.close_json "
+            "FROM sporttery_history__odds o JOIN sporttery_history__matches m "
+            "ON o.matchId=m.matchId WHERE o.pool='HAFU'")
     L.append("\n\n## 任务3: 市场终赔隐含分布 vs 实际分布\n")
     # TTG
     ttg_imp = defaultdict(float); ttg_act = defaultdict(int); n = 0
-    for mid, sc, cj in conn.execute(
-            "SELECT o.matchId, m.score, o.close_json FROM odds o JOIN matches m ON o.matchId=m.matchId WHERE o.pool='TTG'"):
+    for mid, sc, cj in ttg_rows:
         try:
             tg = sum(int(x) for x in sc.split(':'))
         except Exception:
@@ -155,8 +162,7 @@ def task3(L):
     KEYS = {'hh': '胜胜', 'hd': '胜平', 'ha': '胜负', 'dh': '平胜', 'dd': '平平',
             'da': '平负', 'ah': '负胜', 'ad': '负平', 'aa': '负负'}
     hf_imp = defaultdict(float); hf_act = defaultdict(int); n = 0
-    for mid, sc, hsc, cj in conn.execute(
-            "SELECT o.matchId, m.score, m.halfScore, o.close_json FROM odds o JOIN matches m ON o.matchId=m.matchId WHERE o.pool='HAFU'"):
+    for mid, sc, hsc, cj in hafu_rows:
         try:
             hg, ag = (int(x) for x in sc.split(':'))
             hh, ah = (int(x) for x in hsc.split(':'))
@@ -178,7 +184,6 @@ def task3(L):
         diffs = sorted(((hf_act[k] / n - hf_imp[k] / n, k) for k in KEYS), key=lambda x: -abs(x[0]))[:4]
         for d, k in diffs:
             L.append(f"- {KEYS[k]}: 实际 {hf_act[k]/n:.1%} vs 隐含 {hf_imp[k]/n:.1%} ({d:+.1%})")
-    conn.close()
     L.append("\n用途: 模型比分矩阵可按联赛偏差方向做边际修正, 重点跟踪被市场低估的高频结果")
 
 def _f(x):

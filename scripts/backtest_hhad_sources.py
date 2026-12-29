@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """backtest_hhad_sources.py — HHAD 多源概率校准回测
 
-读 predictions/hhad_backtest.db (多源概率快照) 与 sporttery_history.db (只读),
+读 predictions/hhad_backtest.db (多源概率快照) 与 Parquet 湖仓 sporttery_history__matches 冻结归档 (只读),
 按 (match_date, home, away) join 赛果, 计算实际让球结果:
     主队进球 - 客队进球 + 让球数  >0 让胜 / =0 让平 / <0 让负
 让球数优先用快照里的 handicap, 为空时回退 matches.goalLine。
@@ -24,9 +24,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from data.hhad_log import db_path  # noqa: E402
+from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 
-HIST_DB = os.path.join(ROOT, 'predictions', 'sporttery_history.db')
 VERIFY_DB = os.path.join(ROOT, 'predictions', 'regression.db')
 SOURCES = (
     ('shin', 'p_shin'),
@@ -59,20 +59,18 @@ def _parse_score(score):
 def _load_results():
     """(match_date, home, away) -> (主队进球, 客队进球, goalLine)
 
-    赛果主源: sporttery_history.matches (覆盖较早日期);
+    赛果主源: Parquet 湖仓 sporttery_history__matches (覆盖较早日期);
     补充源: regression.verify_history (覆盖最近已结算场次, 让 pred 快照可结算)。
     """
     res = {}
-    if not os.path.exists(HIST_DB):
-        print(f"未找到赛果库: {HIST_DB}")
-        return res
-    conn = sqlite3.connect(Path(HIST_DB).resolve().as_uri() + '?mode=ro', uri=True)
     try:
-        rows = conn.execute(
-            "SELECT matchDate, home, away, score, goalLine FROM matches "
-            "WHERE score IS NOT NULL AND score != ''").fetchall()
-    finally:
-        conn.close()
+        with FullLakeReader() as lake:
+            rows = lake.query_tuples(
+                "SELECT matchDate, home, away, score, goalLine FROM sporttery_history__matches "
+                "WHERE score IS NOT NULL AND score != ''")
+    except Exception as exc:
+        print(f"湖仓冻结归档不可用: {exc}")
+        return res
     for match_date, home, away, score, goal_line in rows:
         goals = _parse_score(score)
         if not goals or not match_date:

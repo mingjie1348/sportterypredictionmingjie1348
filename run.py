@@ -137,7 +137,6 @@ def doctor(*, json_output=False, offline=False):
             rec('FAIL', label, f'无法读取: {str(e)[:80]}')
 
     check_db(os.path.join('predictions', 'regression.db'), '回归验证库 regression.db', True)
-    check_db(os.path.join('predictions', 'sporttery_history.db'), '历史赛果库 sporttery_history.db', True)
 
     # ---- 4. 模型参数 ----
     section('[4/6] 重训参数')

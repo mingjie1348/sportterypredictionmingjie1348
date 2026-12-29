@@ -70,6 +70,10 @@ def partition_values(match_date: str) -> Optional[Tuple[str, str]]:
         raise ValueError('非法 match_date: %r' % (match_date,))
     return season, month
 
+# 已退役源 SQLite 的冻结归档命名空间: 源库删除后, 既有 Parquet 与清单条目
+# 在后续全量导出时原样保留, 不随旧库一起消失 (全数据模式下湖仓为唯一事实源)。
+FROZEN_NAMESPACES = frozenset({'sporttery_history'})
+
 # 沿用 silver 的分区策略: 仅大体量赔率变动表按月分区, 其余单文件
 MONTH_PARTITION_TABLES = {('historical_odds', 'odds_change_history')}
 DEFAULT_COMPRESSION = 'zstd'
@@ -268,9 +272,6 @@ def export_full_lake(root=None, out_dir=None, *, databases: Optional[List[str]] 
         'normalizations': [],
         'totals': {},
     }
-    total_rows = 0
-    total_files = 0
-    total_bytes = 0
     try:
         for db_path in db_paths:
             ns = db_namespace(db_path, root)
@@ -314,19 +315,35 @@ def export_full_lake(root=None, out_dir=None, *, databases: Optional[List[str]] 
                         'files': files,
                         'size_bytes': sum(f['size_bytes'] for f in files),
                     }
-                    total_rows += written
-                    total_files += len(files)
-                    total_bytes += db_entry['tables'][table]['size_bytes']
             finally:
                 conn.close()
             manifest['databases'][ns] = db_entry
 
+        # 冻结归档: 源库已退役的命名空间从旧湖仓原样迁入新 stage。
+        old_manifest = load_full_manifest(out_dir, root)
+        if old_manifest:
+            for ns in sorted(FROZEN_NAMESPACES):
+                if ns in manifest['databases'] or ns not in old_manifest['databases']:
+                    continue
+                src_ns = out_dir / ns
+                if not src_ns.is_dir():
+                    continue
+                shutil.copytree(src_ns, stage / ns)
+                db_entry = json.loads(json.dumps(old_manifest['databases'][ns]))
+                db_entry['frozen_archive'] = True
+                manifest['databases'][ns] = db_entry
+                for norm in old_manifest.get('normalizations', []):
+                    if norm.get('database') == ns:
+                        manifest['normalizations'].append(dict(norm))
+
+        # totals 基于最终 manifest (含冻结归档) 统计, 保证与视图/文件清单一致
+        all_tables = [t for d in manifest['databases'].values() for t in d['tables'].values()]
         manifest['totals'] = {
             'databases': len(manifest['databases']),
-            'tables': sum(len(d['tables']) for d in manifest['databases'].values()),
-            'rows': total_rows,
-            'parquet_files': total_files,
-            'size_bytes': total_bytes,
+            'tables': len(all_tables),
+            'rows': sum(t['rows'] for t in all_tables),
+            'parquet_files': sum(len(t['files']) for t in all_tables),
+            'size_bytes': sum(t['size_bytes'] for t in all_tables),
         }
         atomic_write_json(stage / FULL_MANIFEST_NAME, manifest)
         renamed_old = False
@@ -362,10 +379,11 @@ def full_lake_fresh(out_dir=None, root=None) -> bool:
     m = load_full_manifest(out_dir, root)
     if not m or m.get('contract_version') != FULL_CONTRACT_VERSION:
         return False
-    for db in m['databases'].values():
-        src = Path(db['path'])
-        if not src.is_file() or sha256_file(src) != db['sha256']:
-            return False
+    for ns, db in m['databases'].items():
+        if ns not in FROZEN_NAMESPACES:
+            src = Path(db['path'])
+            if not src.is_file() or sha256_file(src) != db['sha256']:
+                return False
         for t in db['tables'].values():
             for f in t['files']:
                 p = out_dir / f['path']

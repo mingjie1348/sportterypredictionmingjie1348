@@ -107,3 +107,33 @@ def test_alias_namespaces_skip_schema_migrations(tmp_path):
         assert lake.count('portal__schema_migrations') == 1
         assert lake.count('historical_odds__schema_migrations') == 1
         assert lake.count('team_xg') == 1
+
+
+def test_frozen_namespace_survives_source_db_retirement(tmp_path):
+    """退役源 SQLite 删除后, 冻结归档命名空间仍随全量导出保留且可通过湖仓查询。"""
+    pred = tmp_path / 'predictions'
+    pred.mkdir(parents=True)
+    portal = pred / 'portal.db'
+    hist = pred / 'sporttery_history.db'
+    _seed_db(portal, [('CREATE TABLE batches(id TEXT PRIMARY KEY)', [('b1',)])])
+    _seed_db(hist, [(
+        'CREATE TABLE matches(matchDate TEXT, home TEXT, away TEXT, score TEXT)',
+        [('2026-11-11', 'A', 'B', '2:1'), ('2026-11-12', 'C', 'D', '0:0')],
+    )])
+    out = tmp_path / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
+
+    hist.unlink()  # 彻底退役旧库文件
+    m = export_full_lake(root=tmp_path, out_dir=out)
+    assert set(m['databases']) == {'portal', 'sporttery_history'}
+    assert m['databases']['sporttery_history'].get('frozen_archive') is True
+    assert m['databases']['sporttery_history']['tables']['matches']['rows'] == 2
+    assert m['totals']['rows'] == 3
+    assert full_lake_fresh(out, tmp_path) is True
+
+    with FullLakeReader(out, root=tmp_path) as lake:
+        assert lake.count('sporttery_history__matches') == 2
+        assert lake.query_tuples(
+            'SELECT matchDate, score FROM sporttery_history__matches ORDER BY matchDate'
+        ) == [('2026-11-11', '2:1'), ('2026-11-12', '0:0')]
+        assert lake.query_one('SELECT count(1) FROM sporttery_history__matches') == (2,)

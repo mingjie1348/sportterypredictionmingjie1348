@@ -25,7 +25,6 @@ SCHEMA_VERSION_CATALOG = {
     'hhad_backtest': 1,
     'sim_bets': 3,
     'verification': 1,
-    'sporttery_history': 3,
 }
 
 

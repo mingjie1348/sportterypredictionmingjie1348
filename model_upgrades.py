@@ -4,7 +4,7 @@
 model_upgrades.py — 预测模型十项升级 (Ultra 12.0)
 ================================================
 按"命中率第一"原则对七步引擎的逐步升级, 纯标准库实现, 全部可开关可回退。
-数据依赖: predictions/sporttery_history.db (赛果+赔率历史, sporttery_history.py 采集)
+数据依赖: data/lake/databases/ (Parquet 湖仓, sporttery_history__* 冻结归档只读)
          predictions/regression.db      (验证回归库, 随验证流程积累)
 学习类升级样本不足时自动回退到原逻辑, 并在控制台标注 [升级] 状态。
 
@@ -34,7 +34,6 @@ from storage.json_store import atomic_write_json
 from verification.db_utils import latest_verified_history_filter
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
-HISTORY_DB = os.path.join(_WORKSPACE, 'predictions', 'sporttery_history.db')
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
 PARAMS_PATH = os.path.join(_WORKSPACE, 'predictions', 'model_upgrades_params.json')
 # P-A: DC 强度拟合全量赛果库 (8347场/61联赛, 只读)
@@ -136,28 +135,27 @@ class Isotonic:
         return self.ys[-1]
 
 
-def fit_odds_calibrator(db_path=HISTORY_DB, min_samples=None):
-    """从历史库学习 隐含概率→真实频率 的 isotonic 校准 (按胜/平/负分别拟合)。
+def fit_odds_calibrator(min_samples=None):
+    """从 Parquet 湖仓冻结归档学习 隐含概率→真实频率 的 isotonic 校准。
 
-    数据源: matches.close_h/d/a (终赔) + winFlag (H/D/A 赛果)
+    数据源: sporttery_history__matches.close_h/d/a (终赔) + winFlag (H/D/A 赛果)
     返回 {'h': Isotonic, 'd': Isotonic, 'a': Isotonic, 'n': 样本数} 或 None
     """
     min_samples = min_samples or MIN_SAMPLES['odds_cal']
-    if not os.path.exists(db_path):
-        return None
     try:
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute(
-            "SELECT close_h, close_d, close_a, winFlag FROM matches "
-            "WHERE odds_fetched=1 AND winFlag IN ('H','D','A') "
-            "AND close_h>1 AND close_d>1 AND close_a>1").fetchall()
-        conn.close()
+        from storage.lake.full_query import FullLakeReader
+        with FullLakeReader() as lake:
+            rows = lake.query(
+                "SELECT close_h, close_d, close_a, winFlag FROM sporttery_history__matches "
+                "WHERE odds_fetched=1 AND winFlag IN ('H','D','A') "
+                "AND close_h>1 AND close_d>1 AND close_a>1")
     except Exception:
         return None
     if len(rows) < min_samples:
         return None
     buckets = {'H': ([], []), 'D': ([], []), 'A': ([], [])}
-    for h, d, a, flag in rows:
+    for row in rows:
+        h, d, a, flag = row['close_h'], row['close_d'], row['close_a'], row['winFlag']
         tot = 1 / h + 1 / d + 1 / a
         for cls, odds in (('H', h), ('D', d), ('A', a)):
             buckets[cls][0].append((1 / odds) / tot)          # 去水后隐含概率
@@ -402,27 +400,26 @@ def _dc_ipf_fit(games, iters=30):
             'fitted_at': datetime.now().strftime('%Y-%m-%d')}
 
 
-def dc_ratio_fit(db_path=HISTORY_DB, min_samples=None, decay_xi=0.0045, iters=30):
-    """(回退路径) 从 sporttery_history 库拟合各队 attack/defence 强度 (比值迭代法, 无需scipy)。
+def dc_ratio_fit(min_samples=None, decay_xi=0.0045, iters=30):
+    """(回退路径) 从 Parquet 湖仓冻结归档拟合各队 attack/defence 强度 (比值迭代法)。
 
     attack_i: 相对联赛均值的进攻倍率; defence_i: 失球倍率 (越小防守越好)
     时间衰减: w = exp(-xi * 距今天数); 主客场分开
     返回 {'teams': {name: {'att':float,'def':float}}, 'home_adv':float, 'avg_h':float,'avg_a':float,'n':int}
     """
     min_samples = min_samples or MIN_SAMPLES['dc_fit']
-    if not os.path.exists(db_path):
-        return None
     try:
-        conn = sqlite3.connect(db_path)
-        rows = conn.execute(
-            "SELECT matchDate, home, away, score FROM matches "
-            "WHERE score IS NOT NULL AND (score LIKE '%:%' OR score LIKE '%-%')").fetchall()
-        conn.close()
+        from storage.lake.full_query import FullLakeReader
+        with FullLakeReader() as lake:
+            rows = lake.query(
+                "SELECT matchDate, home, away, score FROM sporttery_history__matches "
+                "WHERE score IS NOT NULL AND (score LIKE '%:%' OR score LIKE '%-%')")
     except Exception:
         return None
     games = []
     today = datetime.now().date()
-    for dt, home, away, score in rows:
+    for row in rows:
+        dt, home, away, score = row['matchDate'], row['home'], row['away'], row['score']
         try:
             # 修复: 复合比分串(两回合如 "1-0(2-1)")原实现 int('0(2') 抛异常整场丢弃,
             # 改用正则只取首个 "x-y" 比分, 忽略括号内加总。
@@ -743,12 +740,12 @@ def train_all(verbose=True, dc_games=None):
             _log(f"赔率校准器已训练 (n={calib['n']})")
     dc = dc_mle_fit(games=dc_games)  # P-A: 优先 historical_matches 全量库 + ξ样本外选优
     if not dc:
-        dc = dc_ratio_fit()    # 回退: sporttery_history 旧库固定ξ
+        dc = dc_ratio_fit()    # 回退: 湖仓冻结归档固定ξ
     if dc:
         params['dc_model'] = dc
         if verbose:
             _log(f"DC攻防强度已拟合 (n={dc['n']}, 球队={len(dc['teams'])}, "
-                 f"src={dc.get('src', 'sporttery_history')}, ξ={dc.get('xi', 0.0045)})")
+                 f"src={dc.get('src', 'parquet_archive')}, ξ={dc.get('xi', 0.0045)})")
     conf = fit_confidence_calibrator()
     if conf:
         params['conf_calibrator'] = conf

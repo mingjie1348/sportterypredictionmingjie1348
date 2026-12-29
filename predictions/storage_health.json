@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-29T11:15:07+00:00",
+  "generated_at": "2026-12-29T11:43:19+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -9,8 +9,8 @@
   "restore_rehearsal_writes_temp_only": false,
   "overall": "warn",
   "summary": {
-    "databases": 6,
-    "ok": 4,
+    "databases": 5,
+    "ok": 3,
     "warn": 2,
     "fail": 0,
     "backup_status": "ok"
@@ -1365,164 +1365,6 @@
       "table_count": 2,
       "index_count": 4,
       "orphan_checks": []
-    },
-    {
-      "label": "sporttery_history",
-      "path": "/home/mingjie/football/sporttery-prediction/predictions/sporttery_history.db",
-      "required": true,
-      "exists": true,
-      "status": "ok",
-      "warnings": [],
-      "errors": [],
-      "size_bytes": 5910528,
-      "journal_mode": "wal",
-      "user_version": 3,
-      "freelist_count": 0,
-      "integrity_check": "ok",
-      "foreign_key_violations": [],
-      "foreign_key_violations_truncated": false,
-      "migrations": [
-        {
-          "domain": "sporttery_history",
-          "version": 1,
-          "name": "base_schema",
-          "checksum": "8e20844c6a90988f84d06a66c6bc3873db887fb18b5758900e818b8d2bfcedfa",
-          "applied_at": "2026-12-29T11:15:03+00:00"
-        },
-        {
-          "domain": "sporttery_history",
-          "version": 2,
-          "name": "scan_progress",
-          "checksum": "a63cd39899ec442fce2e7d4559a21e2a943e0076a6bf44d3a129118d1a05dec8",
-          "applied_at": "2026-12-29T11:15:03+00:00"
-        },
-        {
-          "domain": "sporttery_history",
-          "version": 3,
-          "name": "query_indexes",
-          "checksum": "002c61398dd9e9adb8b802ffbf7c7490d94b191e5b767e2ad4fd14ecca5bbf5c",
-          "applied_at": "2026-12-29T11:15:03+00:00"
-        }
-      ],
-      "migration_audit": {
-        "status": "ok",
-        "ledger_present": true,
-        "fingerprint_scope": "format_and_versions",
-        "migration_count": 3,
-        "user_version": 3,
-        "expected_user_version": 3,
-        "domains": [
-          {
-            "domain": "sporttery_history",
-            "status": "ok",
-            "current_version": 3,
-            "versions": [
-              1,
-              2,
-              3
-            ],
-            "continuous": true,
-            "names_valid": true,
-            "checksums_valid": true,
-            "timestamps_valid": true
-          }
-        ],
-        "warnings": [],
-        "errors": [],
-        "code_version_check": true,
-        "expected_domains": [
-          {
-            "domain": "sporttery_history",
-            "status": "ok",
-            "current_version": 3,
-            "code_version": 3
-          }
-        ]
-      },
-      "tables": [
-        {
-          "name": "matches",
-          "rows": 1093,
-          "indexes": [
-            {
-              "name": "idx_matches_odds_date",
-              "unique": false,
-              "origin": "c",
-              "partial": false,
-              "columns": [
-                "odds_fetched",
-                "matchDate"
-              ]
-            },
-            {
-              "name": "idx_matches_date",
-              "unique": false,
-              "origin": "c",
-              "partial": false,
-              "columns": [
-                "matchDate"
-              ]
-            }
-          ]
-        },
-        {
-          "name": "odds",
-          "rows": 5447,
-          "indexes": [
-            {
-              "name": "sqlite_autoindex_odds_1",
-              "unique": true,
-              "origin": "pk",
-              "partial": false,
-              "columns": [
-                "matchId",
-                "pool"
-              ]
-            }
-          ]
-        },
-        {
-          "name": "scan_meta",
-          "rows": 0,
-          "indexes": [
-            {
-              "name": "sqlite_autoindex_scan_meta_1",
-              "unique": true,
-              "origin": "pk",
-              "partial": false,
-              "columns": [
-                "league",
-                "matchDate"
-              ]
-            }
-          ]
-        },
-        {
-          "name": "schema_migrations",
-          "rows": 3,
-          "indexes": [
-            {
-              "name": "sqlite_autoindex_schema_migrations_1",
-              "unique": true,
-              "origin": "pk",
-              "partial": false,
-              "columns": [
-                "domain",
-                "version"
-              ]
-            }
-          ]
-        }
-      ],
-      "table_count": 4,
-      "index_count": 5,
-      "orphan_checks": [
-        {
-          "name": "odds_missing_match",
-          "count": 0,
-          "note": "赔率行缺少比赛主记录"
-        }
-      ]
     }
   ],
   "backup": {
@@ -1537,7 +1379,7 @@
       "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261229_170902_337327_60ce39.db",
       "size_bytes": 1495040,
       "modified_at": "2026-12-29T17:09:02",
-      "age_hours": 2.1,
+      "age_hours": 2.57,
       "user_version": 3,
       "integrity_check": [
         "ok"
