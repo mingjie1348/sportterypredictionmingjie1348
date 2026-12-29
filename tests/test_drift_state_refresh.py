@@ -31,6 +31,9 @@ def _stub_drift(tmp_path, monkeypatch, *, direction, point, pre, post, detected=
     monkeypatch.setattr(drift, 'match_rates', lambda p: (
         (55, round(pre * 55), pre), (276, round(post * 276), post)))
     monkeypatch.setattr(drift, 'direction_weakness', lambda p: {'胜': 0.54})
+    monkeypatch.setattr(drift, 'star_distribution_monitor', lambda: {
+        'caliber': 'post_swot', 'high_star_cliff': False,
+        'high_star_drop_pp': 0.0, 'by_month': {}, 'total': 0, 'note': 'stub'})
     return state_file
 
 

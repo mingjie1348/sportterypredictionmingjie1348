@@ -98,16 +98,16 @@ def test_p0_4_enum_matches_star_vocabulary_including_half():
     assert format_stars(0.5) == '½'
 
 
-def test_p1_7_portal_assets_expose_hhad_star_and_caliber():
-    """P1-7: 门户展示 HHAD 星级、标准词表与口径说明"""
-    from scripts.build_site import ROOT
-    js = (ROOT / 'site' / 'assets' / 'app.js').read_text(encoding='utf-8')
-    data = (ROOT / 'site' / 'assets' / 'data.json').read_text(encoding='utf-8')
+def test_p1_7_portal_assets_expose_hhad_star_and_caliber(tmp_path):
+    """P1-7: 门户展示 HHAD 星级、标准词表与口径说明 (site/ 为 CI 生成产物)"""
+    from scripts.build_site import write_assets
+    write_assets(tmp_path)
+    js = (tmp_path / 'assets' / 'app.js').read_text(encoding='utf-8')
     assert "STAR_SCORE={'½':0.5" in js
     assert '星级缺失' in js
     assert 'hhadConf' in js
     assert 'post_swot' in js and 'pre_swot' in js
-    assert '"hhadConf"' in data
+    assert 'ROI' not in js
 
 
 def test_p1_5_swot_guardrails_and_conf_old_stability():
