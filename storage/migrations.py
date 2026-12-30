@@ -17,7 +17,7 @@ class MigrationError(RuntimeError):
 
 
 SCHEMA_VERSION_CATALOG = {
-    'portal': 9,
+    'portal': 12,
     'historical_base': 2,
     'historical_derived': 3,
     'pred_snapshots': 3,

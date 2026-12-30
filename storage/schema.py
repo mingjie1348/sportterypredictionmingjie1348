@@ -111,6 +111,24 @@ _SCORE_TOP1_STATEMENTS = (
     'ALTER TABLE matches ADD COLUMN score_prob REAL',
 )
 
+# v10: 总进球各档概率 (来自 total_goals.main / top3 与 prob_state.plays.total_goals.probs),
+# 与 tg_main 档位一一对应, 供页面主推球与 0~7+ 各档球同步展示概率
+_TG_PROB_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN tg_prob REAL',
+    'ALTER TABLE matches ADD COLUMN tg_top3 TEXT',
+    'ALTER TABLE matches ADD COLUMN tg_probs TEXT',
+)
+
+# v11: 比分 Top3 排名与概率 (来自 score.top3, 与 hf_top3 同格式, 供详情区与半全场预测同构展示)
+_SCORE_TOP3_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN score_top3 TEXT',
+)
+
+# v12: 半全场预测块的 λ 重校准提示 (来自 half_full.recalibrated / lam_calibration.recalibrated)
+_HF_RECALIBRATED_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN hf_recalibrated INTEGER',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -122,6 +140,9 @@ PORTAL_MIGRATIONS = (
     Migration(version=7, name='portal_hafu', statements=_HAFU_STATEMENTS),
     Migration(version=8, name='portal_tg_main', statements=_TG_MAIN_STATEMENTS),
     Migration(version=9, name='portal_score_top1', statements=_SCORE_TOP1_STATEMENTS),
+    Migration(version=10, name='portal_tg_prob', statements=_TG_PROB_STATEMENTS),
+    Migration(version=11, name='portal_score_top3', statements=_SCORE_TOP3_STATEMENTS),
+    Migration(version=12, name='portal_hf_recalibrated', statements=_HF_RECALIBRATED_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
@@ -133,7 +154,9 @@ PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
                             + list(_VERIFY_DEDUP_STATEMENTS)
                             + list(_HAFU_STATEMENTS)
                             + list(_TG_MAIN_STATEMENTS)
-                            + list(_SCORE_TOP1_STATEMENTS)) + ';\n')
+                            + list(_SCORE_TOP1_STATEMENTS)
+                            + list(_TG_PROB_STATEMENTS)
+                            + list(_SCORE_TOP3_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([

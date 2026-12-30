@@ -120,6 +120,12 @@ main{padding:var(--space-6) 0 var(--space-12)}
 .kpi .v{font-size:var(--fs-xl);font-weight:800;color:var(--ink);line-height:1.25;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
 .kpi .v.red{color:var(--up)}.kpi .v.green{color:var(--down)}
 .kpi .hint-k{font-size:var(--fs-2xs);color:var(--muted);margin-top:2px;line-height:1.4}
+/* 其它 4 种玩法平均命中率: 独立于原 6 项指标带, 不改动原有布局与数值 */
+.kpis-play{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:var(--space-2)}
+.kpis-play .kpi{border-right:1px solid var(--line-2);border-bottom:none}
+.kpis-play .kpi:nth-child(3){border-right:1px solid var(--line-2)}
+.kpis-play .kpi:nth-child(-n+3){border-bottom:none}
+.kpis-play .kpi:nth-child(4n){border-right:none}
 
 /* ---------- 区块标题 ---------- */
 .sec{font-size:var(--fs-lg);font-weight:800;margin:var(--space-10) 0 var(--space-3);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
@@ -217,7 +223,8 @@ tbody tr.verified-row td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 /* 半全场详情 + 初赔信号 + 庄家意图 副行 */
 tr.sig-row td{padding:0 var(--space-3) var(--space-2);border-bottom:1px solid var(--line-2);background:var(--surface-2)}
 .sig-wrap{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-5);align-items:flex-start;padding:6px var(--space-3);border-left:2px solid var(--line);background:var(--surface);font-size:var(--fs-2xs);color:var(--ink-2)}
-.hf-row .sig-wrap{border-left-color:var(--info)}
+.hf-row .sig-wrap,.score-row .sig-wrap,.tg-row .sig-wrap{border-left-color:var(--info)}
+.tg-main-item b{color:var(--brand)}
 .sig-block{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}
 .sig-title{font-weight:800;color:var(--brand);background:var(--brand-soft);border-radius:var(--radius-sm);padding:1px 6px;white-space:nowrap}
 .sig-item{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
@@ -318,6 +325,11 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
   .kpi:nth-child(3){border-right:none}
   .kpi:nth-child(-n+3){border-bottom:1px solid var(--line-2)}
+  .kpis-play{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis-play .kpi:nth-child(3){border-right:1px solid var(--line-2)}
+  .kpis-play .kpi:nth-child(2n){border-right:none}
+  .kpis-play .kpi:nth-child(-n+3){border-bottom:none}
+  .kpis-play .kpi:nth-child(-n+2){border-bottom:1px solid var(--line-2)}
   .an-split{grid-template-columns:minmax(0,1fr)}
   .db-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
@@ -462,7 +474,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
     var s=(m.scoreMain||'').trim(),p=scoreProb(m.scoreProb);
     return (s&&/^\d+-\d+$/.test(s))?'<span class="pill">比分 '+esc(s)+(p?' <b>'+esc(p)+'</b>':'')+'</span>':'';
   }
-  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','推荐比分','总进球','半全场',
+  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分','总进球','半全场',
             '实际赛果','HAD','HHAD','比分','半全场','总进球'];
   var CLS=['c-no','c-league','c-vs','c-dir','c-odds','c-conf','c-prob','c-handicap',
            'c-smain','c-tg','c-hafu','c-real','c-had','c-hhad','c-score','c-hafu-v','c-tg-v'];
@@ -471,15 +483,88 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   var TG_BUCKETS=['0','1','2','3','4','5','6','7+'];
   function validTg(v){var s=String(v==null?'':v).trim();var m=s.match(/^(\d+\+?)球/);return (m&&TG_BUCKETS.indexOf(m[1])>=0)?s:''}
   function tgBucket(v){var s=validTg(v);return s?s.match(/^(\d+\+?)球/)[1]:''}
+  /* 总进球: 球标识与概率一一对应 (主推 '3球(24.1%)' / tgProb, 分布 tgProbs / tgTop3) */
+  function tgLabel(v){
+    var m=String(v==null?'':v).trim().match(/^(\d+\+?)球/);
+    return (m&&TG_BUCKETS.indexOf(m[1])>=0)?m[1]+'球':'';
+  }
+  function tgProbPct(v){
+    if(typeof v==='number')return scoreProb(v);
+    var m=String(v==null?'':v).match(/\((\d+(?:\.\d+)?)%\)/);
+    return m?scoreProb(m[1]):'';
+  }
+  function tgPred(m){
+    var lab=tgLabel(m.tgMain),p=tgProbPct(m.tgProb!=null?m.tgProb:m.tgMain);
+    if(!lab)return '<span class="na">—</span>';
+    return '<b class="score-main">'+esc(lab)+'</b>'+(p?' <span class="score-prob">'+esc(p)+'</span>':'');
+  }
+  function tgPill(m){
+    var lab=tgLabel(m.tgMain),p=tgProbPct(m.tgProb!=null?m.tgProb:m.tgMain);
+    return lab?'<span class="pill">总进球 '+esc(lab)+(p?' <b>'+esc(p)+'</b>':'')+'</span>':'';
+  }
   function tgResult(v){
     var act=v.actualTg||'';
     if(!act)return '<span class="na">—</span>';
     var hit=v.tgHit==null?'na':(v.tgHit>=1?'hit':'miss');
+    var pred=v.predTg?tgLabel(v.predTg):'',pp=v.predTg?tgProbPct(v.predTg):'';
     return '<span class="mark '+hit+'">'+(v.tgHit==null?'—':(v.tgHit>=1?'✓':'✗'))+'</span> '+
       '<b class="tg-act">'+esc(act)+'球</b>'+
-      (v.predTg?'<span class="mini">推 '+esc(v.predTg)+'</span>':'');
+      (pred?'<span class="mini">推 '+esc(pred)+(pp?' '+esc(pp):'')+'</span>':'');
+  }
+  function tgRow(m){
+    var map={},main=tgLabel(m.tgMain);
+    if(m.tgProbs&&typeof m.tgProbs==='object'){
+      Object.keys(m.tgProbs).forEach(function(k){
+        var lab=tgLabel(k),p=scoreProb(m.tgProbs[k]);
+        if(lab&&p)map[lab]=p;
+      });
+    }
+    if(m.tgTop3)String(m.tgTop3).split(/\s+/).forEach(function(seg){
+      var q=seg.match(/^(\d+\+?球):(\d+(?:\.\d+)?)%$/);
+      if(q&&tgLabel(q[1]))map[q[1]]=scoreProb(q[2]);
+    });
+    if(main){
+      var mp=tgProbPct(m.tgProb!=null?m.tgProb:m.tgMain);
+      if(mp)map[main]=mp;
+    }
+    var keys=Object.keys(map);
+    if(!keys.length)return '';
+    keys.sort(function(a,b){return TG_BUCKETS.indexOf(tgBucket(a))-TG_BUCKETS.indexOf(tgBucket(b))});
+    var parts=keys.map(function(k){
+      return '<span class="sig-item'+(k===main?' tg-main-item':'')+'">'+
+        '<span class="sig-k">'+esc(k)+'</span><b>'+esc(map[k])+'</b></span>';
+    });
+    /* 与「半全场预测」同构: 预测主推 + Top3 排名 */
+    var predParts=[];
+    if(main){
+      var mp=tgProbPct(m.tgProb!=null?m.tgProb:m.tgMain);
+      predParts.push('<span class="sig-item"><span class="sig-k">预测主推</span><b>'+
+        esc(main)+(mp?'('+esc(mp)+')':'')+'</b></span>');
+    }
+    if(m.tgTop3)predParts.push('<span class="sig-item"><span class="sig-k">Top3</span><b>'+esc(m.tgTop3)+'</b></span>');
+    var blocks=[];
+    if(predParts.length)blocks.push('<div class="sig-block"><span class="sig-title">总进球预测</span>'+predParts.join('')+'</div>');
+    blocks.push('<div class="sig-block"><span class="sig-title">总进球概率</span>'+parts.join('')+'</div>');
+    return '<tr class="sig-row tg-row"><td colspan="17"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
+  }
+  /* 与「半全场预测」同构的比分预测块: 预测主推 + Top3 排名 */
+  function scoreRow(m){
+    if(!m.scoreMain&&!m.scoreTop3)return '';
+    var parts=[],p=scoreProb(m.scoreProb);
+    if(m.scoreMain)parts.push('<span class="sig-item"><span class="sig-k">预测主推</span><b>'+
+      esc(m.scoreMain)+(p?'('+esc(p)+')':'')+'</b></span>');
+    if(m.scoreTop3)parts.push('<span class="sig-item"><span class="sig-k">Top3</span><b>'+esc(m.scoreTop3)+'</b></span>');
+    return '<tr class="sig-row score-row"><td colspan="17"><div class="sig-wrap">'+
+      '<div class="sig-block"><span class="sig-title">比分预测</span>'+parts.join('')+'</div></div></td></tr>'
   }
   function hcap(v){if(v==null)return '-';var n=Number(v);if(!isFinite(n))return '-';if(n===0)return '平手';return n<0?'主让'+sigNum(-n,2):'主受让'+sigNum(n,2)}
+  /* 让球 (HHAD): 方向 + 盘口 + 让球胜/平/负三项概率 (HHAD.p), 与 HAD 概率列同格式 */
+  function hhadPred(m){
+    var p=String(m.hhadP||'').trim();
+    return esc(m.hhadDir||'-')+
+      (m.hhadHandicap!=null?' <span class="mini">'+num(m.hhadHandicap,1)+'</span>':'')+
+      (p?' <span class="mini">'+esc(p)+'</span>':'');
+  }
   function intentRow(m){
     var ini=(m.initial&&typeof m.initial==='object')?m.initial:null;
     var it=(m.intent&&typeof m.intent==='object')?m.intent:null;
@@ -530,7 +615,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
       var parts=[];
       if(m.hfMain)parts.push('<span class="sig-item"><span class="sig-k">预测主推</span><b>'+esc(m.hfMain)+'</b></span>');
       if(m.hfTop3)parts.push('<span class="sig-item"><span class="sig-k">Top3</span><b>'+esc(m.hfTop3)+'</b></span>');
-      var src=[m.hfMarketUsed?'市场融合':null,m.hfTransitionUsed?'HT→FT转移':null,
+      var src=[m.hfRecalibrated?'λ重校准':null,m.hfMarketUsed?'市场融合':null,
+               m.hfTransitionUsed?'HT→FT转移':null,
                m.hfHtRatioSource?'半场比来源:'+m.hfHtRatioSource:null].filter(Boolean).join(' · ');
       if(src)parts.push('<span class="sig-item mini">'+esc(src)+'</span>');
       blocks.push('<div class="sig-block"><span class="sig-title">半全场预测</span>'+parts.join('')+'</div>');
@@ -561,19 +647,19 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         '<div class="m-key"><span class="dir '+dirCls(m.hadDir)+'">'+esc(m.hadDir||'-')+'</span>'+
         '<span class="m-odd">'+(m.hadOdds==null?'-':esc(m.hadOdds))+'</span>'+
         '<span class="pill">信心 '+stars(m.conf)+'</span>'+
-        (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+'</span>':'')+
+        (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+(m.hhadP?' <b>'+esc(m.hhadP)+'</b>':'')+'</span>':'')+
         (m.hhadConf?'<span class="pill">让球信心 '+stars(m.hhadConf)+'</span>':'')+
         scorePill(m)+
-        (validTg(m.tgMain)?'<span class="pill">总进球 '+esc(validTg(m.tgMain))+'</span>':'')+
+        tgPill(m)+
         (m.hfMain?'<span class="pill">半全场 '+esc(m.hfMain)+'</span>':'')+'</div></td></tr>';
       var row='<tr class="m-row'+(m.verify?' verified-row':'')+'">'+
         td(0,esc(m.no))+td(1,esc(m.league))+td(2,'<b class="c-home">'+esc(m.home)+'</b> vs '+esc(m.away))+
         td(3,'<span class="dir '+dirCls(m.hadDir)+'">'+esc(m.hadDir||'-')+'</span>')+
         td(4,esc(m.hadOdds==null?'-':m.hadOdds))+td(5,stars(m.conf))+
         td(6,'<span class="mini">'+esc(m.hadP||'-')+'</span>')+
-        td(7,esc(m.hhadDir||'-')+(m.hhadHandicap!=null?' <span class="mini">'+num(m.hhadHandicap,1)+'</span>':''))+
-        td(8,scorePred(m),'推荐比分')+
-        td(9,esc(validTg(m.tgMain)||'—')+(m.totalExpected!=null&&m.totalExpected>0&&m.totalExpected<=15?' <span class="mini">'+num(m.totalExpected,1)+'</span>':''))+
+        td(7,hhadPred(m))+
+        td(8,scorePred(m),'比分')+
+        td(9,tgPred(m)+(m.totalExpected!=null&&m.totalExpected>0&&m.totalExpected<=15?' <span class="mini">'+num(m.totalExpected,1)+'</span>':''))+
         td(10,hfPred(m))+
         td(11,real,'实际赛果')+
         td(12,'<span class="mark '+(v.hadHit==null?'na':(v.hadHit>=1?'hit':'miss'))+'">'+(v.hadHit==null?'—':(v.hadHit>=1?'✓':'✗'))+'</span>')+
@@ -581,7 +667,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         td(14,'<span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span>')+
         td(15,hfResult(v),'半全场结果')+
         td(16,tgResult(v),'总进球结果')+'</tr>';
-      return '<tbody class="match-body">'+mhead+row+hafuRow(m)+intentRow(m)+'</tbody>'
+      return '<tbody class="match-body">'+mhead+row+scoreRow(m)+tgRow(m)+hafuRow(m)+intentRow(m)+'</tbody>'
     }).join('');
     return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 17 列</caption>'+
       head+body+'</table>'
@@ -864,10 +950,12 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   /* 字段口径: 全站只渲染一次, 不在每张批次卡片重复 */
   var caliberBox=document.getElementById('caliber-body');
   if(caliberBox)caliberBox.innerHTML=
-    '<span>每场含 <b>胜平负 / 让球 / 比分 / 总进球(0~7+) / 半全场</b> 预测；比分仅展示 <b>推荐概率最高的 1 组及对应概率</b>（如 1-1 · 11.2%），总进球主推仅允许 <b>0球~6球 / 7+球</b>，越界显示 <b>—</b></span>'+
+    '<span>每场含 <b>胜平负 / 让球 / 比分 / 总进球(0~7+) / 半全场</b> 预测；主列比分仅展示 <b>推荐概率最高的 1 组及对应概率</b>（如 1-1 · 11.2%），总进球主推仅允许 <b>0球~6球 / 7+球</b>，越界显示 <b>—</b>；每个 <b>球档旁均显示对应概率</b>（如 3球 · 24.1%），明细行按 0~7+ 逐档列出概率；<b>比分 / 总进球 / 半全场</b> 明细块统一按「预测主推 + Top3」排列</span>'+
     '<span>信心口径: <b>HAD 为 SWOT 融合后 (post_swot), 让球为融合前 (pre_swot)</b></span>'+
-    '<span>信号行: <b>初赔(欧赔/亚盘/大小球盘口) → 即时 · 庄家意图档位</b></span>'+
-    '<span>回测列: <b>实际赛果 · HAD/HHAD/比分/半全场/总进球命中</b>, 总进球按 0~7+ 档位判定</span>';
+    '<span>信号行: <b>初赔(欧赔/亚盘/大小球盘口) → 即时 · 庄家意图档位</b>；半全场预测块来源含 <b>λ重校准</b>（λ 与赔率方向冲突重分配提示）、市场融合、HT→FT转移、半场比来源</span>'+
+    '<span>回测列: <b>实际赛果 · HAD/HHAD/比分/半全场/总进球命中</b>, 总进球按 0~7+ 档位判定</span>'+
+    '<span>总览口径: <b>让球胜平负(HHAD) / 比分(CRS) / 总进球(TTG) / 半全场(HAFU)</b> 的平均命中率与平均 HAD 命中率同源同口径, 按验证日命中率算术平均, 保留 1 位小数百分比</span>'+
+    '<span>让球列: <b>让球方向 · 盘口 · 让球胜/平/负三项概率 (HHAD.p)</b>, 与胜平负概率列同格式</span>';
 
   /* 主题切换 */
   var root=document.documentElement,tbtn=document.getElementById('theme');
@@ -988,6 +1076,22 @@ def render_index(out_dir, payload):
     had_rate = float(avg_rate if avg_rate is not None else (ov.get('had_rate') or 0))
     rate_text = f'{had_rate:.1f}%' if had_rate else '-'
     brier_text = f'{avg_brier:.3f}' if avg_brier is not None else '-'
+
+    # 其它 4 种玩法: 与 avg_rate 完全同源同口径 (verify_stats 逐日命中率算术平均, 1 位小数 %)
+    def _rate_text(v):
+        return f'{float(v):.1f}%' if v is not None else '-'
+
+    play_rates = (
+        ('平均让球胜平负命中率', _rate_text(vs.get('avg_hhad_rate')), 'HHAD · 让球胜平负'),
+        ('平均比分命中率', _rate_text(vs.get('avg_score_rate')), 'CRS · 比分 Top3'),
+        ('平均总进球命中率', _rate_text(vs.get('avg_tg_rate')), 'TTG · 总进球 0~7+ Top1'),
+        ('平均半全场命中率', _rate_text(vs.get('avg_hf_rate')), 'HAFU · 半全场 Top1'),
+    )
+    play_kpis = ''.join(
+        f'<div class="kpi"><div class="k">{html.escape(k)}</div>'
+        f'<div class="v">{html.escape(v)}</div>'
+        f'<div class="hint-k">{html.escape(hint)}</div></div>'
+        for k, v, hint in play_rates)
     engine_text = html.escape(str(analytics.get('engine') or 'duckdb'))
     tg_options = ''.join('<option value="%s球">%s球</option>' % (b, b)
                          for b in ('0', '1', '2', '3', '4', '5', '6', '7+'))
@@ -1049,6 +1153,9 @@ def render_index(out_dir, payload):
     <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
     <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分命中</div></div>
     <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{brier_text}</b></div></div>
+  </div>
+  <div class="kpis kpis-play" aria-label="其它玩法平均命中率">
+    {play_kpis}
   </div>
 
   <div class="sec" id="batches-sec"><span class="sec-no">01</span>逐场预测与回测 <small>按批次分组 · 筛选排序后逐场对照</small><span class="sec-rule"></span></div>

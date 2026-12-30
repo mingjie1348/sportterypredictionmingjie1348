@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T13:15:37+00:00",
+  "generated_at": "2026-12-30T15:06:30+00:00",
   "source": "regression.db.verify_stats",
   "rows": [
     {
@@ -10,7 +10,10 @@
       "hhad_rate": 100.0,
       "rps": 0.3604,
       "primary_rate": 100.0,
-      "brier": 0.7938
+      "brier": 0.7938,
+      "score_rate": 0.0,
+      "hf_rate": 0.0,
+      "tg_rate": 100.0
     },
     {
       "date": "2026-12-28",
@@ -20,7 +23,10 @@
       "hhad_rate": 75.0,
       "rps": 0.1372,
       "primary_rate": 25.0,
-      "brier": 0.6429
+      "brier": 0.6429,
+      "score_rate": 75.0,
+      "hf_rate": 25.0,
+      "tg_rate": 25.0
     },
     {
       "date": "2026-12-27",
@@ -30,7 +36,10 @@
       "hhad_rate": 0.0,
       "rps": 0.1495,
       "primary_rate": 83.3,
-      "brier": 0.4686
+      "brier": 0.4686,
+      "score_rate": 0.0,
+      "hf_rate": null,
+      "tg_rate": 33.3
     },
     {
       "date": "2026-12-26",
@@ -40,7 +49,10 @@
       "hhad_rate": 29.4,
       "rps": 0.2545,
       "primary_rate": 23.5,
-      "brier": 0.7551
+      "brier": 0.7551,
+      "score_rate": 35.3,
+      "hf_rate": null,
+      "tg_rate": 35.3
     },
     {
       "date": "2026-12-22",
@@ -50,7 +62,10 @@
       "hhad_rate": 66.7,
       "rps": 0.2454,
       "primary_rate": 33.3,
-      "brier": 0.5446
+      "brier": 0.5446,
+      "score_rate": 0.0,
+      "hf_rate": null,
+      "tg_rate": 33.3
     },
     {
       "date": "2026-12-21",
@@ -60,7 +75,10 @@
       "hhad_rate": 60.0,
       "rps": 0.2462,
       "primary_rate": 60.0,
-      "brier": 0.5569
+      "brier": 0.5569,
+      "score_rate": 20.0,
+      "hf_rate": 40.0,
+      "tg_rate": 0.0
     },
     {
       "date": "2026-12-20",
@@ -70,7 +88,10 @@
       "hhad_rate": 53.3,
       "rps": 0.1705,
       "primary_rate": 73.3,
-      "brier": 0.5325
+      "brier": 0.5325,
+      "score_rate": 40.0,
+      "hf_rate": 53.3,
+      "tg_rate": 26.7
     },
     {
       "date": "2026-12-19",
@@ -80,7 +101,10 @@
       "hhad_rate": 40.0,
       "rps": 0.1977,
       "primary_rate": 80.0,
-      "brier": 0.5473
+      "brier": 0.5473,
+      "score_rate": 40.0,
+      "hf_rate": 60.0,
+      "tg_rate": 20.0
     },
     {
       "date": "2026-12-10",
@@ -90,7 +114,10 @@
       "hhad_rate": 50.0,
       "rps": 0.1518,
       "primary_rate": 60.0,
-      "brier": 0.5232
+      "brier": 0.5232,
+      "score_rate": 10.0,
+      "hf_rate": 30.0,
+      "tg_rate": 20.0
     },
     {
       "date": "2026-12-01",
@@ -100,7 +127,10 @@
       "hhad_rate": 25.0,
       "rps": 0.2233,
       "primary_rate": 25.0,
-      "brier": 0.6151
+      "brier": 0.6151,
+      "score_rate": 50.0,
+      "hf_rate": 50.0,
+      "tg_rate": 50.0
     },
     {
       "date": "2026-11-28",
@@ -110,7 +140,10 @@
       "hhad_rate": 31.8,
       "rps": 0.1994,
       "primary_rate": 63.6,
-      "brier": 0.5859
+      "brier": 0.5859,
+      "score_rate": 31.8,
+      "hf_rate": 27.3,
+      "tg_rate": 18.2
     },
     {
       "date": "2026-11-27",
@@ -120,7 +153,10 @@
       "hhad_rate": 40.0,
       "rps": 0.3108,
       "primary_rate": 30.0,
-      "brier": 0.8564
+      "brier": 0.8564,
+      "score_rate": 10.0,
+      "hf_rate": 0.0,
+      "tg_rate": 0.0
     },
     {
       "date": "2026-11-26",
@@ -130,7 +166,10 @@
       "hhad_rate": 41.7,
       "rps": 0.1998,
       "primary_rate": 58.3,
-      "brier": 0.4527
+      "brier": 0.4527,
+      "score_rate": 16.7,
+      "hf_rate": 33.3,
+      "tg_rate": 8.3
     },
     {
       "date": "2026-11-25",
@@ -140,7 +179,10 @@
       "hhad_rate": 36.4,
       "rps": 0.184,
       "primary_rate": 63.6,
-      "brier": 0.5433
+      "brier": 0.5433,
+      "score_rate": 45.5,
+      "hf_rate": 45.5,
+      "tg_rate": 18.2
     },
     {
       "date": "2026-11-24",
@@ -150,7 +192,10 @@
       "hhad_rate": 35.3,
       "rps": 0.2127,
       "primary_rate": 41.2,
-      "brier": 0.6149
+      "brier": 0.6149,
+      "score_rate": 29.4,
+      "hf_rate": 33.3,
+      "tg_rate": 17.6
     },
     {
       "date": "2026-11-22",
@@ -160,7 +205,10 @@
       "hhad_rate": 43.8,
       "rps": 0.2142,
       "primary_rate": 50.0,
-      "brier": 0.592
+      "brier": 0.592,
+      "score_rate": 12.5,
+      "hf_rate": 25.0,
+      "tg_rate": 18.8
     },
     {
       "date": "2026-11-21",
@@ -170,7 +218,10 @@
       "hhad_rate": 38.9,
       "rps": 0.175,
       "primary_rate": 50.0,
-      "brier": 0.5845
+      "brier": 0.5845,
+      "score_rate": 33.3,
+      "hf_rate": 33.3,
+      "tg_rate": 22.2
     },
     {
       "date": "2026-11-20",
@@ -180,7 +231,10 @@
       "hhad_rate": 66.7,
       "rps": 0.3208,
       "primary_rate": 50.0,
-      "brier": 0.807
+      "brier": 0.807,
+      "score_rate": 8.3,
+      "hf_rate": 12.5,
+      "tg_rate": 16.7
     },
     {
       "date": "2026-11-19",
@@ -190,7 +244,10 @@
       "hhad_rate": 50.0,
       "rps": 0.192,
       "primary_rate": 87.5,
-      "brier": 0.581
+      "brier": 0.581,
+      "score_rate": 50.0,
+      "hf_rate": 25.0,
+      "tg_rate": 12.5
     },
     {
       "date": "2026-11-18",
@@ -200,7 +257,10 @@
       "hhad_rate": 25.0,
       "rps": 0.1104,
       "primary_rate": 100.0,
-      "brier": 0.3919
+      "brier": 0.3919,
+      "score_rate": 50.0,
+      "hf_rate": 50.0,
+      "tg_rate": 25.0
     },
     {
       "date": "2026-11-17",
@@ -210,7 +270,10 @@
       "hhad_rate": 37.5,
       "rps": 0.1936,
       "primary_rate": 50.0,
-      "brier": 0.6231
+      "brier": 0.6231,
+      "score_rate": 25.0,
+      "hf_rate": 12.5,
+      "tg_rate": 25.0
     },
     {
       "date": "2026-11-16",
@@ -220,7 +283,10 @@
       "hhad_rate": 37.5,
       "rps": 0.1067,
       "primary_rate": 87.5,
-      "brier": 0.3344
+      "brier": 0.3344,
+      "score_rate": 50.0,
+      "hf_rate": 62.5,
+      "tg_rate": 12.5
     },
     {
       "date": "2026-11-15",
@@ -230,7 +296,10 @@
       "hhad_rate": 50.0,
       "rps": 0.1696,
       "primary_rate": 70.0,
-      "brier": 0.5479
+      "brier": 0.5479,
+      "score_rate": 10.0,
+      "hf_rate": 33.3,
+      "tg_rate": 20.0
     },
     {
       "date": "2026-11-14",
@@ -240,7 +309,10 @@
       "hhad_rate": 43.8,
       "rps": 0.1976,
       "primary_rate": 62.5,
-      "brier": 0.4768
+      "brier": 0.4768,
+      "score_rate": 18.8,
+      "hf_rate": 37.5,
+      "tg_rate": 25.0
     },
     {
       "date": "2026-11-13",
@@ -250,7 +322,10 @@
       "hhad_rate": 29.4,
       "rps": 0.1532,
       "primary_rate": 70.6,
-      "brier": 0.4617
+      "brier": 0.4617,
+      "score_rate": 29.4,
+      "hf_rate": 60.0,
+      "tg_rate": 17.6
     },
     {
       "date": "2026-11-12",
@@ -260,7 +335,10 @@
       "hhad_rate": 16.7,
       "rps": 0.0852,
       "primary_rate": 83.3,
-      "brier": 0.3188
+      "brier": 0.3188,
+      "score_rate": 33.3,
+      "hf_rate": 66.7,
+      "tg_rate": 50.0
     },
     {
       "date": "2026-11-11",
@@ -270,7 +348,10 @@
       "hhad_rate": 33.3,
       "rps": 0.2794,
       "primary_rate": 50.0,
-      "brier": 0.2892
+      "brier": 0.2892,
+      "score_rate": 33.3,
+      "hf_rate": 16.7,
+      "tg_rate": 16.7
     },
     {
       "date": "2026-11-10",
@@ -280,7 +361,10 @@
       "hhad_rate": 50.0,
       "rps": 0.1953,
       "primary_rate": 100.0,
-      "brier": 0.4538
+      "brier": 0.4538,
+      "score_rate": 0.0,
+      "hf_rate": 0.0,
+      "tg_rate": 100.0
     },
     {
       "date": "2026-11-08",
@@ -290,7 +374,10 @@
       "hhad_rate": 33.3,
       "rps": 0.1791,
       "primary_rate": 63.3,
-      "brier": 0.302
+      "brier": 0.302,
+      "score_rate": 40.0,
+      "hf_rate": 0.0,
+      "tg_rate": 26.7
     },
     {
       "date": "2026-11-07",
@@ -300,7 +387,10 @@
       "hhad_rate": 60.0,
       "rps": 0.1796,
       "primary_rate": 64.0,
-      "brier": 0.2133
+      "brier": 0.2133,
+      "score_rate": 52.0,
+      "hf_rate": 28.0,
+      "tg_rate": 44.0
     },
     {
       "date": "2026-11-06",
@@ -310,7 +400,10 @@
       "hhad_rate": 100.0,
       "rps": 0.0642,
       "primary_rate": 100.0,
-      "brier": 0.1646
+      "brier": 0.1646,
+      "score_rate": 0.0,
+      "hf_rate": 100.0,
+      "tg_rate": 0.0
     },
     {
       "date": "2026-11-05",
@@ -320,7 +413,10 @@
       "hhad_rate": 30.8,
       "rps": 0.2999,
       "primary_rate": 53.8,
-      "brier": 0.7343
+      "brier": 0.7343,
+      "score_rate": 0.0,
+      "hf_rate": 30.8,
+      "tg_rate": 23.1
     },
     {
       "date": "2026-11-04",
@@ -330,7 +426,10 @@
       "hhad_rate": 41.7,
       "rps": 0.1725,
       "primary_rate": 58.3,
-      "brier": 0.5176
+      "brier": 0.5176,
+      "score_rate": 8.3,
+      "hf_rate": 25.0,
+      "tg_rate": 25.0
     },
     {
       "date": "2026-11-03",
@@ -340,7 +439,10 @@
       "hhad_rate": 46.2,
       "rps": 0.1891,
       "primary_rate": 76.9,
-      "brier": 0.3837
+      "brier": 0.3837,
+      "score_rate": 30.8,
+      "hf_rate": 62.5,
+      "tg_rate": 30.8
     },
     {
       "date": "2026-11-01",
@@ -350,7 +452,10 @@
       "hhad_rate": 35.0,
       "rps": 0.1961,
       "primary_rate": 65.0,
-      "brier": 0.2291
+      "brier": 0.2291,
+      "score_rate": 40.0,
+      "hf_rate": 35.0,
+      "tg_rate": 30.0
     },
     {
       "date": "2026-08-16",
@@ -360,7 +465,10 @@
       "hhad_rate": 48.1,
       "rps": 0.266,
       "primary_rate": 44.4,
-      "brier": 0.2762
+      "brier": 0.2762,
+      "score_rate": 11.1,
+      "hf_rate": 29.6,
+      "tg_rate": 14.8
     }
   ]
 }

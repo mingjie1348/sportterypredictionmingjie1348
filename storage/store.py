@@ -108,6 +108,69 @@ def _valid_tg_main(value):
     return s if m and m.group(1) in TG_BUCKETS else ''
 
 
+def _tg_main_prob(value):
+    """解析总进球主推文本 '3球(24.1%)' -> ('3球', 24.1); 无概率时返回 ('3球', None)。"""
+    s = _text(value, 32)
+    m = re.match(r'^(\d+\+?)球(?:\((\d+(?:\.\d+)?)%\))?', s)
+    if not m or m.group(1) not in TG_BUCKETS:
+        return '', None
+    prob = _num(m.group(2), 1) if m.group(2) is not None else None
+    if prob is not None and not (0.0 <= prob <= 100.0):
+        prob = None
+    return m.group(1) + '球', prob
+
+
+def _tg_top3(value):
+    """总进球 Top3 概率文本 (如 '3球:24.1% 2球:23.3% 4球:17.0%'), 非法归一为空。"""
+    s = _text(value, 120)
+    if not s:
+        return ''
+    parts = []
+    for seg in s.split():
+        m = re.match(r'^(\d+\+?)球:(\d+(?:\.\d+)?)%$', seg)
+        if not m or m.group(1) not in TG_BUCKETS:
+            return ''
+        p = float(m.group(2))
+        if not (0.0 <= p <= 100.0):
+            return ''
+        parts.append('%s球:%.1f%%' % (m.group(1), p))
+    return ' '.join(parts[:3]) if parts else ''
+
+
+def _tg_probs_map(res, main_bucket='', main_prob=None):
+    """提取 0~7+ 八档概率百分数字典; 缺失或分布不完整时返回 None。"""
+    candidates = (
+        (((res.get('prob_state') or {}).get('plays') or {}).get('total_goals') or {}),
+        (res.get('total_goals') or {}),
+        ((res.get('shadow') or {}).get('total_goals') or {}),
+    )
+    raw = None
+    for src in candidates:
+        if isinstance(src, dict) and isinstance(src.get('probs'), dict):
+            raw = src['probs']
+            break
+    if not raw:
+        return None
+    out = {}
+    for k, v in raw.items():
+        m = re.match(r'^(\d+\+?)球$', str(k).strip())
+        if not m or m.group(1) not in TG_BUCKETS:
+            continue
+        try:
+            p = float(v)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(p) or p < 0 or p > 1:
+            continue
+        out[m.group(1) + '球'] = round(p * 100, 1)
+    if len(out) < 8 or not (98.0 <= sum(out.values()) <= 102.0):
+        return None
+    # 主推档位与主推文本同源, 对齐到同一个显示概率, 保证主列与明细一一对应
+    if main_bucket in out and main_prob is not None:
+        out[main_bucket] = round(main_prob, 1)
+    return out
+
+
 def _valid_ou(value):
     """大小球倾向仅允许 大/小; 空值或非法值归一为 '未预测' (空串), 不入库。"""
     s = _text(value, 16)
@@ -175,6 +238,23 @@ def _top1_score(value):
     return best[0], round(best[1], 1)
 
 
+def _score_top3(value):
+    """比分 Top3 排名与概率 ('1-1:11.2 1-0:10.8 2-1:8.8'), 与 hf_top3 同格式; 非法归一为空。"""
+    s = _text(value, 120)
+    if not s:
+        return ''
+    parts = []
+    for seg in s.split():
+        m = re.fullmatch(r'(\d+-\d+):(\d+(?:\.\d+)?)', seg)
+        if not m:
+            return ''
+        p = float(m.group(2))
+        if not math.isfinite(p) or not (0 < p <= 100):
+            return ''
+        parts.append('%s:%.1f' % (m.group(1), p))
+    return ' '.join(parts[:3]) if parts else ''
+
+
 def _json_or_none(value):
     if not value:
         return None
@@ -227,8 +307,9 @@ _VERIFY_DETAIL_FIELD_MAP = {
 }
 _VERIFY_STATS_FIELD_MAP = {
     'date': 'verify_date', 'total': 'total', 'has_pred': 'has_pred',
-    'had_rate': 'had_rate', 'hhad_rate': 'hhad_rate', 'rps': 'rps',
-    'primary_rate': 'primary_rate', 'brier': 'brier',
+    'had_rate': 'had_rate', 'hhad_rate': 'hhad_rate',
+    'score_rate': 'score_rate', 'hf_rate': 'hf_rate', 'tg_rate': 'tg_rate',
+    'rps': 'rps', 'primary_rate': 'primary_rate', 'brier': 'brier',
 }
 
 
@@ -384,20 +465,26 @@ class PortalStore:
                         'source': 'regression.db.verify_history', 'rows': list(merged.values()),
                     }, ensure_ascii=False)
 
+                vs_cols = {r[1] for r in conn.execute('PRAGMA table_info(verify_stats)')}
+                play_cols = [c for c in ('score_rate', 'hf_rate', 'tg_rate') if c in vs_cols]
                 vs = []
                 for r in conn.execute(
-                        'SELECT verify_date, total, has_pred, had_rate, hhad_rate, '
-                        'avg_rps, primary_rate, brier_score '
+                        'SELECT verify_date, total, has_pred, had_rate, hhad_rate'
+                        + (', ' + ', '.join(play_cols) if play_cols else '') +
+                        ', avg_rps, primary_rate, brier_score '
                         'FROM verify_stats WHERE has_pred > 0 '
                         'ORDER BY verify_date DESC LIMIT 40'):
-                    vs.append({
+                    row = {
                         'date': _text(r['verify_date'], 16), 'total': int(r['total'] or 0),
                         'has_pred': int(r['has_pred'] or 0),
                         'had_rate': _num(r['had_rate'], 1), 'hhad_rate': _num(r['hhad_rate'], 1),
                         'rps': _num(r['avg_rps'], 4),
                         'primary_rate': _num(r['primary_rate'], 1),
                         'brier': _num(r['brier_score'], 4),
-                    })
+                    }
+                    for c in play_cols:
+                        row[c] = _num(r[c], 1)
+                    vs.append(row)
                 if vs:
                     # 同上: 统计快照按 verify_date 合并, 保留云端未覆盖的历史日期。
                     merged_stats = {}
@@ -456,7 +543,12 @@ class PortalStore:
                           if isinstance(res.get('bookmaker_intent'), dict) else None)
                 hf = res.get('half_full') if isinstance(res.get('half_full'), dict) else {}
                 tg = res.get('total_goals') if isinstance(res.get('total_goals'), dict) else {}
+                tg_main_raw = _valid_tg_main(tg.get('main'))
+                tg_bucket, tg_prob = _tg_main_prob(tg_main_raw)
+                tg_top3 = _tg_top3(tg.get('top3'))
+                tg_probs = _tg_probs_map(res, tg_bucket, tg_prob)
                 score_main, score_prob = _top1_score(score.get('top3'))
+                score_top3 = _score_top3(score.get('top3'))
                 match_rows.append((
                     m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
                     _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
@@ -477,8 +569,12 @@ class PortalStore:
                     1 if hf.get('market_used') else 0,
                     1 if hf.get('transition_used') else 0,
                     _text(hf.get('ht_ratio_source'), 24),
-                    _valid_tg_main(tg.get('main')),
+                    1 if hf.get('recalibrated') else 0,
+                    tg_main_raw,
                     score_main, score_prob,
+                    tg_prob, tg_top3,
+                    json.dumps(tg_probs, ensure_ascii=False) if tg_probs else None,
+                    score_top3,
                 ))
             mdates = sorted(dates)
             batch_rows.append((
@@ -495,7 +591,8 @@ class PortalStore:
             'top3,wdl,main_dir,total_expected,ou,agreement,difficulty,dq,'
             'initial,intent,market_gl_source,'
             'hf_main,hf_top3,hf_market_used,hf_transition_used,hf_ht_ratio_source,'
-            'tg_main,score_main,score_prob) VALUES(' + ','.join(['?'] * 34) + ')', match_rows)
+            'hf_recalibrated,tg_main,score_main,score_prob,tg_prob,tg_top3,tg_probs,score_top3) VALUES(' +
+            ','.join(['?'] * 39) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_v2(self, conn):
@@ -647,6 +744,10 @@ class PortalStore:
                         'hhadConf': (m['hhad_conf'] if 'hhad_conf' in cols else None),
                         'scoreMain': (m['score_main'] if 'score_main' in cols else None),
                         'scoreProb': (m['score_prob'] if 'score_prob' in cols else None),
+                        'scoreTop3': (m['score_top3'] if 'score_top3' in cols else None),
+                        'tgProb': (m['tg_prob'] if 'tg_prob' in cols else None),
+                        'tgTop3': (m['tg_top3'] if 'tg_top3' in cols else None),
+                        'tgProbs': _json_or_none(m['tg_probs'] if 'tg_probs' in cols else None),
                         'wdl': m['wdl'],
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
                         'ou': m['ou'],
@@ -665,6 +766,8 @@ class PortalStore:
                                              if 'hf_transition_used' in cols else None),
                         'hfHtRatioSource': (m['hf_ht_ratio_source']
                                             if 'hf_ht_ratio_source' in cols else None),
+                        'hfRecalibrated': (bool(m['hf_recalibrated'])
+                                          if 'hf_recalibrated' in cols else None),
                         'verify': verify,
                     })
                 vms = [x['verify'] for x in ms if x['verify']]
@@ -702,18 +805,30 @@ class PortalStore:
                 verify.append({
                     'date': r['verify_date'], 'total': r['total'], 'has_pred': r['has_pred'],
                     'had_rate': r['had_rate'], 'hhad_rate': r['hhad_rate'],
+                    'score_rate': r['score_rate'], 'hf_rate': r['hf_rate'],
+                    'tg_rate': r['tg_rate'],
                     'rps': r['rps'],
                     'primary_rate': r['primary_rate'], 'brier': r['brier'],
                 })
             verify.sort(key=lambda r: str(r['date']), reverse=True)
             rates = [v['had_rate'] for v in verify if v['had_rate'] is not None]
             briers = [v['brier'] for v in verify if v['brier'] is not None]
+
+            def _avg_verify_rate(field):
+                """与 avg_rate 完全同口径: 按验证日命中率算术平均, 保留 1 位小数。"""
+                vals = [v[field] for v in verify if v.get(field) is not None]
+                return round(sum(vals) / len(vals), 1) if vals else None
+
             verify_summary = {
                 'batches': len(verify),
                 'matches': sum(v['has_pred'] for v in verify),
                 'avg_rate': round(sum(rates) / len(rates), 1) if rates else None,
                 'best_rate': max(rates) if rates else None,
                 'avg_brier': round(sum(briers) / len(briers), 3) if briers else None,
+                'avg_hhad_rate': _avg_verify_rate('hhad_rate'),
+                'avg_score_rate': _avg_verify_rate('score_rate'),
+                'avg_tg_rate': _avg_verify_rate('tg_rate'),
+                'avg_hf_rate': _avg_verify_rate('hf_rate'),
             }
             v2 = []
             for r in conn.execute('SELECT * FROM v2_backtest'):
