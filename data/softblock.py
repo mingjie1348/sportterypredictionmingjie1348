@@ -62,6 +62,8 @@ _NOT_FOUND_MARKERS = (
 
 EMPTY_SHELL_MAX = 200      # 正文低于该字节数视为空壳
 WEAK_MARKER_MAX = 1500     # 弱特征仅在正文短于该长度时生效
+# nowscore 3in1Odds.aspx 源端不再下发赔率表时返回的空壳标题 (200 但无 <table>)
+NOWSCORE_EMPTY_TITLE = 'VS,指数走势'
 
 
 def _match_marker(text, markers):
@@ -139,6 +141,15 @@ def classify(status, headers=None, text='', url_type='html', expect_json=False):
             out.update(verdict='soft_block', is_blocked=True, reason='js_challenge',
                        marker=weak, detail=repr(stripped[:80]))
             return out
+
+    # 3b. nowscore 3in1 空壳页: HTTP 200 但只有导航壳、无任何赔率表
+    #     与「表结构变更」区分, 避免误报 structure_changed 误导数据源排查
+    if (url_type == 'nowscore_3in1' and NOWSCORE_EMPTY_TITLE in body
+            and '<table' not in body.lower()):
+        out.update(verdict='empty_shell', reason='empty_odds_shell',
+                   marker=NOWSCORE_EMPTY_TITLE,
+                   detail='nowscore 3in1 页面未下发赔率表 (空壳)')
+        return out
 
     # 4. 空壳
     if len(stripped) < EMPTY_SHELL_MAX:

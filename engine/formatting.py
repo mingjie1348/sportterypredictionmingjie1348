@@ -82,10 +82,32 @@ def format_wdl_pct(probs, *, expected=3):
     return '/'.join(f'{v}%' for v in base)
 
 
-def parse_wdl_pct(p_str, *, expected=3):
-    """解析 '32%/29%/38%' → 归一化概率列表; 非法返回 None。
+def normalize_pct_triple(vals, *, expected=3, tol_pp=2.0):
+    """统一百分制三元组校验与归一化; 非法返回 None。
 
+    规则: 长度 == expected, 每项有限且在 [0, 100], 总和在 100±tol_pp 内。
     兼容历史产物的 98%–102% 舍入偏差, 保证下游计算基于概率和 1。
+    遵循 RULE-014: 非法输入返回 None, 不用 0 占位。
+    """
+    if vals is None:
+        return None
+    try:
+        nums = [float(x) for x in vals]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if len(nums) != expected or any(not isfinite(v) or v < 0 or v > 100 for v in nums):
+        return None
+    total = sum(nums)
+    if not isfinite(total) or abs(total - 100.0) > tol_pp:
+        return None
+    return [v / total for v in nums]
+
+
+def parse_pct_triple(p_str, *, expected=3, tol_pp=2.0):
+    """严格解析 '32%/29%/38%' → 归一化概率列表; 非法返回 None。
+
+    全链路概率文本的统一入口, 消除各消费端「只校验前缀 / 静默补 0 /
+    放行 NaN」等口径分歧。允许 0% 单值 (与 format_wdl_pct 输出互逆)。
     """
     if not p_str or not isinstance(p_str, str):
         return None
@@ -96,7 +118,9 @@ def parse_wdl_pct(p_str, *, expected=3):
         vals = [float(x.strip().rstrip('%')) for x in parts]
     except (TypeError, ValueError, OverflowError):
         return None
-    if any(not isfinite(v) or v <= 0 for v in vals):
-        return None
-    total = sum(vals)
-    return [v / total for v in vals]
+    return normalize_pct_triple(vals, expected=expected, tol_pp=tol_pp)
+
+
+def parse_wdl_pct(p_str, *, expected=3):
+    """解析 '32%/29%/38%' → 归一化概率列表; 非法返回 None。"""
+    return parse_pct_triple(p_str, expected=expected)

@@ -10,7 +10,11 @@
 消费方 (五玩法/规则/展示派生) 属下一阶段 P1b, 本阶段不切换, 只记录。
 """
 import copy
+import json
+import math
 import re
+
+from engine.formatting import normalize_pct_triple
 
 _DIRS = ('胜', '平', '负')
 _HHAD_DIRS = ('让胜', '让平', '让负')
@@ -21,13 +25,14 @@ _STAGE_FINAL = 'final'
 
 
 def _r(x, nd=6):
-    """浮点收敛为 JSON 友好的定长小数; 非法值返回 None。"""
-    if x is None:
+    """浮点收敛为 JSON 友好的定长小数; 非法/非有限值返回 None。"""
+    if x is None or isinstance(x, bool):
         return None
     try:
-        return round(float(x), nd)
-    except (TypeError, ValueError):
+        value = float(x)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return round(value, nd) if math.isfinite(value) else None
 
 
 def _vec(v, nd=6):
@@ -58,10 +63,14 @@ def _probs_map(raw, top_n=None):
         return None
     items = []
     for k, v in raw.items():
-        try:
-            items.append((str(k), round(float(v), 6)))
-        except (TypeError, ValueError):
+        if isinstance(v, bool):
             continue
+        try:
+            value = float(v)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if math.isfinite(value):
+            items.append((str(k), round(value, 6)))
     if not items:
         return None
     if top_n:
@@ -406,30 +415,28 @@ class ProbState:
         out = copy.deepcopy(self._d)
         if with_self_check:
             out['self_check'] = self.check_state()
+        # 硬约束: 输出必须是合法标准 JSON (禁止 NaN/Infinity 静默流出)
+        json.dumps(out, allow_nan=False, ensure_ascii=False)
         return out
 
 
 def _parse_pct_vec(text):
-    """'46%/27%/26%' → [0.46,0.27,0.26]; 失败 None。"""
+    """'46%/27%/26%' → [0.46,0.27,0.26]; 严格校验, 失败 None。"""
     if not text:
         return None
     nums = re.findall(r'([\d.]+)\s*%', str(text))
-    if len(nums) != 3:
-        return None
-    return [float(x) / 100.0 for x in nums]
+    return normalize_pct_triple(nums)
 
 
 def _parse_wdl_vec(text):
-    """'49.4/25.6/25.0' → [0.494,0.256,0.25]; 失败 None。"""
+    """'49.4/25.6/25.0' → [0.494,0.256,0.25]; 严格校验, 失败 None。"""
     if not text:
         return None
     try:
         parts = [float(x) for x in str(text).split('/')]
-    except ValueError:
+    except (TypeError, ValueError, OverflowError):
         return None
-    if len(parts) != 3:
-        return None
-    return [x / 100.0 for x in parts]
+    return normalize_pct_triple(parts)
 
 
 def _parse_top3(text):

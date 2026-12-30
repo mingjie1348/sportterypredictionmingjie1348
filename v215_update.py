@@ -171,8 +171,10 @@ def parse_update_input(input_str):
       '2026-07-25 201,202'  → (date_str, ['201','202'])
       '周五201,周五202'      → (date_str, ['201','202'])
 
-    注意: 不再从日期推算周几 — 体彩周几基于开盘日(businessDate)而非比赛日(matchDate)，
+    注意: 日期格式不推算周几 — 体彩周几基于开盘日(businessDate)而非比赛日(matchDate)，
     预测文件中的key(如"周五201")已包含正确的周几，直接从文件中提取即可。
+    仅"周X编号"这种不含日期的输入会按当前日期反推最近同周几的营业日(历史兼容)。
+    所有显式日期分支均经 datetime.strptime 校验; 非法日期抛 ValueError。
 
     返回: (date_str, match_numbers)
     """
@@ -206,7 +208,7 @@ def parse_update_input(input_str):
     # 格式1: 2026-07-25 201,202
     m = re.match(r'(\d{4}-\d{2}-\d{2})\s+(.+)', input_str)
     if m:
-        date_str = m.group(1)
+        date_str = datetime.strptime(m.group(1), '%Y-%m-%d').strftime('%Y-%m-%d')
         nums = re.findall(r'\d{3}', m.group(2))
         return date_str, nums
 
@@ -216,7 +218,7 @@ def parse_update_input(input_str):
         month = int(m2.group(1))
         day = int(m2.group(2))
         year = datetime.now().year
-        date_str = f"{year}-{month:02d}-{day:02d}"
+        date_str = datetime(year, month, day).strftime('%Y-%m-%d')
         nums = re.findall(r'\d{3}', m2.group(3))
         return date_str, nums
 

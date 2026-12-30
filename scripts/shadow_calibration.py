@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from engine.formatting import stars_to_score  # noqa: E402
+from engine.formatting import normalize_pct_triple, stars_to_score  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.paths import DB_PATH  # noqa: E402
 
@@ -51,13 +51,8 @@ def _parse_probs(text):
     if not text:
         return None
     vals = [float(x) for x in re.findall(r'(\d+(?:\.\d+)?)\s*%', str(text))]
-    if len(vals) != 3:
-        return None
-    total = sum(vals)
-    if (len(vals) != 3 or any(not math.isfinite(v) or not 0 <= v <= 100 for v in vals)
-            or not math.isfinite(total) or abs(total - 100.0) > 2.000000000001):
-        return None
-    return tuple(v / total for v in vals)
+    out = normalize_pct_triple(vals)
+    return tuple(out) if out is not None else None
 
 
 def _stars(text):
@@ -271,10 +266,13 @@ def _verdict(m, min_n):
     if not cal:
         return '无可评估的校准方案'
     name, best = min(cal, key=lambda kv: kv[1]['logloss'])
+    if raw['logloss'] <= best['logloss']:
+        return (f"无显著改进 (raw 原始概率最优 logloss {raw['logloss']:.4f} ≤ "
+                f"最佳候选 {name} {best['logloss']:.4f}, 阈值 {MIN_NLL_GAIN}); 保持原概率")
     if best['logloss'] <= raw['logloss'] - MIN_NLL_GAIN and best['brier'] <= raw['brier']:
         return (f"候选 {name}: OOS logloss {raw['logloss']:.4f}→{best['logloss']:.4f}, "
                 f"Brier {raw['brier']:.4f}→{best['brier']:.4f}; 仅继续影子观察, 不自动上线")
-    return (f"无显著改进 (最佳 {name} logloss {raw['logloss']:.4f}→"
+    return (f"无显著改进 (最佳候选 {name} logloss {raw['logloss']:.4f}→"
             f"{best['logloss']:.4f}, 阈值 {MIN_NLL_GAIN}); 保持原概率")
 
 

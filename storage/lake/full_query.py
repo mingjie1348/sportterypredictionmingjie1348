@@ -117,8 +117,9 @@ class FullLakeReader:
                     glob = parquet_glob_for(self.out_dir, ns, table)
                     view = _check_ident(entry['view'])
                     cols_sql = ', '.join('"%s"' % _check_ident(c) for c in entry['columns'])
+                    escaped_glob = glob.replace("'", "''")
                     con.execute('CREATE VIEW %s AS SELECT %s FROM read_parquet(\'%s\', '
-                                'hive_partitioning=true)' % (view, cols_sql, glob))
+                                'hive_partitioning=true)' % (view, cols_sql, escaped_glob))
                     if ns in ALIAS_NAMESPACES and table not in ALIAS_SKIP_TABLES:
                         alias = _check_ident(table)
                         con.execute('CREATE VIEW %s AS SELECT * FROM %s' % (alias, view))

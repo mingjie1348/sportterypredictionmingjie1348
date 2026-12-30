@@ -9,7 +9,6 @@ import json
 import math
 import os
 import random
-import re
 import sqlite3
 import sys
 import tempfile
@@ -25,6 +24,7 @@ from engine.advanced_calibration import (
     apply_model_calibration,
     wilson_ci,
 )
+from engine.formatting import format_wdl_pct, parse_pct_triple
 from verification.db_utils import latest_verified_history_filter
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
@@ -59,13 +59,12 @@ BACKUP_KEEP = 10
 
 
 def parse_probs(s):
-    """'62%/31%/6%' → (62, 31, 6)"""
-    if not s:
+    """'62%/31%/6%' → (62, 31, 6); 统一严格解析 + 最大余数归一到 100"""
+    vals = parse_pct_triple(s)
+    if vals is None:
         return None
-    m = re.match(r'(\d+)%/(\d+)%/(\d+)%', str(s))
-    if not m:
-        return None
-    return tuple(int(x) for x in m.groups())
+    text = format_wdl_pct(vals)
+    return tuple(int(x.rstrip('%')) for x in text.split('/'))
 
 
 def selected_probability(probs, pred_dir):
@@ -479,6 +478,16 @@ def main(argv=()):
         'candidate_path': CANDIDATE_OUT,
         'backup_path': backup,
         'incumbent_sha256': incumbent_sha256,
+        'sample_policy': {
+            'total_samples': len(rows),
+            'min_total_samples': MIN_CALIB_TOTAL_SAMPLES,
+            'generation_gated': len(rows) < MIN_CALIB_TOTAL_SAMPLES,
+            'train_samples': len(train),
+            'holdout_samples': len(holdout),
+            'min_holdout_samples': MIN_HOLDOUT_SAMPLES,
+            'note': ('受控冻结: 生成门槛与留出门槛均为统计保护, 样本不足时不晋升, '
+                     '避免小样本噪声改写生产概率'),
+        },
         'validation': report,
     }
     _atomic_write_json(VALIDATION_OUT, validation)

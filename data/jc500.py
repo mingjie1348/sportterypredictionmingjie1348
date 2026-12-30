@@ -49,19 +49,34 @@ _RESULT_MAP = {'3': 'h', '1': 'd', '0': 'a'}
 _HAFU_MAP = {'3': '胜', '1': '平', '0': '负'}
 
 
+def _retry_delay(response, attempt, base=1.0):
+    """429 优先遵循 Retry-After, 否则指数退避; 其他异常保持线性退避。"""
+    if response is not None:
+        retry_after = response.headers.get('Retry-After')
+        if retry_after:
+            try:
+                return max(0.5, min(30.0, float(retry_after)))
+            except (TypeError, ValueError):
+                pass
+        if response.status_code == 429:
+            return min(30.0, base * (2 ** attempt))
+    return base * (attempt + 1)
+
+
 def _get_html(url, timeout=15, retries=2):
     """请求并解码 500.com 页面, 返回 (html, error)。"""
     last = ''
     for attempt in range(retries + 1):
+        resp = None
         try:
-            r = requests.get(url, headers=HEADERS, timeout=timeout)
-            if r.status_code == 200 and len(r.content) > 800:
-                return r.content.decode('gb18030', errors='replace'), None
-            last = f'HTTP {r.status_code}'
+            resp = requests.get(url, headers=HEADERS, timeout=timeout)
+            if resp.status_code == 200 and len(resp.content) > 800:
+                return resp.content.decode('gb18030', errors='replace'), None
+            last = f'HTTP {resp.status_code}'
         except Exception as exc:  # noqa: BLE001
             last = f'{type(exc).__name__}: {str(exc)[:100]}'
         if attempt < retries:
-            time.sleep(1.5 * (attempt + 1))
+            time.sleep(_retry_delay(resp, attempt, base=1.5))
     return None, last or '未知错误'
 
 
@@ -69,15 +84,16 @@ def _get_json(url, params=None, timeout=15, retries=2):
     """请求 500.com JSON 接口, 返回 (data, error)。"""
     last = ''
     for attempt in range(retries + 1):
+        resp = None
         try:
-            r = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
-            if r.status_code == 200:
-                return r.json(), None
-            last = f'HTTP {r.status_code}'
+            resp = requests.get(url, params=params, headers=HEADERS, timeout=timeout)
+            if resp.status_code == 200:
+                return resp.json(), None
+            last = f'HTTP {resp.status_code}'
         except Exception as exc:  # noqa: BLE001
             last = f'{type(exc).__name__}: {str(exc)[:100]}'
         if attempt < retries:
-            time.sleep(1.0 * (attempt + 1))
+            time.sleep(_retry_delay(resp, attempt, base=1.0))
     return None, last or '未知错误'
 
 

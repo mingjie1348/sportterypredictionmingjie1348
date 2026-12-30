@@ -62,6 +62,21 @@ CALIBRATION_FILES = (
      ('ttg', 'hafu', 'crs')),
 )
 
+# 契约不仅校验顶层键存在, 还校验值结构 (防止空壳/标量占位通过检查)
+CONTRACT_TYPES = {
+    'model_calibration.json': {'version': str, 'overall': dict,
+                               'probability_correction': dict},
+    'model_upgrades_params.json': {'dc_model': dict},
+    'advanced_calibration.json': {'total_matches': int, 'ht_ft_transition': dict},
+    'odds_movement_calibration.json': {'total_matches_analyzed': int,
+                                       'overall': dict, 'calibration': dict},
+    'odds_change_analysis_calibration.json': {'total_had_sample': int,
+                                              'draw_change': dict},
+    'sporttery_pools_calibration.json': {'ttg': dict, 'hafu': dict, 'crs': dict},
+}
+STATIC_STALE_INFO_DAYS = 90
+SUBPROCESS_TIMEOUT = 600
+
 
 def _workspace(arg=None):
     return Path(arg or os.environ.get('SPORTTERY_WORKSPACE') or ROOT).resolve()
@@ -181,6 +196,13 @@ def check_freshness(workspace=None, *, now=None):
             checks.append({**base, 'status': 'corrupt',
                            'detail': '缺少关键键: ' + ', '.join(missing_keys)})
             continue
+        bad_types = [f'{k}应为{t.__name__}' for k, t in
+                     CONTRACT_TYPES.get(name, {}).items()
+                     if not isinstance(obj[k], t) or isinstance(obj[k], bool)]
+        if bad_types:
+            checks.append({**base, 'status': 'corrupt',
+                           'detail': '契约类型不符: ' + ', '.join(bad_types)})
+            continue
         stamp = _parse_dt(obj.get(time_key))
         source = time_key
         if stamp is None:
@@ -191,6 +213,10 @@ def check_freshness(workspace=None, *, now=None):
                        'generated_at': stamp.isoformat(timespec='seconds'),
                        'time_source': source})
     problems = [c['file'] for c in checks if c['status'] != 'ok']
+    # static 表由固定历史快照标定, 超期不构成契约损坏; 但必须显式暴露陈旧度供审计
+    stale_static = [{'file': c['file'], 'days': c['days']} for c in checks
+                    if c['category'] == 'static' and c['status'] == 'ok'
+                    and c['days'] is not None and c['days'] > STATIC_STALE_INFO_DAYS]
     cycle = check_cycle_health(ws, now=now)
     return {
         'schema': SCHEMA,
@@ -198,6 +224,8 @@ def check_freshness(workspace=None, *, now=None):
         'status': 'degraded' if problems or cycle['status'] != 'ok' else 'ok',
         'problems': problems,
         'checks': checks,
+        'stale_static': stale_static,
+        'stale_static_info_days': STATIC_STALE_INFO_DAYS,
         'cycle': cycle,
     }
 
@@ -235,15 +263,35 @@ def run_cycle(workspace=None, *, now=None, interval_days=DEFAULT_INTERVAL_DAYS,
                 'reason': f'缺少重标定脚本: {script}',
                 'freshness': freshness, 'production_changed': False}
 
-    proc = subprocess.run(
-        [sys.executable, str(script)], cwd=str(ws),
-        capture_output=True, text=True, encoding='utf-8', errors='replace')
-    out = ((proc.stdout or '') + '\n' + (proc.stderr or '')).strip()
-    val = _read_json(ws / 'predictions' / 'model_calibration.validation.json')
-    status = val.get('status') or ('error' if proc.returncode else 'unknown')
-    promoted = bool(val.get('production_changed'))
+    val_path = ws / 'predictions' / 'model_calibration.validation.json'
+    prev_mtime = val_path.stat().st_mtime if val_path.is_file() else None
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(script)], cwd=str(ws),
+            capture_output=True, text=True, encoding='utf-8', errors='replace',
+            timeout=SUBPROCESS_TIMEOUT)
+        out = ((proc.stdout or '') + '\n' + (proc.stderr or '')).strip()
+        returncode = proc.returncode
+    except subprocess.TimeoutExpired as exc:
+        out = (f'校准评估超时 (> {SUBPROCESS_TIMEOUT}s): '
+               + str(exc.stdout or '')[:400])
+        returncode = -1
+    out = out.strip()
+    ok = returncode == 0
+    val = _read_json(val_path)
+    val_fresh = (val_path.is_file()
+                 and (prev_mtime is None or val_path.stat().st_mtime > prev_mtime))
+    # 执行失败或未刷新 validation.json 时一律视作 error, 不复用上一次状态
+    if not ok:
+        status = 'error'
+    elif not val_fresh:
+        status = 'error'
+        out = (out + '\n本次评估未刷新 model_calibration.validation.json, '
+               '拒绝复用旧状态').strip()
+    else:
+        status = val.get('status') or 'unknown'
+    promoted = bool(val.get('production_changed')) if val_fresh else False
     prev = _read_json(ws / 'predictions' / 'calibration_cycle.json')
-    ok = proc.returncode == 0
     state = {
         'schema': SCHEMA,
         # 执行失败不推进评估时钟, 下次桥接会自动重试; 正常完成(含门控未通过)则按周期推进
@@ -251,13 +299,15 @@ def run_cycle(workspace=None, *, now=None, interval_days=DEFAULT_INTERVAL_DAYS,
                               else prev.get('last_evaluated_at')),
         'last_attempt_at': now.isoformat(timespec='seconds'),
         'last_status': status,
-        'last_exit_code': proc.returncode,
+        'last_exit_code': returncode,
         'production_changed': promoted,
         'interval_days': interval_days,
+        'stale_static': freshness.get('stale_static', []),
+        'stale_static_info_days': STATIC_STALE_INFO_DAYS,
         'history': prev.get('history', [])[-19:] + [{
             'evaluated_at': now.isoformat(timespec='seconds'),
             'status': status,
-            'exit_code': proc.returncode,
+            'exit_code': returncode,
             'production_changed': promoted,
         }],
     }
@@ -265,7 +315,7 @@ def run_cycle(workspace=None, *, now=None, interval_days=DEFAULT_INTERVAL_DAYS,
     return {
         'schema': SCHEMA,
         'status': status,
-        'exit_code': proc.returncode,
+        'exit_code': returncode,
         'production_changed': promoted,
         'tail': out[-1200:],
         'freshness': freshness,

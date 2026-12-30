@@ -123,7 +123,8 @@ def doctor(*, json_output=False, offline=False):
                     "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
                 counts = {}
                 for t in tables:
-                    counts[t] = conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+                    qt = t.replace('"', '""')
+                    counts[t] = conn.execute(f'SELECT COUNT(*) FROM "{qt}"').fetchone()[0]
             finally:
                 conn.close()
             if qc != 'ok':
@@ -186,9 +187,10 @@ def doctor(*, json_output=False, offline=False):
                 if refreshed:
                     try:
                         dt = datetime.fromisoformat(refreshed.replace('Z', '+00:00'))
+                        # aware 时间统一转本地 naive, 与 calibration_cycle._parse_dt 同口径
                         if dt.tzinfo is not None:
-                            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-                        days = (datetime.now() - dt).days
+                            dt = dt.astimezone().replace(tzinfo=None)
+                        days = max(0, (datetime.now() - dt).days)
                     except ValueError:
                         days = None
                 if days is None:

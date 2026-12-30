@@ -8,7 +8,7 @@ v215_e2e 在 Phase 5 SWOT 之前调用并把结果写入 pred_snapshots /
 star_snapshots; SWOT 融合只会改写预测文件里的 HAD.conf (原值存 conf_old),
 不会回头改这里的星级。下游消费方读 star 时必须确认库内 stars_caliber。
 """
-from engine.formatting import format_stars
+from engine.formatting import format_stars, normalize_odds
 from engine.fusion import match_difficulty_score
 from engine.thresholds import STRONG_DISAGREEMENT_PP
 
@@ -110,8 +110,8 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     model_agreement = ctx['model_agreement']
     had_dir = ctx['had_dir']
     hhad_dir = ctx['hhad_dir']
-    odds = ctx['odds']
-    hhad_odds_val = ctx['hhad_odds_val']
+    odds = normalize_odds(ctx['odds'])
+    hhad_odds_val = normalize_odds(ctx['hhad_odds_val'])
     bookmaker_intent = ctx['bookmaker_intent']
     cup_leg_penalty_info = ctx['cup_leg_penalty_info']
     sp = ctx['sp']

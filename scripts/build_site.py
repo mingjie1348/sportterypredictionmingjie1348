@@ -433,18 +433,17 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   var STAR_SCORE={'½':0.5,'★':1,'★½':1.5,'★★':2,'★★½':2.5,'★★★':3,'★★★½':3.5,'★★★★':4,'★★★★½':4.5,'★★★★★':5};
   function stars(c){
     var raw=String(c==null?'':c).trim();
-    if(raw===''||raw==='—'||raw==='-')return '<span class="na">星级缺失</span>';
-    if(STAR_SCORE[raw]==null&&raw.indexOf('★')<0&&raw!=='½')return '<span class="na">星级缺失</span>';
+    if(STAR_SCORE[raw]==null)return '<span class="na">星级缺失</span>';
     return '<span class="stars">'+esc(raw)+'</span>';
   }
-  function num(v,d){return v==null?'-':Number(v).toFixed(d==null?1:d)}
+  function num(v,d){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return n.toFixed(d==null?1:d)}
   function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
-  function pct(v){return Math.max(0,Math.min(100,Number(v)||0))}
+  function pct(v){if(v==null||v==='')return null;var n=Number(v);if(!isFinite(n))return null;return Math.max(0,Math.min(100,n))}
   var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','大小球',
             '实际赛果','HAD','HHAD','比分'];
-  function sigNum(v,d){return v==null?'-':String(Number(Number(v).toFixed(d==null?2:d)))}
-  function goalLine(v){return v==null?'-':sigNum(Math.abs(Number(v)),2)}
+  function sigNum(v,d){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return String(Number(n.toFixed(d==null?2:d)))}
+  function goalLine(v){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return sigNum(Math.abs(n),2)}
   function hcap(v){if(v==null)return '-';var n=Number(v);if(!isFinite(n))return '-';if(n===0)return '平手';return n<0?'主让'+sigNum(-n,2):'主受让'+sigNum(n,2)}
   function intentRow(m){
     var ini=(m.initial&&typeof m.initial==='object')?m.initial:null;
@@ -510,8 +509,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
   }
   function btStrip(bt){
     if(!bt||!bt.verified)return '<div class="bt-empty">该批次暂无逐场验证数据（赛果未回写 / 待验证）</div>';
-    function cell(v,cls,k,bar){return '<div class="cell"><div class="v '+cls+'">'+(v==null?'-':v)+'</div><div class="k">'+k+'</div>'+
-      (bar==null?'':'<div class="mini-bar"><i class="'+cls+'" style="width:'+pct(bar)+'%"></i></div>')+'</div>'}
+    function cell(v,cls,k,bar){var bp=bar==null?null:pct(bar);return '<div class="cell"><div class="v '+cls+'">'+(v==null?'-':v)+'</div><div class="k">'+k+'</div>'+
+      (bp==null?'':'<div class="mini-bar"><i class="'+cls+'" style="width:'+bp+'%"></i></div>')+'</div>'}
     return '<div class="bt-strip">'+
       cell(bt.verified+'/'+bt.total,'blue','已验证场次',bt.verified/bt.total*100)+
       cell(num(bt.hadRate)+'%','red','HAD命中率',bt.hadRate)+
@@ -585,7 +584,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var rateTop=Math.min(100,Math.ceil((maxRate+6)/10)*10);
     var x=function(i){return L+(trend.length<2?pw/2:i*pw/(trend.length-1))};
     var bw=Math.max(8,Math.min(26,pw/trend.length*.52));
-    var yRate=function(v){return T+ph-(pct(v)/rateTop)*ph};
+    var yRate=function(v){var pv=pct(v);return pv==null?T+ph:T+ph-(pv/rateTop)*ph};
     var yN=function(v){return T+ph-(v/maxN)*ph*.65};
     var s='<div class="chart-scroll"><svg class="chart-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="近 '+trend.length+' 个验证日的场次与 HAD 命中率趋势复合图, 具体数值见下方明细表">';
     [0,25,50,75,100].forEach(function(p){

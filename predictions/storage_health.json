@@ -1,6 +1,6 @@
 {
   "schema": "storage.health.v3",
-  "generated_at": "2026-12-30T03:56:02+00:00",
+  "generated_at": "2026-12-30T05:25:03+00:00",
   "workspace": "/home/mingjie/football/sporttery-prediction",
   "read_only": true,
   "production_changed": false,
@@ -37,35 +37,35 @@
           "version": 1,
           "name": "portal_core",
           "checksum": "19b20b03076ba5390e56f650dc3513fdb3a756e1a2a3292cce5c39b72c69e43c",
-          "applied_at": "2026-12-30T03:55:28+00:00"
+          "applied_at": "2026-12-30T05:24:33+00:00"
         },
         {
           "domain": "portal",
           "version": 2,
           "name": "portal_indexes",
           "checksum": "cde39f0a2dc0704c3c9e7526fb922aa4efc2245eb857b2f050addf2bfcc0b969",
-          "applied_at": "2026-12-30T03:55:28+00:00"
+          "applied_at": "2026-12-30T05:24:33+00:00"
         },
         {
           "domain": "portal",
           "version": 3,
           "name": "portal_analytics",
           "checksum": "2b89d743bf575b668a238865f597502d002373f03efa03499bc7994eb4b92df8",
-          "applied_at": "2026-12-30T03:55:28+00:00"
+          "applied_at": "2026-12-30T05:24:33+00:00"
         },
         {
           "domain": "portal",
           "version": 4,
           "name": "portal_match_signals",
           "checksum": "82e39486cf9a6a078bf1ebc7d67aabeb86dfa323aeac49a4907f4a22d2939972",
-          "applied_at": "2026-12-30T03:55:28+00:00"
+          "applied_at": "2026-12-30T05:24:33+00:00"
         },
         {
           "domain": "portal",
           "version": 5,
           "name": "portal_hhad_star",
           "checksum": "e2cdff462213c219d88e2cb1e38ddee33e41ffd6c774e98cb80abcf0bb6d4f91",
-          "applied_at": "2026-12-30T03:55:28+00:00"
+          "applied_at": "2026-12-30T05:24:33+00:00"
         }
       ],
       "migration_audit": {
@@ -1324,7 +1324,7 @@
       "path": "/home/mingjie/football/sporttery-prediction/predictions/backups/regression_20261230_024115_012314_95e368.db",
       "size_bytes": 1527808,
       "modified_at": "2026-12-30T03:00:53",
-      "age_hours": 8.92,
+      "age_hours": 10.4,
       "user_version": 1,
       "integrity_check": [
         "ok"

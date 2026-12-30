@@ -167,8 +167,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 'poisson': poisson_calibrated,
                 'elo': elo_probs,
             }, weights_raw=fuse_weights)
-        except Exception:
-            pass
+        except Exception as exc:
+            notes.append(f'[诊断] 四源概率快照写入失败: {type(exc).__name__}: {exc}')
 
     fused_probs, model_agreement = ensemble_fuse(
         [market_probs, power_probs, poisson_calibrated, elo_probs], weights=fuse_weights)
@@ -183,8 +183,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 fused_probs)
             if _ci:
                 state.set_had_posterior_ci(_ci)
-        except Exception:
-            pass
+        except Exception as exc:
+            notes.append(f'[诊断] Dirichlet后验CI计算失败: {type(exc).__name__}: {exc}')
 
     # 升级2: 赔率→概率 isotonic 校准
     # 仅 HAD 三项开盘时应用: 校准器由去水市场概率训练, HAD 未开盘时输入不在
@@ -194,8 +194,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         try:
             p1_w, p1_d, p1_l = mu.apply_odds_calibrator(
                 [p1_w, p1_d, p1_l], upg_params['odds_calibrator'])
-        except Exception:
-            pass
+        except Exception as exc:
+            notes.append(f'[诊断] 赔率isotonic校准失败: {type(exc).__name__}: {exc}')
 
     # Ultra 6.7: 高级标定
     _adv_probs, _adv_notes = apply_advanced_calibration(

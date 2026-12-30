@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -202,9 +203,17 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
     steps = STAGES.get(stage)
     if not steps:
         raise ValueError(f'未知阶段: {stage}')
+    if date is not None and not re.fullmatch(r'\d{6}', str(date)):
+        raise ValueError(f'验证日期须为 YYMMDD: {date}')
     if only:
+        known = set(STAGES[stage])
         wanted = set(only)
+        unknown = sorted(wanted - known)
+        if unknown:
+            raise ValueError(f'未知步骤: {", ".join(unknown)} (阶段 {stage} 允许: {", ".join(STAGES[stage])})')
         steps = [s for s in steps if s in wanted]
+        if not steps:
+            raise ValueError(f'--only 与阶段 {stage} 无交集')
 
     timeouts = CLOUD_TIMEOUT if soft else STEP_TIMEOUT
     run_id = run_id or (datetime.now().strftime('%Y%m%d_%H%M%S') + '_' + uuid.uuid4().hex[:6])

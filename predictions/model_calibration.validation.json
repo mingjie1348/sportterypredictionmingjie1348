@@ -1,12 +1,21 @@
 {
-  "generated_at": "2026-12-29 18:13:30",
+  "generated_at": "2026-12-30 13:11:04",
   "status": "insufficient_data",
-  "candidate_id": "f4aba1da6c34fcfd",
+  "candidate_id": "84da8a6ca469c9fc",
   "production_changed": false,
   "production_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.json",
   "candidate_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.candidate.json",
   "backup_path": null,
   "incumbent_sha256": "76a3b932ebc0033001c9fc672d5eed7b4309c0d1d29652d1dcd44c070999c259",
+  "sample_policy": {
+    "total_samples": 331,
+    "min_total_samples": 1000,
+    "generation_gated": true,
+    "train_samples": 331,
+    "holdout_samples": 0,
+    "min_holdout_samples": 200,
+    "note": "受控冻结: 生成门槛与留出门槛均为统计保护, 样本不足时不晋升, 避免小样本噪声改写生产概率"
+  },
   "validation": {
     "method": "chronological_holdout_cluster_bootstrap_by_match_date",
     "baseline": null,

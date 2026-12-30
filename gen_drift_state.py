@@ -25,6 +25,7 @@ CUSUM 漂移响应生成器 (Ultra 13.5): 从 regression.db 动态计算, 不再
 """
 
 import json
+import math
 import os
 import sys
 from contextlib import closing
@@ -46,6 +47,7 @@ BASE_MULT = {'market': 1.12, 'power': 0.85, 'poisson': 1.00, 'elo': 0.70}
 BASE_DRIFT_PP = 6.0      # 基准响应对应的漂移幅度
 SCALE_CAP = 1.5          # 缩放上限 (漂移>9pp后不再加码)
 MULT_BOUND = (0.50, 1.30)  # 乘数安全边界
+MIN_DRIFT_SIDE_N = 20     # 漂移前后每侧最少可判定样本, 防 n=1 触发满额响应
 
 
 def load_stats():
@@ -138,8 +140,14 @@ def star_distribution_monitor():
     drop_pp = 0.0
     note = '高星占比无显著断崖'
     if len(months) >= 2:
-        prev, cur = summary[months[-2]], summary[months[-1]]
-        if prev['n'] >= 20 and cur['n'] >= 20:
+        prev_m, cur_m = months[-2], months[-1]
+        py, pm = int(prev_m[:4]), int(prev_m[5:7])
+        cy, cm = int(cur_m[:4]), int(cur_m[5:7])
+        consecutive = (cy * 12 + cm) - (py * 12 + pm) == 1
+        if not consecutive:
+            note = f'最近两月 {prev_m}/{cur_m} 不连续(跨空档), 不判定高星断崖'
+        prev, cur = summary[prev_m], summary[cur_m]
+        if consecutive and prev['n'] >= 20 and cur['n'] >= 20:
             drop_pp = round((prev['high_rate'] - cur['high_rate']) * 100, 1)
             cliff = (cur['high_ge_4'] == 0 and prev['high_rate'] >= 0.05) or drop_pp >= 5.0
             if cliff:
@@ -161,7 +169,13 @@ def star_distribution_monitor():
 
 def scaled_multipliers(drift_pp):
     # Ultra 13.16: 统一返回 (mult, scale) 元组 — 原版 drift_pp<=0 分支只返回dict导致解包崩溃
-    if drift_pp <= 0:
+    if drift_pp is None or isinstance(drift_pp, bool):
+        return {k: 1.0 for k in BASE_MULT}, 0.0
+    try:
+        drift_pp = float(drift_pp)
+    except (TypeError, ValueError, OverflowError):
+        return {k: 1.0 for k in BASE_MULT}, 0.0
+    if not math.isfinite(drift_pp) or drift_pp <= 0:
         return {k: 1.0 for k in BASE_MULT}, 0.0
     scale = min(SCALE_CAP, drift_pp / BASE_DRIFT_PP)
     mult = {}
@@ -238,9 +252,11 @@ def main():
 
     # ===== 2. 漂移前后命中率 (清洁数据) =====
     (pre_n, pre_h, pre_r), (post_n, post_h, post_r) = match_rates(point)
-    if pre_r is None or post_r is None:
+    if (pre_r is None or post_r is None
+            or pre_n < MIN_DRIFT_SIDE_N or post_n < MIN_DRIFT_SIDE_N):
         state = _off_state(
-            f'CUSUM检出{point}, 但漂移前后至少一侧无有效判定样本, 响应解除',
+            f'CUSUM检出{point}, 但漂移前后存在无有效判定或样本<{MIN_DRIFT_SIDE_N}的一侧 '
+            f'(pre={pre_n}, post={post_n}), 响应解除',
             result=result, point=point, extra=meta)
         _write_state(state)
         print('[漂移响应] 漂移前后样本不足 → 已写入全1.0乘数 (响应解除)')

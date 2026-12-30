@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from engine.formatting import stars_to_score  # noqa: E402
+from engine.formatting import normalize_pct_triple, stars_to_score  # noqa: E402
 from engine.thresholds import BAND_LABELS, star_tier_band  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.metrics import (  # noqa: E402
@@ -48,11 +48,8 @@ def _parse_probs(text):
     if not text:
         return None
     vals = [float(x) for x in re.findall(r'(\d+(?:\.\d+)?)\s*%', str(text))]
-    total = sum(vals)
-    if (len(vals) != 3 or any(not math.isfinite(v) or not 0 <= v <= 100 for v in vals)
-            or not math.isfinite(total) or abs(total - 100.0) > 2.000000000001):
-        return None
-    return tuple(v / total for v in vals)
+    out = normalize_pct_triple(vals)
+    return tuple(out) if out is not None else None
 
 
 def _stars(text):

@@ -10,17 +10,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKSPACE = Path(os.environ.get('SPORTTERY_WORKSPACE') or ROOT).resolve()
-PRED_DIR = WORKSPACE / 'predictions'
-
 # 输入文本: 数字/字母/中文(周X)/逗号/顿号/短横/空格 (如 261121周六001-020)
 INPUT_RE = re.compile(r'^[0-9A-Za-z\u4e00-\u9fa5,，、\-\s]{1,80}$')
-PRED_FILE_RE = re.compile(r'^pred_[0-9A-Za-z_\u4e00-\u9fa5]+\.json$')
 TEAM_RE = re.compile(r'^[\u4e00-\u9fa5A-Za-z0-9·．.\- ]{1,32}$')
 SOURCE_RE = re.compile(r'^[A-Za-z0-9_\-]{1,16}$')
 
 
 class ValidationError(ValueError):
-    """参数不合法 (HTTP 400)"""
+    """参数不合法"""
 
 
 def _python(script):
@@ -57,18 +54,6 @@ def _flag(params, name):
     if value in (False, 0, None, '', '0', 'false', 'off'):
         return False
     raise ValidationError(f'开关 {name} 取值不合法')
-
-
-def _pred_path(params):
-    name = (params.get('file') or '').strip()
-    if not name:
-        raise ValidationError('请选择预测文件')
-    if not PRED_FILE_RE.match(name):
-        raise ValidationError('预测文件名不合法')
-    path = (PRED_DIR / name).resolve()
-    if path.parent != PRED_DIR.resolve() or not path.is_file():
-        raise ValidationError('预测文件不存在')
-    return path
 
 
 def _team_field(params, name, label):

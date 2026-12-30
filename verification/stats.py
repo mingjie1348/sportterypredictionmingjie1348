@@ -12,7 +12,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from engine.formatting import stars_to_score
+from engine.formatting import parse_pct_triple, stars_to_score
 from engine.thresholds import STAR_TIER_STRAT, star_tier_stratified
 from verification.directions import norm_dir as _norm_dir
 from verification.db_utils import latest_verified_history_filter
@@ -643,17 +643,8 @@ def _sigmoid(x):
 
 
 def _cal_parse_probs(raw):
-    """'45%/28%/27%' → 归一化概率列表; 非法返回 None"""
-    try:
-        vals = [float(x.strip().rstrip('%')) for x in str(raw).split('/')]
-    except Exception:
-        return None
-    if len(vals) != 3 or any(v < 0 for v in vals):
-        return None
-    total = sum(vals)
-    if total <= 0:
-        return None
-    return [v / total for v in vals]
+    """'45%/28%/27%' → 归一化概率列表; 非法返回 None (统一严格解析入口)"""
+    return parse_pct_triple(raw)
 
 
 def _cal_bin_stats(pairs, n_bins=5, adaptive=False, min_per_bin=5):
@@ -1006,22 +997,27 @@ def _calibration_core(samples, n_bins=5):
         if not arr:
             continue
         tn = len(arr)
+        np_ = sum(1 for s in arr if s.get('p'))
         mean_pred = sum(s['top'] for s in arr) / tn
         hits = sum(s['hit'] for s in arr)
         actual = hits / tn
         gap = actual - mean_pred
         lo, hi = _wilson_interval(hits, tn)
         tiers.append({
-            'level': label, 'n': tn, 'hits': hits,
+            'level': label, 'n': tn, 'n_with_prob': np_, 'hits': hits,
             'mean_pred': round(mean_pred, 4), 'actual_rate': round(actual, 4),
             'gap': round(gap, 4),
             'ci95': [round(lo, 4), round(hi, 4)],
             'significant': bool(hi < mean_pred or lo > mean_pred),
         })
-        tier_ece_num += tn * abs(gap)
-        tier_ece_den += tn
+        tier_ece_num += np_ * abs(gap)
+        tier_ece_den += np_
     tier_ece = tier_ece_num / tier_ece_den if tier_ece_den else None
     skipped_no_stars = sum(1 for s in samples if s['conf_score'] is None)
+    # 与 tier_ece 同分母(有星级样本的校准误差), 供与全局 ece 同口径比较
+    starred_pairs = [(s['top'], s['hit']) for s in samples if s['conf_score'] is not None]
+    _, ece_starred, _, n_starred = (
+        _cal_bin_stats(starred_pairs, n_bins) if starred_pairs else (None, None, None, 0))
 
     # HHAD 校准
     hhad = None
@@ -1117,6 +1113,8 @@ def _calibration_core(samples, n_bins=5):
         'hl': {'chi2': hl_chi2, 'df': hl_df, 'p': hl_p},
         'tiers': tiers,
         'tier_ece': round(tier_ece, 4) if tier_ece is not None else None,
+        'ece_starred': round(ece_starred, 4) if ece_starred is not None else None,
+        'n_starred': n_starred,
         'skipped_no_stars': skipped_no_stars,
         'per_class': per_class,
         'hhad': hhad,
@@ -2438,6 +2436,8 @@ def metric_skill_analysis(verified_matches, market_hit=None, window=20,
 
 def _wilson_interval(hits, n, z=1.96):
     """Wilson 得分区间 — 小样本比例区间, 优于正态近似"""
+    if z <= 0 or hits < 0 or hits > n:
+        raise ValueError(f'Wilson 区间参数非法: hits={hits}, n={n}, z={z}')
     if n <= 0:
         return 0.0, 1.0
     p = hits / n

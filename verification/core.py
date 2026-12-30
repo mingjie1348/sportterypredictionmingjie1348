@@ -11,7 +11,7 @@
 import math
 import re
 
-from engine.formatting import stars_to_score
+from engine.formatting import parse_pct_triple, stars_to_score
 from engine.thresholds import (CALIBRATION_EXPECTED, CALIBRATION_LABELS,
                                CALIBRATION_TIERS, star_tier_calibration)
 from verification.directions import cmp_dir as _cmp_dir, norm_dir as _norm_dir
@@ -58,7 +58,7 @@ def verify_prediction(pred_data, result_data):
         # 无有效预测方向, 或赛果方向缺失 → 不判定 (None), 不写成未命中
         had_hit = None
     else:
-        had_hit = pred_had_dir == actual_had
+        had_hit = _cmp_dir(pred_had_dir, actual_had)
     # Ultra 13.5: HHAD方向归一化 — 受让胜/让胜→胜, 受让平/让平→平, 受让负/让负→负
     # (受让盘(+1)与让盘(-1)的末字才是方向, 直接字符串比较会误判 007 受让胜=让胜)
     # 归一化统一走模块级 _norm_dir; 无法归一的标签返回 None → 判为不可判定(不写成未中)
@@ -264,10 +264,12 @@ def calibrate_confidence(verified_matches):
             d = str(v.get('pred_had_dir') or '')
             if probs and d in _CAL_DIRS:
                 pred_probs.append(probs[_CAL_DIRS.index(d)])
-        mean_pred = (sum(pred_probs) / len(pred_probs)) if pred_probs else None
+        n_with_prob = len(pred_probs)
+        mean_pred = (sum(pred_probs) / n_with_prob) if n_with_prob else None
         gap = (rate / 100 - mean_pred) if mean_pred is not None else None
         results.append({
             'level': label_map[level], 'total': len(matches), 'hits': hits,
+            'n_with_prob': n_with_prob,
             'rate': round(rate, 1), 'expected': f'>={threshold}%' if threshold > 0 else '<50%',
             'status': status,
             'ci95': [round(lo, 4), round(hi, 4)],
@@ -290,13 +292,14 @@ def calibrate_confidence(verified_matches):
     if skipped_no_result:
         summary += f'；跳过赛果不可判定 {skipped_no_result} 场'
 
-    # Ultra 19.0: 分档加权校准误差 (只统计有预测概率的档)
+    # 分档加权校准误差: 权重与 gap 均基于「有概率样本」n_with_prob, 与全局 ece 分母口径一致
     _num_ece = _den_ece = 0.0
     for r in results:
-        if r.get('gap') is None:
+        n_p = r.get('n_with_prob') or 0
+        if r.get('gap') is None or n_p <= 0:
             continue
-        _num_ece += r['total'] * abs(r['gap'])
-        _den_ece += r['total']
+        _num_ece += n_p * abs(r['gap'])
+        _den_ece += n_p
     tier_ece = round(_num_ece / _den_ece, 4) if _den_ece else None
 
     return {'calibration': results, 'summary': summary, 'tier_ece': tier_ece,
@@ -322,38 +325,17 @@ def calculate_rps(verified_matches):
     log_loss_scores = []
     
     for v in verified_matches:
-        p_str = str(v.get('pred_had_p', ''))
-        pred_dir = v.get('pred_had_dir', '')
-        if not p_str or not pred_dir or p_str == 'N/A':
-            continue
-        
-        try:
-            probs = [float(x.strip().rstrip('%')) / 100 for x in p_str.split('/')]
-            if len(probs) != 3 or sum(probs) <= 0:
-                continue
-            # 字符串概率保留位可能造成总和略偏离1, 先归一化保证 proper scoring rule 口径
-            probs = [x / sum(probs) for x in probs]
-        except:
+        # 统一严格概率解析: 非法/NaN/非三向/总和偏离 100±2pp 一律跳过, 不静默吞异常
+        probs = parse_pct_triple(v.get('pred_had_p'))
+        if probs is None:
             continue
 
-        # 实际结果向量: 胜=[1,0,0], 平=[0,1,0], 负=[0,0,1]
-        actual_idx = ['胜', '平', '负'].index(pred_dir) if pred_dir in ['胜','平','负'] else -1
-        if actual_idx < 0:
+        # 实际结果向量直接由 actual_had 构造, 不依赖 pred_dir 与 had_hit 分支耦合
+        actual_had = _norm_dir(v.get('actual_had'))
+        if actual_had not in _CAL_DIRS:
             continue
-        
-        # 只验证实际命中的方向
-        if v.get('had_hit'):
-            actual = [0, 0, 0]
-            actual[actual_idx] = 1
-        else:
-            # 未命中，需要找到实际结果
-            actual_had = v.get('actual_had', '')
-            if actual_had in ['胜', '平', '负']:
-                actual = [0, 0, 0]
-                actual_idx_actual = ['胜', '平', '负'].index(actual_had)
-                actual[actual_idx_actual] = 1
-            else:
-                continue
+        actual = [0, 0, 0]
+        actual[_CAL_DIRS.index(actual_had)] = 1
         
         # RPS计算: 累积概率差
         rps = 0.0

@@ -221,26 +221,35 @@ def find_match_keys_by_date(target_date, target_nums):
     return result or None
 
 
+def _range_bounds(start, end):
+    """校验编号范围: 0-999 且 start<=end, 非法抛 ValueError (禁止静默返回空)。"""
+    if start > 999 or end > 999 or start < 0 or end < 0:
+        raise ValueError(f'编号范围越界: {start:03d}-{end:03d}')
+    if start > end:
+        raise ValueError(f'编号范围倒序: {start:03d}-{end:03d}')
+    return start, end
+
+
 def expand_range(input_str):
     """展开编号范围表示法 (001-003 → 001,002,003)
-    支持格式: 周X001-003, 260731001-003, 001-003
+    支持格式: 周X001-003, 260731001-003, 001-003; 倒序/越界抛 ValueError。
     """
     # 周X001-003 → 周四001,周四002,周四003
     m = re.match(r'(周[一二三四五六日])(\d{3})-(\d{3})', input_str)
     if m:
         prefix = m.group(1)
-        start, end = int(m.group(2)), int(m.group(3))
+        start, end = _range_bounds(int(m.group(2)), int(m.group(3)))
         return ','.join(f"{prefix}{i:03d}" for i in range(start, end + 1))
     # 6位日期码+范围 260731001-003
     m = re.match(r'(\d{6})(\d{3})-(\d{3})', input_str)
     if m:
         dc = m.group(1)
-        start, end = int(m.group(2)), int(m.group(3))
+        start, end = _range_bounds(int(m.group(2)), int(m.group(3)))
         return ','.join(f"{dc}{i:03d}" for i in range(start, end + 1))
     # 裸范围 001-003 (配合日期/周X前缀使用, 如 "2026-08-15 001-016")
     m = re.match(r'^(\d{3})-(\d{3})$', input_str)
     if m:
-        start, end = int(m.group(1)), int(m.group(2))
+        start, end = _range_bounds(int(m.group(1)), int(m.group(2)))
         return ','.join(f"{i:03d}" for i in range(start, end + 1))
     return input_str
 

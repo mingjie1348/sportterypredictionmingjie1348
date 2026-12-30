@@ -12,7 +12,10 @@ from datetime import datetime
 
 from engine.confidence import calibrate_hit_rate
 from engine.cross_market import refresh_cross_market_after_swot
-from engine.formatting import format_stars, format_wdl_pct, stars_to_score
+from engine.formatting import (format_stars, format_wdl_pct, normalize_odds,
+                               stars_to_score)
+from math import isfinite
+
 from storage.json_store import atomic_write_json
 
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
@@ -390,25 +393,33 @@ def apply_swot_conf_adjust(had, conf_adjust, result=None):
     if delta == 0.0:
         return [], False
     notes = []
-    odds = had.get('odds')
+    odds = normalize_odds(had.get('odds'))
 
     # 深度因子热度护栏 —— 统一「基于加星前分数判定封顶」(与 engine/confidence 对齐)
+    # 赔率缺失/非法时 odds=None, 明确不触发低赔护栏 (与置信度主链同口径)
     _pre_factor = conf_score
     _had_cap = 5.0
     # ① 热量陷阱 (≥4.0★ + 赔率<1.8 → 封顶 ★★½); 条件为 ② 的子集且封顶更严
-    if _pre_factor >= 4.0 and odds and odds < 1.8:
+    if odds is not None and _pre_factor >= 4.0 and odds < 1.8:
         _had_cap = 2.5
         notes.append('低赔热量陷阱封顶★★½')
     # ② 高置信低赔热门热度惩罚 (≥3.5★ + 赔率≤2.0 → 封顶 ★★★)
-    elif _pre_factor >= 3.5 and odds and odds <= 2.0:
+    elif odds is not None and _pre_factor >= 3.5 and odds <= 2.0:
         _had_cap = 3.0
         notes.append('低赔热门热度封顶★★★')
 
     new_score = max(0.5, min(5.0, conf_score + delta, _had_cap))
     if new_score >= 4.5:
         dq = (result or {}).get('data_quality') or {}
-        dq_score = dq.get('score') if isinstance(dq, dict) else None
-        if not (odds and 1.0 < odds <= 2.20 and dq_score is not None and dq_score >= 80):
+        raw_dq = dq.get('score') if isinstance(dq, dict) else None
+        try:
+            dq_score = float(raw_dq) if not isinstance(raw_dq, bool) else None
+        except (TypeError, ValueError, OverflowError):
+            dq_score = None
+        if dq_score is not None and not isfinite(dq_score):
+            dq_score = None
+        if not (odds is not None and 1.0 < odds <= 2.20
+                and dq_score is not None and dq_score >= 80):
             new_score = 4.0
             notes.append('顶档护栏封顶★★★★')
     if abs(new_score - conf_score) < 1e-9:
