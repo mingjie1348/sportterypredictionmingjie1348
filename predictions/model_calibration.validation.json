@@ -6,7 +6,7 @@
   "production_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.json",
   "candidate_path": "/home/mingjie/football/sporttery-prediction/predictions/model_calibration.candidate.json",
   "backup_path": null,
-  "incumbent_sha256": "76a3b932ebc0033001c9fc672d5eed7b4309c0d1d29652d1dcd44c070999c259",
+  "incumbent_sha256": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
   "sample_policy": {
     "total_samples": 331,
     "min_total_samples": 1000,

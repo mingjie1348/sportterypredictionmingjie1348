@@ -82,7 +82,7 @@ CONTRACT_TYPES = {
 # 允许共存的参数 schema 版本（与 engine.advanced_calibration.calib_schema_version 同口径）
 # legacy.v1 = 历史静态标定表；gated.v2 = 时间留出+bootstrap 门控晋升表（当前受控冻结）
 CALIBRATION_SCHEMAS = {
-    'model_calibration.json': ('legacy.v1', 'gated.v2'),
+    'model_calibration.json': ('gated.v2',),
 }
 STATIC_STALE_INFO_DAYS = 90
 SUBPROCESS_TIMEOUT = 600

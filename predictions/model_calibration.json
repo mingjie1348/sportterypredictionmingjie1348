@@ -2,9 +2,21 @@
   "version": "Ultra 10.3",
   "generated_at": "2026-11-12 17:11:41",
   "description": "模型校准偏差修正因子 — 修正模型概率为实际校准概率",
+  "gates": {
+    "min_total_samples": 1000,
+    "min_bucket_n": 30,
+    "min_bias_pp": 2.0,
+    "require_ci_excludes_zero": true,
+    "ci_basis": "bias_pp = 实际命中率 - 标称概率",
+    "total_samples": 331,
+    "probability_samples": 331,
+    "total_ok": false,
+    "data_note": "331<1000 受控冻结；本表为历史静态桶，缺 n/ci95 门控字段，不晋升候选"
+  },
   "overall": {
     "model_hit_rate": 52.8,
-    "brier_score": 0.587
+    "brier_score": 0.587,
+    "samples": 331
   },
   "probability_correction": {
     "25-35%": {

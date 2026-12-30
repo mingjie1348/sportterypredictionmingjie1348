@@ -81,12 +81,12 @@ def test_migrate_applies_portal_migrations_with_ledger(tmp_path):
     db = tmp_path / 'portal.db'
     conn = sqlite3.connect(str(db))
     done = migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
-    assert done == [1, 2, 3, 4, 5]
+    assert done == [1, 2, 3, 4, 5, 6]
     rows = conn.execute(
         'SELECT domain,version,name,checksum FROM schema_migrations ORDER BY version').fetchall()
-    assert [r[1] for r in rows] == [1, 2, 3, 4, 5]
+    assert [r[1] for r in rows] == [1, 2, 3, 4, 5, 6]
     assert all(r[0] == 'portal' for r in rows)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 5
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
     for t in PORTAL_TABLES:
         assert conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0] == 0
     # 幂等: 二次应用无新增
@@ -139,8 +139,7 @@ def test_portal_store_build_and_payload(tmp_path):
     s = Store(lay)
     db = tmp_path / 'portal.db'
     stats = s.portal.build(db, export=False)
-    assert set(stats) == {'batches', 'matches', 'verify_detail', 'verify_stats',
-                          'v2', 'recheck', 'analytics'}
+    assert set(stats) == {'batches', 'matches', 'v2', 'recheck', 'analytics'}
     conn = sqlite3.connect(str(db))
     assert conn.execute('PRAGMA user_version').fetchone()[0] == PORTAL_SCHEMA_VERSION
     assert conn.execute('SELECT count(*) FROM schema_migrations').fetchone()[0] == len(schema.PORTAL_MIGRATIONS)

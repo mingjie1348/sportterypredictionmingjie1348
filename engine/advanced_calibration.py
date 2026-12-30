@@ -35,10 +35,10 @@ def wilson_ci(k, n, z=_CALIB_CI_Z):
 
 
 def calib_schema_version(model_calib):
-    """校准参数 schema 版本（统一生产 legacy.v1 与门控 gated.v2 口径）。
+    """校准参数 schema 版本（B10: 生产与候选统一 gated.v2 门控口径）。
 
-    - gated.v2: 含 gates.total_samples 与完整桶门控字段（recalibrate_model.py 产出）
-    - legacy.v1: 历史静态表，桶仅含 bias_pp/correction_factor，无门控字段
+    - gated.v2: 含 gates.total_samples（生产与候选均已对齐；生产 331<1000 受控冻结）
+    - legacy.v1: 仅兼容无 gates 的历史静态表，保留全桶停用分支
     - unknown: 无法识别
     """
     if not isinstance(model_calib, dict):
@@ -52,10 +52,11 @@ def calib_schema_version(model_calib):
 
 
 def calib_total_samples(model_calib):
-    """生成该文件时的有效样本总量; 缺失返回 None (不估算)。
+    """有效样本总量; 缺失返回 None (不估算)。
 
     统一口径: gates.total_samples → drift_recalibration.samples_total → None。
-    legacy.v1 静态表未记录样本量，返回 None 并在门控中全桶停用。
+    生产与候选均通过 gates.total_samples 暴露当前验证规模 (331<1000 冻结)，
+    legacy.v1 历史静态表回退 None 并全桶停用。
     """
     if not isinstance(model_calib, dict):
         return None

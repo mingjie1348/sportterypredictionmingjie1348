@@ -15,8 +15,9 @@ webapp/store.py、config/settings.py 与各 data.* 模块里的数据访问, 收
 
 设计约束: 纯标准库, 无第三方依赖; 不修改任何既有原语模块的公开签名。
 
-验证表职责: regression.db 为权威, portal.db 的 verify_detail/verify_stats 为
-只读派生副本 (见 storage.schema.VERIFICATION_TABLE_ROLES), 仅由本门面同步。
+验证表职责 (A5): regression.db 为唯一权威; portal.db 不保留副本表,
+门户读模型直接消费权威导出的 verify_details_snapshot.json /
+verify_stats_snapshot.json (见 storage.schema.VERIFICATION_TABLE_ROLES)。
 """
 from __future__ import annotations
 
@@ -137,6 +138,28 @@ def _snapshot_rows(path):
     if not isinstance(data, dict):
         return []
     return [r for r in (data.get('rows') or []) if isinstance(r, dict)]
+
+
+# 快照 JSON (权威 regression.db 导出) 缩写字段 → 门户读模型列名
+_VERIFY_DETAIL_FIELD_MAP = {
+    'pf': 'pred_file', 'mk': 'match_key', 'vd': 'verify_date', 'md': 'match_date',
+    'hadResult': 'had_result', 'hhadResult': 'hhad_result',
+    'hs': 'home_score', 'as': 'away_score',
+    'hadHit': 'had_hit', 'hhadHit': 'hhad_hit', 'scoreHit': 'score_hit',
+    'rps': 'rps', 'primaryHit': 'primary_hit',
+    'goalLine': 'goal_line', 'tg': 'total_goals',
+}
+_VERIFY_STATS_FIELD_MAP = {
+    'date': 'verify_date', 'total': 'total', 'has_pred': 'has_pred',
+    'had_rate': 'had_rate', 'hhad_rate': 'hhad_rate', 'rps': 'rps',
+    'primary_rate': 'primary_rate', 'brier': 'brier',
+}
+
+
+def _snapshot_verify_rows(path, field_map):
+    """把权威导出的验证快照映射到门户读模型 dict 列表。"""
+    return [{col: r.get(key) for key, col in field_map.items()}
+            for r in _snapshot_rows(path)]
 
 
 # ---------------------------------------------------------------------------
@@ -367,38 +390,6 @@ class PortalStore:
             'VALUES(' + ','.join(['?'] * 26) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
-    def _ingest_verify_detail(self, conn):
-        rows = []
-        for r in _snapshot_rows(self.layout.verify_details_snapshot):
-            if not (r.get('pf') and r.get('mk')):
-                continue
-            rows.append((
-                r['pf'], r['mk'], r.get('vd'), r.get('md'), r.get('hadResult'),
-                r.get('hhadResult'), r.get('hs'), r.get('as'), r.get('hadHit'),
-                r.get('hhadHit'), r.get('scoreHit'), r.get('rps'),
-                r.get('primaryHit'), r.get('goalLine'), r.get('tg'),
-            ))
-        conn.executemany(
-            'INSERT OR REPLACE INTO verify_detail(pred_file,match_key,verify_date,'
-            'match_date,had_result,hhad_result,home_score,away_score,had_hit,hhad_hit,'
-            'score_hit,rps,primary_hit,goal_line,total_goals) '
-            'VALUES(' + ','.join(['?'] * 15) + ')', rows)
-        return len(rows)
-
-    def _ingest_verify_stats(self, conn):
-        rows = []
-        for r in _snapshot_rows(self.layout.verify_stats_snapshot):
-            if not r.get('date'):
-                continue
-            rows.append((r['date'], r.get('total'), r.get('has_pred'), r.get('had_rate'),
-                         r.get('hhad_rate'), r.get('rps'),
-                         r.get('primary_rate'), r.get('brier')))
-        conn.executemany(
-            'INSERT OR REPLACE INTO verify_stats(verify_date,total,has_pred,had_rate,'
-            'hhad_rate,rps,primary_rate,brier) '
-            'VALUES(' + ','.join(['?'] * 8) + ')', rows)
-        return len(rows)
-
     def _ingest_v2(self, conn):
         data = _load_json(self.layout.v2_backtest)
         rows = []
@@ -466,8 +457,6 @@ class PortalStore:
             stats = {
                 'batches': conn.execute('SELECT count(*) FROM batches').fetchone()[0],
                 'matches': conn.execute('SELECT count(*) FROM matches').fetchone()[0],
-                'verify_detail': self._ingest_verify_detail(conn),
-                'verify_stats': self._ingest_verify_stats(conn),
                 'v2': self._ingest_v2(conn),
                 'recheck': self._ingest_recheck(conn),
                 'analytics': self._ingest_analytics(conn),
@@ -500,14 +489,17 @@ class PortalStore:
         """从统一主库读出构建页面所需的全部数据。"""
         db_path = Path(db_path) if db_path else self.db_path
         self.ensure(db_path)
+        self.export_snapshots()
+        vd = {}
+        vd_by_key = {}
+        for r in _snapshot_verify_rows(self.layout.verify_details_snapshot,
+                                       _VERIFY_DETAIL_FIELD_MAP):
+            if not (r.get('pred_file') and r.get('match_key')):
+                continue
+            vd.setdefault(r['pred_file'], {})[r['match_key']] = r
+            vd_by_key.setdefault(r['match_key'], []).append(r)
         conn = self.store.connect(db_path, read_only=True, row_factory=sqlite3.Row)
         try:
-            vd = {}
-            vd_by_key = {}
-            for r in conn.execute('SELECT * FROM verify_detail'):
-                row = dict(r)
-                vd.setdefault(r['pred_file'], {})[r['match_key']] = row
-                vd_by_key.setdefault(r['match_key'], []).append(row)
 
             batches = []
             for b in conn.execute(
@@ -580,13 +572,17 @@ class PortalStore:
                 })
 
             verify = []
-            for r in conn.execute('SELECT * FROM verify_stats ORDER BY verify_date DESC'):
+            for r in _snapshot_verify_rows(self.layout.verify_stats_snapshot,
+                                           _VERIFY_STATS_FIELD_MAP):
+                if not r.get('verify_date'):
+                    continue
                 verify.append({
                     'date': r['verify_date'], 'total': r['total'], 'has_pred': r['has_pred'],
                     'had_rate': r['had_rate'], 'hhad_rate': r['hhad_rate'],
                     'rps': r['rps'],
                     'primary_rate': r['primary_rate'], 'brier': r['brier'],
                 })
+            verify.sort(key=lambda r: str(r['date']), reverse=True)
             rates = [v['had_rate'] for v in verify if v['had_rate'] is not None]
             briers = [v['brier'] for v in verify if v['brier'] is not None]
             verify_summary = {

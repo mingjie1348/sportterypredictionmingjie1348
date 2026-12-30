@@ -9,12 +9,11 @@
 portal.db 作为项目正式主库, 其建库与其它业务库一样走 storage.migrations.migrate,
 获得 schema_migrations 台账、checksum 指纹与 user_version 一致性保证。
 
-验证表职责边界（P1-7 契约声明，禁止双写漂移）：
-  - regression.db::verify_history / verify_stats = 验证权威（v215_verify.py 唯一写入）
-  - portal.db::verify_detail / verify_stats       = 门户只读派生副本
-    （由 storage.store 经 verify_details_snapshot.json / verify_stats_snapshot.json 灌入）
-  两套表主键粒度不同属设计：regression 按 (verify_date, match_key) 保留单日唯一
-  验证记录；portal 按 (pred_file, match_key) 支撑多批次同场卡片展示。
+验证表单一真相源（A5 物理收敛，禁止双写漂移）：
+  - regression.db::verify_history / verify_stats = 唯一验证权威（v215_verify.py 唯一写入）
+  - portal.db 不再保留 verify_detail / verify_stats 副本表（v6 物理删除）
+  - 门户读模型直接消费权威导出的 verify_details_snapshot.json /
+    verify_stats_snapshot.json；DuckDB 分析层直接读 regression 命名空间 Parquet。
 """
 from __future__ import annotations
 
@@ -22,12 +21,11 @@ from collections import OrderedDict
 
 from storage.migrations import Migration
 
-# 机器可读的验证表角色契约
+# 机器可读的验证表角色契约 (A5: 唯一权威 + 门户无副本表)
 VERIFICATION_TABLE_ROLES: dict[str, str] = {
     'regression.db.verify_history': 'authoritative',
     'regression.db.verify_stats': 'authoritative',
-    'portal.db.verify_detail': 'derived_readonly',
-    'portal.db.verify_stats': 'derived_readonly',
+    'portal.db.verification_tables': 'removed',
 }
 
 # 迁移域标识 (migrate(domain=...))
@@ -51,18 +49,6 @@ _CREATE_STATEMENTS = (
       agreement REAL, difficulty REAL, dq TEXT,
       PRIMARY KEY(batch_id, no)
     )''',
-    '''CREATE TABLE IF NOT EXISTS verify_detail(
-      pred_file TEXT NOT NULL, match_key TEXT NOT NULL, verify_date TEXT, match_date TEXT,
-      had_result TEXT, hhad_result TEXT, home_score REAL, away_score REAL,
-      had_hit REAL, hhad_hit REAL, score_hit REAL, rps REAL,
-      primary_hit REAL, goal_line TEXT, total_goals REAL,
-      PRIMARY KEY(pred_file, match_key)
-    )''',
-    '''CREATE TABLE IF NOT EXISTS verify_stats(
-      verify_date TEXT PRIMARY KEY, total INTEGER, has_pred INTEGER,
-      had_rate REAL, hhad_rate REAL, rps REAL,
-      primary_rate REAL, brier REAL
-    )''',
     '''CREATE TABLE IF NOT EXISTS v2_backtest(
       market TEXT PRIMARY KEY, n INTEGER, verdict TEXT, gate_passed INTEGER, scores TEXT
     )''',
@@ -73,7 +59,6 @@ _CREATE_STATEMENTS = (
 
 _INDEX_STATEMENTS = (
     'CREATE INDEX IF NOT EXISTS idx_matches_batch ON matches(batch_id)',
-    'CREATE INDEX IF NOT EXISTS idx_verify_pred ON verify_detail(pred_file)',
 )
 
 # v3: DuckDB 可选 OLAP 分析层的聚合快照 (单行 JSON, 由 scripts/analytics.py 写入)。
@@ -98,6 +83,12 @@ _HHAD_STAR_STATEMENTS = (
 )
 
 
+# v6: A5 物理收敛 — 删除 portal.db 中重复的验证副本表, 权威唯一在 regression.db
+_VERIFY_DEDUP_STATEMENTS = (
+    'DROP TABLE IF EXISTS verify_detail',
+    'DROP TABLE IF EXISTS verify_stats',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -105,6 +96,7 @@ PORTAL_MIGRATIONS = (
     Migration(version=3, name='portal_analytics', statements=_ANALYTICS_STATEMENTS),
     Migration(version=4, name='portal_match_signals', statements=_SIGNAL_STATEMENTS),
     Migration(version=5, name='portal_hhad_star', statements=_HHAD_STAR_STATEMENTS),
+    Migration(version=6, name='portal_verify_single_source', statements=_VERIFY_DEDUP_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
@@ -112,14 +104,13 @@ PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
 # 等价可执行脚本 (不含 schema_migrations; 仅用于离线/调试 executescript)
 PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
                             + list(_ANALYTICS_STATEMENTS) + list(_SIGNAL_STATEMENTS)
-                            + list(_HHAD_STAR_STATEMENTS)) + ';\n')
+                            + list(_HHAD_STAR_STATEMENTS)
+                            + list(_VERIFY_DEDUP_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([
     ('batches', '预测批次主表'),
     ('matches', '全量场次预测明细'),
-    ('verify_detail', '逐场验证命中明细'),
-    ('verify_stats', '每日验证统计趋势'),
     ('v2_backtest', 'V2 时间外回测结果'),
     ('recheck', '定期复查四步结论'),
     ('analytics', 'DuckDB 多维聚合快照'),

@@ -34,10 +34,12 @@ from storage.json_store import atomic_write_json
 from storage import migrations, schema
 from storage.store import Store, get_store
 
-# DuckDB 内存分析库要装载的 portal.db 表 (顺序无关, 视图依赖它们)
+# DuckDB 内存分析库要装载的 portal.db 表 (A5: portal 不再存验证副本)
 ANALYSIS_TABLES = (
-    'batches', 'matches', 'verify_detail', 'verify_stats', 'v2_backtest', 'recheck',
+    'batches', 'matches', 'v2_backtest', 'recheck',
 )
+# 验证权威来自 regression.db (v215_verify.py 唯一写入), 经 Parquet 直接读取
+REGRESSION_ANALYSIS_TABLES = ('verify_history', 'verify_stats')
 
 # 快照文件名 (由集中式布局注册表解析)
 SNAPSHOT_NAME = 'analytics_snapshot.json'
@@ -104,8 +106,8 @@ def _rows(conn, sql: str, params=None) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def _register_parquet_tables(duck_conn, out_dir: Path, namespace: str,
-                             tables: Sequence[str]) -> List[str]:
-    """按清单把指定表的 Parquet 注册为 DuckDB 视图, 返回已注册表列表。"""
+                             tables: Sequence[str], prefix: str = '') -> List[str]:
+    """按清单把指定表的 Parquet 注册为 DuckDB 视图, 返回已注册视图名列表。"""
     from storage.lake.full import load_full_manifest
     from storage.lake.full_query import parquet_glob_for
 
@@ -122,11 +124,25 @@ def _register_parquet_tables(duck_conn, out_dir: Path, namespace: str,
             continue
         glob = parquet_glob_for(out_dir, namespace, table)
         cols_sql = ', '.join('"%s"' % c for c in entry['columns'])
+        view = f'{prefix}{table}'
         duck_conn.execute(
-            f'CREATE VIEW {table} AS SELECT {cols_sql} '
+            f'CREATE VIEW {view} AS SELECT {cols_sql} '
             f"FROM read_parquet('{glob}', hive_partitioning=true)")
-        registered.append(table)
+        registered.append(view)
     return registered
+
+
+_VERIFY_VIEWS = {
+    'verify_detail': '''CREATE VIEW verify_detail AS
+SELECT pred_file, match_key, verify_date, match_date, had_result, hhad_result,
+       home_score, away_score, had_hit, hhad_hit, score_hit,
+       rps_score AS rps, primary_hit, goal_line, total_goals
+FROM _reg_verify_history''',
+    'verify_stats': '''CREATE VIEW verify_stats AS
+SELECT verify_date, total, has_pred, had_rate, hhad_rate,
+       avg_rps AS rps, primary_rate, brier_score AS brier
+FROM _reg_verify_stats''',
+}
 
 
 _JOINED_VIEW = '''CREATE VIEW v_joined AS
@@ -186,17 +202,20 @@ class Analytics:
         temp_dir = None
         if db_path == self.layout.primary_db.resolve():
             out_dir = self.sync_lake()
-            namespace = 'portal'
+            namespace, reg_namespace = 'portal', 'regression'
+            reg_path = self.layout.regression_db
         else:
-            from storage.lake.full import export_full_lake
+            from storage.lake.full import db_namespace, export_full_lake
             temp_dir = Path(tempfile.mkdtemp(prefix='sporttery_lake_'))
             out_dir = temp_dir
+            reg_path = db_path.parent / 'regression.db'
             try:
+                db_paths = [db_path] + ([reg_path] if reg_path.is_file() else [])
                 export_full_lake(root=temp_dir.parent, out_dir=temp_dir,
-                                 db_paths=[db_path])
-                from storage.lake.full import load_full_manifest
-                tm = load_full_manifest(temp_dir, temp_dir.parent)
-                namespace = next(iter(tm['databases']))
+                                 db_paths=db_paths)
+                namespace = db_namespace(db_path, temp_dir.parent)
+                reg_namespace = (db_namespace(reg_path, temp_dir.parent)
+                                 if reg_path.is_file() else 'regression')
             except Exception:
                 shutil.rmtree(temp_dir, ignore_errors=True)
                 raise
@@ -206,6 +225,15 @@ class Analytics:
         try:
             present = _register_parquet_tables(duck_conn, out_dir, namespace,
                                                ANALYSIS_TABLES)
+            if reg_path.is_file():
+                reg_views = _register_parquet_tables(
+                    duck_conn, out_dir, reg_namespace, REGRESSION_ANALYSIS_TABLES,
+                    prefix='_reg_')
+                for src, view in (('_reg_verify_history', 'verify_detail'),
+                                  ('_reg_verify_stats', 'verify_stats')):
+                    if src in reg_views:
+                        duck_conn.execute(_VERIFY_VIEWS[view])
+                        present.append(view)
             if {'matches', 'batches', 'verify_detail'} <= set(present):
                 duck_conn.execute(_JOINED_VIEW)
         except Exception:
@@ -233,10 +261,11 @@ class Analytics:
                       for t in ANALYSIS_TABLES if t in present}
             overview = _rows(conn, f'SELECT {_AGG} FROM v_joined')
             ov = overview[0] if overview else {}
-            totals = _rows(
-                conn, 'SELECT (SELECT count(*) FROM batches) AS batches, '
-                      '(SELECT count(*) FROM matches) AS matches, '
-                      '(SELECT count(*) FROM verify_detail) AS verify_detail')[0]
+            totals_sql = ['(SELECT count(*) FROM batches) AS batches',
+                          '(SELECT count(*) FROM matches) AS matches']
+            if 'verify_detail' in present:
+                totals_sql.append('(SELECT count(*) FROM verify_detail) AS verify_detail')
+            totals = _rows(conn, 'SELECT ' + ', '.join(totals_sql))[0]
 
             dims: Dict[str, Any] = {}
             for key, col, label in DIMENSIONS:
@@ -259,10 +288,11 @@ class Analytics:
                 'round(avg(agreement), 3) AS avg_agreement '
                 'FROM v_joined GROUP BY 1 ORDER BY 1')
 
-            stats_trend = _rows(
+            stats_trend = (_rows(
                 conn,
                 'SELECT verify_date AS date, has_pred, had_rate, hhad_rate, rps, brier '
                 'FROM verify_stats ORDER BY verify_date DESC LIMIT 30')
+                if 'verify_stats' in present else [])
         finally:
             conn.close()
 

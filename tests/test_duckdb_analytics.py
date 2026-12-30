@@ -38,21 +38,34 @@ def _seed(db, store):
             ('260102', '周二001', '意甲', '负', 'B', 0.8, 0.4),
             ('260102', '周二002', '西甲', '胜', 'B', 0.5, 0.7),
         ])
-    conn.executemany(
-        'INSERT INTO verify_detail(pred_file,match_key,verify_date,had_hit,'
-        'hhad_hit,score_hit,rps) VALUES(?,?,?,?,?,?,?)', [
+    conn.commit()
+    conn.close()
+    # A5: 验证权威唯一在 regression.db, portal.db 不再存副本表
+    reg = db.parent / 'regression.db'
+    rc = sqlite3.connect(str(reg))
+    rc.execute('''CREATE TABLE verify_history(
+        pred_file TEXT, match_key TEXT, verify_date TEXT, match_date TEXT,
+        had_result TEXT, hhad_result TEXT, home_score REAL, away_score REAL,
+        had_hit REAL, hhad_hit REAL, score_hit REAL, rps_score REAL,
+        primary_hit REAL, goal_line TEXT, total_goals REAL)''')
+    rc.executemany(
+        'INSERT INTO verify_history(pred_file,match_key,verify_date,had_hit,'
+        'hhad_hit,score_hit,rps_score) VALUES(?,?,?,?,?,?,?)', [
             ('pred_260101.json', '周一001', '2026-01-02', 1, 0, 0, 0.12),
             ('pred_260101.json', '周一002', '2026-01-02', 0, 0, 0, 0.28),
             ('pred_260102.json', '周二001', '2026-01-03', 1, 1, 1, 0.09),
         ])
-    conn.executemany(
+    rc.execute('''CREATE TABLE verify_stats(
+        verify_date TEXT, total INTEGER, has_pred INTEGER, had_rate REAL,
+        hhad_rate REAL, avg_rps REAL, primary_rate REAL, brier_score REAL)''')
+    rc.executemany(
         'INSERT INTO verify_stats(verify_date,total,has_pred,had_rate,hhad_rate,'
-        'rps,brier) VALUES(?,?,?,?,?,?,?)', [
+        'avg_rps,brier_score) VALUES(?,?,?,?,?,?,?)', [
             ('2026-01-02', 2, 2, 50.0, 0.0, 0.2, 0.22),
             ('2026-01-03', 1, 1, 100.0, 100.0, 0.09, 0.11),
         ])
-    conn.commit()
-    conn.close()
+    rc.commit()
+    rc.close()
 
 
 @pytest.fixture()

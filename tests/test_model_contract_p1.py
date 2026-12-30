@@ -17,6 +17,7 @@ from prediction_v2.dataset import MarketSample
 from prediction_v2.realtime import RealtimeSample
 from prediction_v2.sample import BaseMarketSample
 from scripts.calibration_cycle import CALIBRATION_SCHEMAS, check_freshness
+from storage import schema
 from storage.layout import LAYOUT
 from storage.schema import VERIFICATION_TABLE_ROLES
 
@@ -54,7 +55,8 @@ def test_p15_market_and_realtime_samples_share_base():
     assert sample.snapshot_time == sample.snapshot_at == '2026-12-30T10:00:00'
 
 
-def test_p16_calibration_schema_versions_are_explicit():
+def test_b10_production_and_candidate_calibration_schema_aligned():
+    """B10: 生产与候选统一 gated.v2，生产仍受控冻结且概率零变化。"""
     prod = LAYOUT.state_file('model_calibration')
     cand = LAYOUT.state_file('model_calibration_candidate')
     if not (prod.is_file() and cand.is_file()):
@@ -63,50 +65,68 @@ def test_p16_calibration_schema_versions_are_explicit():
 
     p = json.loads(prod.read_text(encoding='utf-8'))
     c = json.loads(cand.read_text(encoding='utf-8'))
-    assert calib_schema_version(p) == 'legacy.v1'
+    assert calib_schema_version(p) == 'gated.v2'
     assert calib_schema_version(c) == 'gated.v2'
-    assert calib_total_samples(p) is None
+    assert calib_total_samples(p) == p['gates']['total_samples'] == 331
     assert calib_total_samples(c) == c['gates']['total_samples']
+    assert p['gates']['total_ok'] is False
+    assert p['overall']['samples'] == p['gates']['total_samples']
 
-    ok, reason = calib_gate(
-        next(iter(p['probability_correction'].values())), None,
-        schema_version='legacy.v1',
-    )
+    # 历史静态桶兼容分支仍在，不因对齐而误启用
+    ok, reason = calib_gate({}, None, schema_version='legacy.v1')
     assert not ok and 'legacy.v1' in reason
     probs, notes = apply_model_calibration([0.5, 0.3, 0.2], 0, p)
-    assert probs == [0.5, 0.3, 0.2] and notes and '停用' in notes[0]
+    assert probs == [0.5, 0.3, 0.2] and notes
+    assert ('未应用' in notes[0] or '停用' in notes[0]) and '331' in notes[0]
 
     fresh = check_freshness()
     entry = next(x for x in fresh['checks'] if x['file'] == 'model_calibration.json')
-    assert entry['config_schema'] in CALIBRATION_SCHEMAS['model_calibration.json']
+    assert entry['config_schema'] == 'gated.v2'
+    assert CALIBRATION_SCHEMAS['model_calibration.json'] == ('gated.v2',)
 
 
-def test_p17_verification_table_roles_declared():
+def test_a5_verification_single_authoritative_source():
+    """A5: portal.db 物理删除验证副本表, 权威唯一在 regression.db。"""
     assert VERIFICATION_TABLE_ROLES == {
         'regression.db.verify_history': 'authoritative',
         'regression.db.verify_stats': 'authoritative',
-        'portal.db.verify_detail': 'derived_readonly',
-        'portal.db.verify_stats': 'derived_readonly',
+        'portal.db.verification_tables': 'removed',
     }
+    assert 'verify_detail' not in schema.PORTAL_TABLES
+    assert 'verify_stats' not in schema.PORTAL_TABLES
+    assert not any('verify_detail' in ' '.join(m.statements)
+                   or 'verify_stats' in ' '.join(m.statements)
+                   for m in schema.PORTAL_MIGRATIONS[:5])
+    drop_stmts = '\n'.join(' '.join(m.statements)
+                           for m in schema.PORTAL_MIGRATIONS[5:])
+    assert 'DROP TABLE IF EXISTS verify_detail' in drop_stmts
+    assert 'DROP TABLE IF EXISTS verify_stats' in drop_stmts
 
-
-def test_p17_derived_portal_verify_matches_authoritative():
     reg_path, portal_path = LAYOUT.regression_db, LAYOUT.primary_db
     if not (reg_path.is_file() and portal_path.is_file()):
         return
-    rc = sqlite3.connect(f'file:{reg_path}?mode=ro', uri=True)
     pc = sqlite3.connect(f'file:{portal_path}?mode=ro', uri=True)
+    try:
+        tabs = {r[0] for r in pc.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        assert 'verify_detail' not in tabs
+        assert 'verify_stats' not in tabs
+    finally:
+        pc.close()
+    import json
+    snap = json.loads((LAYOUT.predictions / 'verify_details_snapshot.json').read_text(
+        encoding='utf-8'))
+    rc = sqlite3.connect(f'file:{reg_path}?mode=ro', uri=True)
     try:
         reg = {(r[0], r[1]): (r[2], r[3]) for r in rc.execute(
             'SELECT pred_file, match_key, had_hit, rps_score FROM verify_history '
             "WHERE pred_file IS NOT NULL AND pred_file != '无'")}
-        portal = {(r[0], r[1]): (r[2], r[3]) for r in pc.execute(
-            'SELECT pred_file, match_key, had_hit, rps FROM verify_detail')}
-        assert set(portal) <= set(reg)
-        for key, (hit, rps) in portal.items():
+        for row in snap['rows']:
+            key = (row.get('pf'), row.get('mk'))
+            if key not in reg:
+                continue
             reg_hit, reg_rps = reg[key]
-            assert hit == reg_hit
-            assert abs((rps or 0) - (reg_rps or 0)) <= 1e-4
+            assert row.get('hadHit') == reg_hit
+            assert abs((row.get('rps') or 0) - (reg_rps or 0)) <= 1e-4
     finally:
         rc.close()
-        pc.close()

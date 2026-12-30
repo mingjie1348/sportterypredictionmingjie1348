@@ -735,8 +735,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-xs);padding:var(--s
     var box=document.getElementById('dbinfo');
     if(!db||!db.tables){box.innerHTML='<div class="empty">暂无数据库信息</div>';return}
     var fallback={
-      batches:'预测批次主表',matches:'全量场次预测明细',verify_detail:'逐场验证命中明细',
-      verify_stats:'每日验证统计趋势',v2_backtest:'V2 时间外回测结果',recheck:'定期复查四步结论',
+      batches:'预测批次主表',matches:'全量场次预测明细',
+      v2_backtest:'V2 时间外回测结果',recheck:'定期复查四步结论',
       analytics:'DuckDB 多维聚合快照'
     };
     var desc=db.table_desc||fallback, order=Object.keys(desc);

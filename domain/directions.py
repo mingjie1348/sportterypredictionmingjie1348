@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+from math import isfinite
+
 HAD_DIRS = ('胜', '平', '负')
 HHAD_DIRS = ('让胜', '让平', '让负')
 WIN_FLAGS = ('H', 'D', 'A')
@@ -69,3 +71,37 @@ def score_to_hhad_index(home_score, away_score, goal_line):
         return None
     adjusted = (home_score - away_score) + goal_line
     return 0 if adjusted > 0 else (2 if adjusted < 0 else 1)
+
+
+def normalize_pct_triple(vals, *, expected=3, tol_pp=2.0):
+    """统一百分制三元组校验与归一化；非法返回 None（绝不 0 占位）。
+
+    规则：长度 == expected、每项有限且在 [0, 100]、总和在 100±tol_pp 内。
+    兼容历史产物的 98%–102% 舍入偏差，保证下游计算基于概率和 1。
+    """
+    if vals is None:
+        return None
+    try:
+        nums = [float(x) for x in vals]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if len(nums) != expected or any(not isfinite(v) or v < 0 or v > 100 for v in nums):
+        return None
+    total = sum(nums)
+    if not isfinite(total) or abs(total - 100.0) > tol_pp:
+        return None
+    return [v / total for v in nums]
+
+
+def parse_pct_triple(p_str, *, expected=3, tol_pp=2.0):
+    """严格解析 '32%/29%/38%' → 归一化概率列表；非法返回 None。"""
+    if not p_str or not isinstance(p_str, str):
+        return None
+    parts = p_str.split('/')
+    if len(parts) != expected:
+        return None
+    try:
+        vals = [float(x.strip().rstrip('%')) for x in parts]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return normalize_pct_triple(vals, expected=expected, tol_pp=tol_pp)
