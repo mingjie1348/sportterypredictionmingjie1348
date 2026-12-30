@@ -11,8 +11,10 @@ from engine.fusion import compute_fuse_weights
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.cross_market import _hhad_display_label
 
-# 让平覆盖规则门槛 (2026-11-20): P(让平)>=此值且 argmax 不是让平时改推让平。
-# 抽成纯函数供生产与离线重放共用, 保证同一口径。
+# 让平覆盖规则门槛 (2026-11-20 引入, 2026-12-30 生产退役):
+# P(让平)>=此值且 argmax 不是让平时曾改推让平。41 场验证实证覆盖命中 14.63%
+# vs 原 argmax 29.27% (-14.63pp), 且 P(让平) 均值 26.87% 与实际 27.63% 校准一致。
+# 纯函数仅保留供 data/offline_replay 历史消融归因, 生产链路不再调用。
 HHAD_DRAW_COVER_MIN_P = 0.30
 
 
@@ -30,8 +32,8 @@ def _triple_ok(d):
 
 
 
-def apply_draw_coverage(hhad_probs, argmax_idx, enabled=True):
-    """让平覆盖规则 (纯函数): 返回 (最终idx, 是否触发覆盖)
+def apply_draw_coverage(hhad_probs, argmax_idx, enabled=False):
+    """历史让平覆盖规则 (纯函数, 生产已退役, 仅供离线消融): 返回 (最终idx, 是否触发覆盖)
 
     输入必须是同一份 HHAD 三向分布与纯 argmax 下标, 不读任何外部数据。
     """
@@ -226,19 +228,10 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         except Exception:
             pass
 
+    # 主推方向取最终概率 argmax (2026-12-30 让平覆盖规则退役):
+    # 旧规则 P(让平)>=0.30 强制改推让平, 41 场验证命中 14.63% vs 原 argmax 29.27%。
     hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
-    # 让平覆盖规则 (2026-11-20): 纯 argmax 在三分天下下从不选让平, 而实际让平约32%。
-    #   仅当模型自身 P(让平)>=0.30 时改推让平; 低于门槛维持原 argmax。
-    #   旧 argmax 方向保留到返回值, 由下游写 HHAD_ARGMAX 对照行, 不影响生产星级/赔率
-    #   一律按新 idx 取 (后续映射自动生效)。
     _hhad_argmax_idx = hhad_final_idx
-    hhad_final_idx, _draw_cover = apply_draw_coverage(hhad_final_probs, hhad_final_idx)
-    if _draw_cover:
-        if state is not None:
-            state.record_rule(
-                'hhad_draw_coverage', _hhad_argmax_idx, 1,
-                f"P(让平)={hhad_final_probs[1]:.0%}>=30%→让平覆盖",
-                stage='hhad', dirs=['让胜', '让平', '让负'])
     if _hhad_open:
         hhad_dir = hhad_dirs[hhad_final_idx]
         hhad_odds_val = round(hhad_odds_list[hhad_final_idx], 2)
@@ -266,9 +259,9 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         'hhad_dirs': hhad_dirs, 'hhad_final_probs': hhad_final_probs,
         'hhad_final_idx': hhad_final_idx, 'hhad_dir': hhad_dir,
         'hhad_odds_val': hhad_odds_val, '_oca_hhad_notes': _oca_hhad_notes,
-        # 让平覆盖 A/B: 旧纯 argmax 方向与是否触发覆盖
+        # 历史 schema 兼容: 让平覆盖已退役, argmax 与主推一致, 覆盖标记恒 False
         'hhad_argmax_idx': _hhad_argmax_idx, 'hhad_argmax_dir': _hhad_argmax_dir,
-        'hhad_draw_coverage': _draw_cover,
+        'hhad_draw_coverage': False,
         # A/B 对照: 未降权概率 (只供落库, 生产展示/推荐一律用上面的 hhad_final_probs)
         'hhad_final_probs_no_pull': hhad_final_probs_no_pull,
     }

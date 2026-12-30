@@ -351,7 +351,7 @@ def compute_cross_market_value(
     # 解决: 额外输出HHAD主推, 从3个HHAD单选按概率选最优
     hhad_primary_bet = None
     if hhad_options:
-        # 上游已定位 HHAD 主推 (含让平覆盖规则) 时直接采用, 不再按概率重排,
+        # 上游已定位 HHAD 主推 (当前=概率 argmax) 时直接采用, 不再按概率重排,
         # 避免"HHAD 行=让平、跨玩法 HHAD主推=让负"的自相矛盾。
         hhad_primary_bet = _option_at(hhad_options, hhad_primary_idx)
         if hhad_primary_bet is None:

@@ -1406,3 +1406,38 @@ def test_had_draw_ban_retired_but_deviation_gate_kept(monkeypatch):
         is_cup_league_fn=lambda _league: False)
     assert no_anchor['had_min_idx'] == 1
     assert 'draw_demoted' not in no_anchor['flags']
+
+
+def test_hhad_draw_coverage_retired_follows_prob_argmax():
+    """HHAD 主推禁平覆盖已退役: P(让平)>=0.30 且非 argmax 时不改推让平。"""
+    from engine.hhad_pipeline import run_hhad_pipeline
+
+    probs = [0.41, 0.32, 0.27]
+    ctx = {
+        'sp': {'league': '英超'},
+        'had': {'h': 2.10, 'd': 3.30, 'a': 3.40},
+        'hhad': {'h': 1.90, 'd': 3.40, 'a': 3.60},
+        'handicap': -1.0,
+        'had_min_idx': 0, 'had_dirs': ['胜', '平', '负'],
+        'p1_w': 0.45, 'p1_d': 0.28, 'p1_l': 0.27,
+        'scores': {'hhad_wdl': [41, 32, 27]},
+        'lam_h': 1.4, 'lam_a': 1.0, 'lam_total': 2.4,
+        '_league_for_cal': '英超', '_draw_odds_for_cal': 3.30,
+        'dq': {'score': 80}, '_hist_elo_h': None, '_hist_elo_a': None,
+        '_xg_is_proxy': False, '_ppda_stab_factor': 0.0,
+    }
+    out = run_hhad_pipeline(
+        dict(ctx),
+        shin_fn=lambda _odds: list(probs),
+        power_fn=lambda _odds: list(probs),
+        calibrate_fn=lambda p, *_a, **_k: list(p),
+        fuse_weights_fn=lambda *_a, **_k: [0.5, 0.5, 0.0],
+        ensemble_fn=lambda *_a, **_k: (list(probs), 1.0),
+        post_hhad_draw_fn=lambda p, *_a, **_k: list(p),
+        hhad_display_fn=lambda d, _h: d,
+    )
+    assert out['hhad_dir'] == '让胜'
+    assert out['hhad_final_idx'] == 0
+    assert out['hhad_odds_val'] == 1.90
+    assert out['hhad_draw_coverage'] is False
+    assert out['hhad_argmax_dir'] == '让胜'

@@ -27,7 +27,7 @@ RULES = {
     'online_goal_bias': '在线进球偏差修正',
     'hhad_step11_deflate': 'HHAD 让平 Step11 收缩',
     'hhad_reliability_pull': 'HHAD 可靠性降权',
-    'hhad_draw_coverage': 'HHAD 让平覆盖规则',
+    'hhad_draw_coverage': 'HHAD 让平覆盖规则 (2026-12-30 生产退役, 仅历史消融)',
 }
 
 
