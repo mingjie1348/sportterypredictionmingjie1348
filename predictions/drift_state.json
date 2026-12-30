@@ -6,25 +6,25 @@
     "poisson": 1.0,
     "elo": 1.0
   },
-  "activated_at": "2026-12-29 22:27:48",
-  "refreshed_at": "2026-12-29 22:27:48",
+  "activated_at": "2026-12-30 17:05:23",
+  "refreshed_at": "2026-12-30 17:05:23",
   "source": "v215_verify.py CUSUM (Ultra 8.0, 基线口径 auto)",
-  "note": "CUSUM累积量于2026-11-06越限且方向为「上升」, 但实测漂移+1.7pp(漂移后54.0% vs 漂移前55.7%), 方向与退化事实冲突 → 权重响应解除(全1.0)",
+  "note": "CUSUM累积量于2026-11-16越限且方向为「上升」, 但实测漂移-0.7pp(漂移后54.5% vs 漂移前53.8%), 方向与退化事实冲突 → 权重响应解除(全1.0)",
   "cusum_flagged": true,
-  "cusum_drift_point": "2026-11-06",
+  "cusum_drift_point": "2026-11-16",
   "cusum_direction": "上升(准确率显著提高)",
-  "cusum_pos": 2.142,
+  "cusum_pos": 2.7253,
   "cusum_neg": 0,
-  "cusum_control_limit": 0.5652,
+  "cusum_control_limit": 0.6174,
   "cusum_target_rate": 0.5833,
-  "source_batches": 35,
-  "source_matches": 413,
-  "as_of_date": "2026-12-28",
+  "source_batches": 36,
+  "source_matches": 414,
+  "as_of_date": "2026-12-29",
   "star_distribution": {
     "caliber": "post_swot",
     "source": "regression.db.verify_history.pred_had_conf",
     "high_threshold": 4.0,
-    "total": 395,
+    "total": 396,
     "by_month": {
       "2026-08": {
         "n": 27,
@@ -39,18 +39,18 @@
         "mean_score": 2.835
       },
       "2026-12": {
-        "n": 65,
+        "n": 66,
         "high_ge_4": 0,
         "high_rate": 0.0,
-        "mean_score": 2.554
+        "mean_score": 2.561
       }
     },
     "high_star_cliff": true,
     "high_star_drop_pp": 9.2,
-    "note": "2026-11 高星(>=4★)占比 9.2%(28/303) → 2026-12 0.0%(0/65), 下降9.2pp; 高置信反馈与高档校准样本不足, 仅监控不调权"
+    "note": "2026-11 高星(>=4★)占比 9.2%(28/303) → 2026-12 0.0%(0/66), 下降9.2pp; 高置信反馈与高档校准样本不足, 仅监控不调权"
   },
   "direction_conflict": true,
-  "measured_drift_pp": 1.7,
-  "pre_hit_rate": 0.557,
-  "post_hit_rate": 0.54
+  "measured_drift_pp": -0.7,
+  "pre_hit_rate": 0.538,
+  "post_hit_rate": 0.545
 }

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-30T08:28:58+00:00",
+  "generated_at": "2026-12-30T09:05:22+00:00",
   "source": "regression.db.verify_history",
   "rows": [
     {
@@ -6852,6 +6852,23 @@
       "primaryHit": 0.0,
       "goalLine": "-2.0",
       "tg": 4.0
+    },
+    {
+      "pf": "pred_20261229_周二.json",
+      "mk": "周二001",
+      "vd": "2026-12-29",
+      "md": "2026-12-29",
+      "hadResult": "负",
+      "hhadResult": "让负",
+      "hs": 1.0,
+      "as": 2.0,
+      "hadHit": 0.0,
+      "hhadHit": 1.0,
+      "scoreHit": 0.0,
+      "rps": 0.3604,
+      "primaryHit": 1.0,
+      "goalLine": "-1.0",
+      "tg": 3.0
     }
   ]
 }
