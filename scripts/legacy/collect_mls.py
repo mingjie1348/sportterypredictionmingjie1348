@@ -14,6 +14,11 @@ import sqlite3
 import time
 from datetime import datetime, timedelta
 import requests
+import sys
+_CODE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _CODE_ROOT not in sys.path:
+    sys.path.insert(0, _CODE_ROOT)
+from storage.sqlite import connect as _db_connect
 
 # ============================================================
 # 配置
@@ -171,7 +176,7 @@ def fetch_sporttery_mls_matches():
 
 def insert_into_db(matches):
     """将比赛数据插入 historical_matches 表"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     try:
         c = conn.cursor()
 
@@ -209,7 +214,7 @@ def insert_into_db(matches):
 
 def print_db_stats():
     """打印数据库统计"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     print("\n" + "=" * 60)

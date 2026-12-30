@@ -1,170 +1,146 @@
 {
- "generated_at": "2026-12-29 17:09:02",
- "verify_date": "2026-12-28",
- "n_verified": 4,
- "skill": null,
- "bayes": {
-  "posterior_mean": 0.4,
-  "ci_lower": 0.0676,
-  "ci_upper": 0.8059,
-  "shrinkage": 0.2,
-  "interpretation": "后验命中率40.0% (95%CI: 7%-81%), P(θ>33.3%)=0.593, 极低(严重依赖先验)",
-  "post_alpha": 2.0,
-  "post_beta": 3.0,
-  "n": 3,
-  "baseline": 0.3333,
-  "p_above_baseline": 0.5926,
-  "credible_excludes_baseline": false
- },
- "market": null,
- "primary": {
-  "available": true,
-  "n": 4,
+  "generated_at": "2026-12-30 17:05:22",
+  "verify_date": "2026-12-29",
+  "n_verified": 1,
+  "skill": null,
+  "bayes": {
+    "posterior_mean": 0.3333,
+    "ci_lower": 0.0126,
+    "ci_upper": 0.8419,
+    "shrinkage": 0,
+    "interpretation": "后验命中率33.3% (95%CI: 1%-84%), P(θ>33.3%)=0.444, 极低(严重依赖先验)",
+    "post_alpha": 1.0,
+    "post_beta": 2.0,
+    "n": 1,
+    "baseline": 0.3333,
+    "p_above_baseline": 0.4444,
+    "credible_excludes_baseline": false
+  },
+  "market": null,
   "primary": {
-   "n": 4,
-   "hits": 1,
-   "rate": 0.25,
-   "ci95": [
-    0.0456,
-    0.6994
-   ]
-  },
-  "pb": {
-   "n": 4,
-   "hits": 1,
-   "rate": 0.25,
-   "ci95": [
-    0.0456,
-    0.6994
-   ]
-  },
-  "primary_candidates": 4,
-  "primary_unresolved": 0,
-  "coverage": 1.0,
-  "candidate_coverage": 1.0,
-  "resolved_coverage": 1.0,
-  "by_market": {
-   "HAD": {
-    "n": 3,
-    "hits": 1,
-    "rate": 0.3333,
-    "ci95": [
-     0.0615,
-     0.7923
-    ]
-   },
-   "HHAD": {
+    "available": true,
     "n": 1,
-    "hits": 0,
-    "rate": 0.0,
-    "ci95": [
-     0.0,
-     0.7935
-    ]
-   }
+    "primary": {
+      "n": 1,
+      "hits": 1,
+      "rate": 1.0,
+      "ci95": [
+        0.2065,
+        1.0
+      ]
+    },
+    "pb": {
+      "n": 1,
+      "hits": 1,
+      "rate": 1.0,
+      "ci95": [
+        0.2065,
+        1.0
+      ]
+    },
+    "primary_candidates": 1,
+    "primary_unresolved": 0,
+    "coverage": 1.0,
+    "candidate_coverage": 1.0,
+    "resolved_coverage": 1.0,
+    "by_market": {
+      "HHAD": {
+        "n": 1,
+        "hits": 1,
+        "rate": 1.0,
+        "ci95": [
+          0.2065,
+          1.0
+        ]
+      }
+    },
+    "calibration": [
+      {
+        "bin": "≥60%",
+        "n": 1,
+        "hits": 1,
+        "actual": 1.0,
+        "implied": 0.6369,
+        "avg_odds": 1.57
+      }
+    ],
+    "interpretation": "主推候选 1/1 场, 可判定 1 场, 命中 100.0% (95%CI 21-100%)"
   },
-  "calibration": [
-   {
-    "bin": "45-60%",
-    "n": 2,
-    "hits": 0,
-    "actual": 0.0,
-    "implied": 0.5421,
-    "avg_odds": 1.845,
-    "ev_lower": -1.0
-   },
-   {
-    "bin": "≥60%",
-    "n": 2,
-    "hits": 1,
-    "actual": 0.5,
-    "implied": 0.6469,
-    "avg_odds": 1.55,
-    "ev_lower": -0.8535
-   }
-  ],
-  "threshold": {
-   "recommended_min_implied": null,
-   "reason": "样本不足, 不建议设门槛"
+  "factors": {
+    "lr_test": null,
+    "n_significant": null,
+    "significant_factors": null
   },
-  "interpretation": "主推候选 4/4 场, 可判定 4 场, 命中 25.0% (95%CI 5-70%); 各档均未跑出正期望, 建议观望"
- },
- "factors": {
-  "lr_test": null,
-  "n_significant": null,
-  "significant_factors": null
- },
- "calibration": {
-  "n": 3,
-  "ece": 0.1867,
-  "ece_adaptive": 0.1867,
-  "reliable": false,
-  "signal": false,
-  "tier_ece": 0.1867,
-  "high_conf_gap": null,
-  "draw_gap": 0.4067,
-  "slope": null,
-  "hl_p": null,
-  "recal_deploy": null,
-  "alerts": []
- },
- "cusum_hit": {
-  "cusum_pos": 0.8387,
-  "cusum_neg": 0,
-  "drift_detected": true,
-  "drift_direction": "下降(准确率显著降低)",
-  "drift_point": "2026-12-26",
-  "control_limit": 0.5386,
-  "early_warning": true,
-  "consecutive_low": false,
-  "recommendation": "⚠️ 建议降权Power/Elo源(偏向市场赔率), 并触发模型重标定",
-  "interpretation": "检测到模型漂移: 下降(准确率显著降低), 起始点: 2026-12-26 | ⚠️ 建议降权Power/Elo源(偏向市场赔率), 并触发模型重标定",
-  "target_rate": 0.6,
-  "target_source": "baseline_first3",
-  "n_batches": 10
- },
- "cusum_rps": {
-  "metric": "rps",
-  "available": false,
-  "interpretation": "数据不足(需≥3批有RPS的验证)"
- },
- "xg": {
-  "available": true,
-  "n": 4,
-  "nll": 0.854325,
-  "mae": 0.470296,
-  "bias": 0.103612,
-  "bias_neutral": 0.094502,
-  "bias_home": 0.298265,
-  "bias_away": -0.091041,
-  "level_bias": 0.207224,
-  "tilt_bias": 0.389306,
-  "home_adv_mean": 1.0555,
-  "rps": 0.121872,
-  "lam_mean_home": 1.5483,
-  "lam_mean_away": 1.159,
-  "lam_mean_home_neutral": 1.4659,
-  "lam_mean_away_neutral": 1.2231,
-  "goals_mean_home": 1.25,
-  "goals_mean_away": 1.25,
-  "real_n": 0,
-  "proxy_n": 4,
-  "real_share": 0.0,
-  "missing": 0,
-  "by_league": {
-   "葡超": {
-    "n": 3,
-    "nll": 0.7714,
-    "mae": 0.4777,
-    "rps": 0.107
-   },
-   "澳超": {
+  "calibration": {
     "n": 1,
-    "nll": 1.103,
-    "mae": 0.4481,
-    "rps": 0.1665
-   }
+    "ece": 0.45,
+    "ece_adaptive": 0.45,
+    "reliable": false,
+    "signal": false,
+    "tier_ece": 0.45,
+    "high_conf_gap": null,
+    "draw_gap": -0.27,
+    "slope": null,
+    "hl_p": null,
+    "recal_deploy": null,
+    "alerts": [
+      {
+        "level": "warning",
+        "message": "平局概率高估 27.0pp (预测27.0% vs 实际0.0%)"
+      }
+    ]
   },
-  "note": "xG 全为实际进球代理 (team_xg 无数据): overperformance/PPDA 两段修正未生效, 结果仅反映攻防口径"
- }
+  "cusum_hit": {
+    "cusum_pos": 0.6591,
+    "cusum_neg": -0.0704,
+    "drift_detected": true,
+    "drift_direction": "上升(准确率显著提高)",
+    "drift_point": "2026-12-27",
+    "control_limit": 0.6868,
+    "early_warning": false,
+    "consecutive_low": false,
+    "recommendation": "",
+    "interpretation": "检测到模型漂移: 上升(准确率显著提高), 起始点: 2026-12-27",
+    "target_rate": 0.4545,
+    "target_source": "baseline_first3",
+    "n_batches": 10
+  },
+  "cusum_rps": {
+    "metric": "rps",
+    "available": false,
+    "interpretation": "数据不足(需≥3批有RPS的验证)"
+  },
+  "xg": {
+    "available": true,
+    "n": 1,
+    "nll": 0.972826,
+    "mae": 0.686505,
+    "bias": -0.077589,
+    "bias_neutral": -0.087127,
+    "bias_home": 0.608916,
+    "bias_away": -0.764094,
+    "level_bias": -0.155178,
+    "tilt_bias": 1.37301,
+    "home_adv_mean": 1.072,
+    "rps": 0.355571,
+    "lam_mean_home": 1.6089,
+    "lam_mean_away": 1.2359,
+    "lam_mean_home_neutral": 1.5009,
+    "lam_mean_away_neutral": 1.3249,
+    "goals_mean_home": 1.0,
+    "goals_mean_away": 2.0,
+    "real_n": 0,
+    "proxy_n": 1,
+    "real_share": 0.0,
+    "missing": 0,
+    "by_league": {
+      "澳超": {
+        "n": 1,
+        "nll": 0.9728,
+        "mae": 0.6865,
+        "rps": 0.3556
+      }
+    },
+    "note": "xG 全为实际进球代理 (team_xg 无数据): overperformance/PPDA 两段修正未生效, 结果仅反映攻防口径"
+  }
 }

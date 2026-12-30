@@ -1,0 +1,17 @@
+{
+  "market": "CRS",
+  "version": "v1.0.0",
+  "created_at": "2026-12-30T17:50:18",
+  "files": [
+    {
+      "original_path": "predictions/sporttery_pools_calibration.json",
+      "backup_path": "predictions/candidates/crs/v1.0.0/rollback/sporttery_pools_calibration.json",
+      "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+    },
+    {
+      "original_path": "engine/markets.py",
+      "backup_path": "predictions/candidates/crs/v1.0.0/rollback/markets.py",
+      "sha256": "ba2260e4a5022183354c91bb105512937c1d0260db68233d33808b3bee64ba76"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "market": "HAFU",
+  "version": "v1.0.0",
+  "scope": "HAFU 9 格 胜胜..负负; C 档独立状态模型; 仅写 half_full.* / pools.hafu / ht_ft_transition",
+  "risk_level": "HIGH",
+  "status": "insufficient_data",
+  "isolation": {
+    "main_chain_files": [
+      "predictions/model_calibration.json",
+      "predictions/model_upgrades_params.json"
+    ],
+    "main_chain_sha256_before": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_sha256_after": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_unchanged": true,
+    "write_namespace": [
+      "half_full.*",
+      "pools.hafu",
+      "advanced_calibration.ht_ft_transition"
+    ],
+    "protected_markets": [
+      "HAD",
+      "HHAD"
+    ],
+    "forbidden_writes": [
+      "HAD.*",
+      "HHAD.*",
+      "TTG.*",
+      "CRS.*"
+    ],
+    "read_only_inputs": [
+      "P(i,j)",
+      "lambda_h",
+      "lambda_a"
+    ]
+  },
+  "rollback_ref": "predictions/candidates/hafu/v1.0.0/rollback.json",
+  "generated_at": "2026-12-30T17:49:54",
+  "gate_report": {
+    "status": "insufficient_data",
+    "verdict": "insufficient_data",
+    "promoted": false,
+    "reason": "全局半场真值为 0, 联赛 HT→FT 转移矩阵样本不足; 仅允许市场画像候选, 命中校准受控冻结",
+    "market_odds": {
+      "n_matches": 16302,
+      "n_valid": 16302,
+      "cut": "2026-12-11",
+      "n_holdout_half_truth": 66,
+      "n_holdout_judgeable": 40,
+      "diagnostic_avg_probs_logloss": 2.231974
+    },
+    "blocks": {
+      "global_history_half_truth_ge_1000": {
+        "required": 1000,
+        "actual": 0,
+        "passed": false,
+        "detail": "historical_odds.db 仅有全场比分, 无半场真值"
+      },
+      "verify_half_truth_ge_400": {
+        "required": 400,
+        "actual": 420,
+        "passed": true
+      },
+      "holdout_half_truth_ge_100": {
+        "required": 100,
+        "actual": 66,
+        "passed": false
+      },
+      "holdout_judgeable_ge_100": {
+        "required": 100,
+        "actual": 40,
+        "passed": false
+      },
+      "league_transition_n_ge_100": {
+        "required": 100,
+        "actual": 0,
+        "passed": false,
+        "detail": "无半场真值序列, 无法拟合联赛 HT→FT 转移矩阵"
+      }
+    },
+    "gates": {
+      "global_history_half_truth_ge_1000": false,
+      "verify_half_truth_ge_400": true,
+      "holdout_half_truth_ge_100": false,
+      "holdout_judgeable_ge_100": false,
+      "league_transition_n_ge_100": false
+    },
+    "non_blocking": true,
+    "must_not_block": [
+      "TTG",
+      "CRS"
+    ]
+  }
+}

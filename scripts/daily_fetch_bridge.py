@@ -119,6 +119,9 @@ def _execute(args, py):
     #     晋升生产参数; 非到期日直接跳过, 失败也不阻断取数与部署。
     run([py, str(ROOT / 'scripts' / 'calibration_cycle.py'), '--run'], '校准周期门控评估')
 
+    # 4.8 收尾: 同步全库 Parquet 湖仓, 保证日更后湖仓立即新鲜 (失败不阻断推送)
+    run([py, str(ROOT / 'scripts' / 'lake_all.py'), '--export'], '同步全库 Parquet 湖仓')
+
     # 5. 推送白名单数据到 main → 触发 GitHub Actions 自动部署
     cmd = [py, str(ROOT / 'scripts' / 'publish_site.py')]
     if args.dry_run:

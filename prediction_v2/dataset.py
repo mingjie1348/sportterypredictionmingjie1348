@@ -262,8 +262,8 @@ def build_dataset(db_path, markets=('HAD', 'HHAD'), *, strict_xg_asof=False,
     """构建历史样本; 返回 Dataset。数据库始终只读。"""
     if not os.path.isfile(db_path):
         raise FileNotFoundError(db_path)
-    uri = 'file:' + os.path.abspath(db_path).replace('\\', '/') + '?mode=ro&immutable=1'
-    conn = sqlite3.connect(uri, uri=True)
+    from storage.sqlite import connect as _db_connect
+    conn = _db_connect(db_path, read_only=True)
     conn.row_factory = sqlite3.Row
     try:
         snapshot_schema_evidence = _snapshot_schema_evidence(conn)

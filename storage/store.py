@@ -148,6 +148,8 @@ _VERIFY_DETAIL_FIELD_MAP = {
     'hadHit': 'had_hit', 'hhadHit': 'hhad_hit', 'scoreHit': 'score_hit',
     'rps': 'rps', 'primaryHit': 'primary_hit',
     'goalLine': 'goal_line', 'tg': 'total_goals',
+    'hh': 'half_home', 'ah': 'half_away',
+    'predHf': 'pred_hf', 'actualHf': 'actual_hf', 'hfHit': 'hf_hit',
 }
 _VERIFY_STATS_FIELD_MAP = {
     'date': 'verify_date', 'total': 'total', 'has_pred': 'has_pred',
@@ -251,12 +253,18 @@ class PortalStore:
         try:
             with self.store.connection('regression', read_only=True,
                                        row_factory=sqlite3.Row) as conn:
+                vh_cols = {r[1] for r in conn.execute('PRAGMA table_info(verify_history)')}
+                hafu_cols = {c: c in vh_cols for c in
+                             ('half_home', 'half_away', 'pred_hf_combo', 'actual_hf', 'hf_hit')}
+                hafu_select = ', '.join(c for c, ok in hafu_cols.items() if ok)
                 vd = []
                 for r in conn.execute(
                         'SELECT pred_file, match_key, verify_date, match_date, '
                         'had_result, hhad_result, home_score, away_score, had_hit, '
                         'hhad_hit, score_hit, rps_score, '
-                        'primary_hit, goal_line, total_goals FROM verify_history '
+                        'primary_hit, goal_line, total_goals'
+                        + (', ' + hafu_select if hafu_select else '') +
+                        ' FROM verify_history '
                         "WHERE pred_file IS NOT NULL AND pred_file != '无'"):
                     vd.append({
                         'pf': _text(r['pred_file'], 80), 'mk': _text(r['match_key'], 24),
@@ -269,6 +277,13 @@ class PortalStore:
                         'rps': _num(r['rps_score'], 4),
                         'primaryHit': _num(r['primary_hit'], 0),
                         'goalLine': _text(r['goal_line'], 12), 'tg': _num(r['total_goals'], 0),
+                        'hh': _num(r['half_home'], 0) if hafu_cols['half_home'] else None,
+                        'ah': _num(r['half_away'], 0) if hafu_cols['half_away'] else None,
+                        'predHf': (_text(r['pred_hf_combo'], 8)
+                                   if hafu_cols['pred_hf_combo'] else ''),
+                        'actualHf': (_text(r['actual_hf'], 8)
+                                     if hafu_cols['actual_hf'] else ''),
+                        'hfHit': _num(r['hf_hit'], 0) if hafu_cols['hf_hit'] else None,
                     })
                 if vd:
                     # 云端 CI 无历史 regression.db, 每次只产出当天验证结果; 与既有
@@ -356,6 +371,7 @@ class PortalStore:
                 initial = res.get('initial') if isinstance(res.get('initial'), dict) else None
                 intent = (res.get('bookmaker_intent')
                           if isinstance(res.get('bookmaker_intent'), dict) else None)
+                hf = res.get('half_full') if isinstance(res.get('half_full'), dict) else {}
                 match_rows.append((
                     m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
                     _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
@@ -372,6 +388,10 @@ class PortalStore:
                     json.dumps(initial, ensure_ascii=False) if initial else None,
                     json.dumps(intent, ensure_ascii=False) if intent else None,
                     _text(res.get('market_gl_source'), 48),
+                    _text(hf.get('main'), 40), _text(hf.get('top3'), 120),
+                    1 if hf.get('market_used') else 0,
+                    1 if hf.get('transition_used') else 0,
+                    _text(hf.get('ht_ratio_source'), 24),
                 ))
             mdates = sorted(dates)
             batch_rows.append((
@@ -386,8 +406,9 @@ class PortalStore:
             'INSERT OR REPLACE INTO matches(batch_id,no,league,home,away,match_time,'
             'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,hhad_conf,'
             'top3,wdl,main_dir,total_expected,ou,agreement,difficulty,dq,'
-            'initial,intent,market_gl_source) '
-            'VALUES(' + ','.join(['?'] * 26) + ')', match_rows)
+            'initial,intent,market_gl_source,'
+            'hf_main,hf_top3,hf_market_used,hf_transition_used,hf_ht_ratio_source) '
+            'VALUES(' + ','.join(['?'] * 31) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_v2(self, conn):
@@ -520,6 +541,10 @@ class PortalStore:
                             'primaryHit': v['primary_hit'],
                             'goalLine': v['goal_line'], 'tg': v['total_goals'],
                             'vd': v['verify_date'],
+                            'hh': v.get('half_home'), 'ah': v.get('half_away'),
+                            'hfPred': v.get('pred_hf') or '',
+                            'hfActual': v.get('actual_hf') or '',
+                            'hfHit': v.get('hf_hit'),
                         }
                     try:
                         top3 = json.loads(m['top3']) if m['top3'] else []
@@ -543,6 +568,14 @@ class PortalStore:
                         'intent': _json_or_none(m['intent'] if 'intent' in cols else None),
                         'marketGlSource': (m['market_gl_source']
                                            if 'market_gl_source' in cols else None),
+                        'hfMain': (m['hf_main'] if 'hf_main' in cols else None),
+                        'hfTop3': (m['hf_top3'] if 'hf_top3' in cols else None),
+                        'hfMarketUsed': (bool(m['hf_market_used'])
+                                         if 'hf_market_used' in cols else None),
+                        'hfTransitionUsed': (bool(m['hf_transition_used'])
+                                             if 'hf_transition_used' in cols else None),
+                        'hfHtRatioSource': (m['hf_ht_ratio_source']
+                                            if 'hf_ht_ratio_source' in cols else None),
                         'verify': verify,
                     })
                 vms = [x['verify'] for x in ms if x['verify']]
@@ -555,7 +588,7 @@ class PortalStore:
                 backtest = {
                     'verified': len(vms), 'total': len(ms),
                     'hadRate': _rate('hadHit'), 'hhadRate': _rate('hhadHit'),
-                    'scoreRate': _rate('scoreHit'),
+                    'scoreRate': _rate('scoreHit'), 'hfRate': _rate('hfHit'),
                     'avgRps': round(sum(rpss) / len(rpss), 4) if rpss else None,
                     'hits': sum(1 for v in vms if (v.get('hadHit') or 0) >= 1),
                 }

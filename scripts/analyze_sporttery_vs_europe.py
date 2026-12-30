@@ -14,6 +14,7 @@ import json
 import sqlite3
 from datetime import datetime
 from collections import defaultdict
+from storage.sqlite import connect as _db_connect
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
@@ -25,7 +26,7 @@ def log(msg):
 
 
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH, read_only=True)
     conn.row_factory = sqlite3.Row
     return conn
 

@@ -355,37 +355,38 @@ def save_results(results, start=None, end=None, min_discordant=10):
     缺失值一律写 NULL, 不用 0/均值兜底。
     """
     p = db_path()
-    conn = sqlite3.connect(p)
+    from storage.sqlite import connect as _connect, transaction as _transaction
+    conn = _connect(p)
     try:
         conn.executescript(_MCN_SCHEMA)
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
         rows = 0
-        for r in results:
-            vals = (now, r['base'], r['alt'], start or '', end or '', min_discordant,
-                    r.get('correction') or 'none', r['n_paired'], r['a'], r['b'], r['c'],
-                    r['d'], r['discordant'], r['p'], r['method'], r.get('diff'),
-                    r.get('diff_ci_low'), r.get('diff_ci_high'), r.get('odds_ratio'),
-                    r.get('or_ci_low'), r.get('or_ci_high'), r.get('or_note'),
-                    r.get('p_adjusted'), int(bool(r['significant'])),
-                    int(bool(r.get('significant_adjusted'))), int(bool(r['insufficient'])),
-                    r['direction'], r['verdict'])
-            conn.execute(
-                f"INSERT INTO mcnemar_results({_MCN_COLS}) "
-                f"VALUES({', '.join(['?'] * len(vals))}) "
-                "ON CONFLICT(base, alt, range_start, range_end, min_discordant, correction) "
-                "DO UPDATE SET computed_at=excluded.computed_at, n_paired=excluded.n_paired, "
-                "a=excluded.a, b=excluded.b, c=excluded.c, d=excluded.d, "
-                "discordant=excluded.discordant, p_value=excluded.p_value, "
-                "method=excluded.method, diff=excluded.diff, diff_ci_low=excluded.diff_ci_low, "
-                "diff_ci_high=excluded.diff_ci_high, odds_ratio=excluded.odds_ratio, "
-                "or_ci_low=excluded.or_ci_low, or_ci_high=excluded.or_ci_high, "
-                "or_note=excluded.or_note, p_adjusted=excluded.p_adjusted, "
-                "significant=excluded.significant, "
-                "significant_adjusted=excluded.significant_adjusted, "
-                "insufficient=excluded.insufficient, direction=excluded.direction, "
-                "verdict=excluded.verdict", vals)
-            rows += 1
-        conn.commit()
+        with _transaction(conn, immediate=True):
+            for r in results:
+                vals = (now, r['base'], r['alt'], start or '', end or '', min_discordant,
+                        r.get('correction') or 'none', r['n_paired'], r['a'], r['b'], r['c'],
+                        r['d'], r['discordant'], r['p'], r['method'], r.get('diff'),
+                        r.get('diff_ci_low'), r.get('diff_ci_high'), r.get('odds_ratio'),
+                        r.get('or_ci_low'), r.get('or_ci_high'), r.get('or_note'),
+                        r.get('p_adjusted'), int(bool(r['significant'])),
+                        int(bool(r.get('significant_adjusted'))), int(bool(r['insufficient'])),
+                        r['direction'], r['verdict'])
+                conn.execute(
+                    f"INSERT INTO mcnemar_results({_MCN_COLS}) "
+                    f"VALUES({', '.join(['?'] * len(vals))}) "
+                    "ON CONFLICT(base, alt, range_start, range_end, min_discordant, correction) "
+                    "DO UPDATE SET computed_at=excluded.computed_at, n_paired=excluded.n_paired, "
+                    "a=excluded.a, b=excluded.b, c=excluded.c, d=excluded.d, "
+                    "discordant=excluded.discordant, p_value=excluded.p_value, "
+                    "method=excluded.method, diff=excluded.diff, diff_ci_low=excluded.diff_ci_low, "
+                    "diff_ci_high=excluded.diff_ci_high, odds_ratio=excluded.odds_ratio, "
+                    "or_ci_low=excluded.or_ci_low, or_ci_high=excluded.or_ci_high, "
+                    "or_note=excluded.or_note, p_adjusted=excluded.p_adjusted, "
+                    "significant=excluded.significant, "
+                    "significant_adjusted=excluded.significant_adjusted, "
+                    "insufficient=excluded.insufficient, direction=excluded.direction, "
+                    "verdict=excluded.verdict", vals)
+                rows += 1
         return rows
     finally:
         conn.close()

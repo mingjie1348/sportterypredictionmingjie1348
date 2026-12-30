@@ -35,6 +35,7 @@ from pathlib import Path
 from domain.rules import MIN_SAMPLES
 from storage.json_store import atomic_write_json
 from verification.db_utils import latest_verified_history_filter
+from storage.sqlite import connect as _db_connect
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
@@ -447,7 +448,7 @@ def _load_historical_games(db_path=HISTORICAL_ODDS_DB):
         return []
     conn = None
     try:
-        conn = sqlite3.connect(db_path)
+        conn = _db_connect(db_path, read_only=True)
         rows = conn.execute(
             "SELECT home_team, away_team, home_score, away_score, match_date "
             "FROM historical_matches "

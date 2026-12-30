@@ -47,8 +47,8 @@ MIN_EFFECT = 0.005
 
 
 def connect_ro(path):
-    uri = 'file:%s?mode=ro&immutable=1' % path.replace('\\', '/')
-    return sqlite3.connect(uri, uri=True)
+    from storage.sqlite import connect as _db_connect
+    return _db_connect(path, read_only=True)
 
 
 def load_rows(conn):

@@ -7,6 +7,7 @@ D: 混合融合 (P9) + JS散度一致性 (P10)
 指标: Brier / LogLoss / 准确率 / 平局概率均值(校准) — 与实际平局率24.7%对比
 """
 import sqlite3, math, os
+from storage.sqlite import connect as _db_connect
 
 DB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'predictions', 'historical_odds.db')
 BASE_W = [1.5, 0.8, 1.2, 1.0]  # market, power, poisson, elo
@@ -66,7 +67,7 @@ def logloss(pred, actual_idx):
 
 
 def main():
-    conn = sqlite3.connect(DB)
+    conn = _db_connect(DB, read_only=True)
     c = conn.cursor()
     c.execute('''SELECT market_p_w,market_p_d,market_p_l, power_p_w,power_p_d,power_p_l,
                         poisson_p_w,poisson_p_d,poisson_p_l, elo_p_w,elo_p_d,elo_p_l, result

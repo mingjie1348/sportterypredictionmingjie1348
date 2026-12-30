@@ -1,0 +1,65 @@
+{
+  "market": "TTG",
+  "version": "v1.0.0",
+  "scope": "TTG 8 类 0球..6球/7+球; A 档纯投影; 仅写 total_goals.* 与 pools.ttg",
+  "risk_level": "LOW",
+  "status": "PASS",
+  "isolation": {
+    "main_chain_files": [
+      "predictions/model_calibration.json",
+      "predictions/model_upgrades_params.json"
+    ],
+    "main_chain_sha256_before": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_sha256_after": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_unchanged": true,
+    "write_namespace": [
+      "total_goals.*",
+      "pools.ttg"
+    ],
+    "protected_markets": [
+      "HAD",
+      "HHAD"
+    ],
+    "forbidden_writes": [
+      "HAD.*",
+      "HHAD.*",
+      "CRS.*",
+      "HAFU.*"
+    ],
+    "read_only_inputs": [
+      "P(i,j)",
+      "lambda_h",
+      "lambda_a"
+    ]
+  },
+  "rollback_ref": "predictions/candidates/ttg/v1.0.0/rollback.json",
+  "generated_at": "2026-12-30T17:35:36",
+  "gate_report": {
+    "grid_size": 50,
+    "n_passing_gate": 0,
+    "holdout_n": 2042,
+    "baseline_logloss": 1.891446,
+    "baseline_rps": 0.133343,
+    "baseline_top1": 0.242409,
+    "check_parity": "PASS (200/200, max_delta=0.00e+00)",
+    "lake_parity": "PASS (5/5 loaders, max_delta=0)",
+    "inner_holdout_check": {
+      "inner_train_n": 9711,
+      "inner_holdout_n": 4518,
+      "inner_cut": "2025-07-22",
+      "baseline_logloss": 1.864782,
+      "candidate_logloss": 1.864782,
+      "logloss_drop": 0.0,
+      "same_direction": false
+    },
+    "verdict": "PASS",
+    "promoted": true,
+    "summary": "当前生产参数 0.45 已为严格区间 [0.50,0.85] 下留出集最优, 0/50 候选通过进一步晋升门控"
+  }
+}

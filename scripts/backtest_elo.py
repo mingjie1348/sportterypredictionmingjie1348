@@ -132,8 +132,8 @@ def main():
     ap.add_argument('--valid-from', default='2025-07-01')
     args = ap.parse_args()
 
-    uri = 'file:%s?mode=ro&immutable=1' % DB.replace('\\', '/')
-    c = sqlite3.connect(uri, uri=True)
+    from storage.sqlite import connect as _db_connect
+    c = _db_connect(DB, read_only=True)
     raw = c.execute('''
         SELECT match_date, league, home_team_id, home_team, away_team_id, away_team,
                home_score, away_score

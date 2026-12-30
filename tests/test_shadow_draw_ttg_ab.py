@@ -111,13 +111,18 @@ def _ttg_ab_row(xgc, model_actual):
 def test_ttg_xg_boost_default_matches_production(monkeypatch):
     monkeypatch.setattr(backtest_ttg, 'LEAGUE_R_N', {})
     row = {'league': 'Test', 'xgc': 0.30, 'depth': 8}
-    assert backtest_ttg.prod_f(row) == pytest.approx(0.586)
-    assert backtest_ttg.prod_f(row, 0.0) == pytest.approx(0.55)
-    assert backtest_ttg.prod_f(dict(row, xgc=1.0)) == pytest.approx(0.65)
-    production = compute_total_goals(
-        1.3, 1.3, ttg_odds={k: 2.0 for k in range(8)},
-        league='Test', xg_cv_quality=0.30)
-    assert production['fusion_weight'] == round(backtest_ttg.prod_f(row), 3)
+    # 生产基数 0.45 + 下限 0.50: 低质量 xG 的 boost 被下限吸收
+    assert backtest_ttg.prod_f(row) == pytest.approx(0.50)
+    assert backtest_ttg.prod_f(row, 0.0) == pytest.approx(0.50)
+    # 越过下限后代理 xG boost 才生效, 上限 0.10
+    assert backtest_ttg.prod_f(dict(row, xgc=0.60)) == pytest.approx(0.522)
+    assert backtest_ttg.prod_f(dict(row, xgc=1.0)) == pytest.approx(0.55)
+    for xgc in (0.30, 0.60, 1.0):
+        production = compute_total_goals(
+            1.3, 1.3, ttg_odds={k: 2.0 for k in range(8)},
+            league='Test', xg_cv_quality=xgc)
+        assert production['fusion_weight'] == round(
+            backtest_ttg.prod_f(dict(row, xgc=xgc)), 3)
 
 
 @pytest.mark.parametrize(('model_actual', 'verdict'), [
@@ -125,7 +130,8 @@ def test_ttg_xg_boost_default_matches_production(monkeypatch):
     (0.20, 'candidate_better_shadow_only'),
 ])
 def test_ttg_xg_boost_ab_is_shadow_only(model_actual, verdict):
-    rows = [_ttg_ab_row(xgc, model_actual) for xgc in (0.20, 0.25, 0.30)]
+    # xgc 需越过 0.50 下限阈值 (0.05/0.12), 否则 boost 被下限吸收导致零方差
+    rows = [_ttg_ab_row(xgc, model_actual) for xgc in (0.50, 0.60, 0.70)]
     report = backtest_ttg.xg_boost_ab(rows, min_pairs=2, bootstrap=100)
 
     assert report['n'] == 3

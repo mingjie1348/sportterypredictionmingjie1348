@@ -11,11 +11,12 @@
 import os, sqlite3, math
 from collections import defaultdict, deque
 from datetime import date
+from storage.sqlite import connect as _db_connect
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(ROOT, "predictions", "historical_odds.db")
 SIX = ("英超", "英冠", "西甲", "意甲", "德甲", "法甲")
-c = sqlite3.connect(DB)
+c = _db_connect(DB, read_only=True)
 rows = c.execute("""SELECT match_date, league, home_team, away_team, home_score, away_score
                     FROM historical_matches WHERE is_result=1 AND home_score IS NOT NULL
                     ORDER BY match_date, id""").fetchall()

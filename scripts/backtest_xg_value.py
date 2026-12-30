@@ -40,8 +40,8 @@ MAXG = 12
 
 
 def conn_ro():
-    uri = 'file:%s?mode=ro&immutable=1' % DB.replace('\\', '/')
-    return sqlite3.connect(uri, uri=True)
+    from storage.sqlite import connect as _db_connect
+    return _db_connect(DB, read_only=True)
 
 
 def load_matches(c):

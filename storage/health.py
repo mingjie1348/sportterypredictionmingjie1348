@@ -289,8 +289,18 @@ def run_health(workspace, *, full: bool = False, restore_check: bool = False,
     backup = inspect_backups(root / 'predictions' / 'backups',
                              max_age_hours=backup_max_age_hours,
                              restore_check=restore_check, full=full)
+    from storage.lake.observability import load_observability
+    lake_obs = load_observability(root)
     failed = sum(item['status'] == 'fail' for item in databases) + (backup['status'] == 'fail')
     warned = sum(item['status'] == 'warn' for item in databases) + (backup['status'] == 'warn')
+    lake_warnings = []
+    if lake_obs['counters']['stale_count']:
+        lake_warnings.append('湖仓 STALE 次数=%d' % lake_obs['counters']['stale_count'])
+    if lake_obs['counters']['validation_fail_count']:
+        lake_warnings.append('湖仓校验失败次数=%d'
+                             % lake_obs['counters']['validation_fail_count'])
+    if lake_warnings:
+        warned += 1
     return {
         'schema': 'storage.health.v3',
         'generated_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -309,4 +319,10 @@ def run_health(workspace, *, full: bool = False, restore_check: bool = False,
                     'backup_status': backup['status']},
         'databases': databases,
         'backup': backup,
+        'lake_observability': {
+            'counters': lake_obs['counters'],
+            'timings': lake_obs['timings'],
+            'updated_at': lake_obs['updated_at'],
+            'warnings': lake_warnings,
+        },
     }

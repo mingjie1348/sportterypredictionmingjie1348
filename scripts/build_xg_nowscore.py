@@ -210,7 +210,8 @@ def main():
     ap.add_argument('--no-backup', action='store_true')
     args = ap.parse_args()
 
-    conn = sqlite3.connect(args.db)
+    from storage.sqlite import connect as _connect
+    conn = _connect(args.db, read_only=args.dry_run)
     done = {}
 
     # 1) 射门模型: 五大联赛训练, 不在欧战自拟合

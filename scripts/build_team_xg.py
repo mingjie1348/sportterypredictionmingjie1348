@@ -239,8 +239,8 @@ def build_name_map(fd_rows, db_rows):
 
 
 def connect_ro(path):
-    uri = 'file:%s?mode=ro' % os.path.abspath(path).replace('\\', '/')
-    return sqlite3.connect(uri, uri=True)
+    from storage.sqlite import connect as _connect
+    return _connect(path, read_only=True)
 
 
 def print_mapping_gate(issues):
@@ -275,7 +275,8 @@ def main(argv=None):
     print(f'[team_xg] 库={args.db}')
     print(f'[team_xg] 赛季={seasons} 训练季={sorted(train)}')
 
-    conn = connect_ro(args.db) if args.dry_run else sqlite3.connect(args.db)
+    from storage.sqlite import connect as _connect
+    conn = connect_ro(args.db) if args.dry_run else _connect(args.db)
     has_history = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_matches'"
     ).fetchone()

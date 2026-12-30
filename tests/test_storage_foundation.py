@@ -81,12 +81,12 @@ def test_migrate_applies_portal_migrations_with_ledger(tmp_path):
     db = tmp_path / 'portal.db'
     conn = sqlite3.connect(str(db))
     done = migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
-    assert done == [1, 2, 3, 4, 5, 6]
+    assert done == list(range(1, schema.PORTAL_SCHEMA_VERSION + 1))
     rows = conn.execute(
         'SELECT domain,version,name,checksum FROM schema_migrations ORDER BY version').fetchall()
-    assert [r[1] for r in rows] == [1, 2, 3, 4, 5, 6]
+    assert [r[1] for r in rows] == list(range(1, schema.PORTAL_SCHEMA_VERSION + 1))
     assert all(r[0] == 'portal' for r in rows)
-    assert conn.execute('PRAGMA user_version').fetchone()[0] == 6
+    assert conn.execute('PRAGMA user_version').fetchone()[0] == schema.PORTAL_SCHEMA_VERSION
     for t in PORTAL_TABLES:
         assert conn.execute(f'SELECT count(*) FROM {t}').fetchone()[0] == 0
     # 幂等: 二次应用无新增
@@ -326,8 +326,46 @@ def test_read_payload_falls_back_to_same_match_verification(tmp_path):
     assert m['verify']['hadResult'] == '胜'
 
 
+def test_portal_hafu_prediction_and_verification_in_payload(tmp_path):
+    """v7: 半全场预测主推/Top3 与半场比分/半全场赛果/命中应进入页面 payload。"""
+    lay = get_layout(tmp_path)
+    lay.predictions.mkdir(parents=True, exist_ok=True)
+    s = Store(lay)
+    s.write_json('predictions/pred_20261223_周二.json', {
+        'saved_at': '2026-12-22 15:28:15',
+        'meta': {'周二001': {'home': '甲队', 'away': '乙队', 'league': '测试联',
+                             'match_date': '2026-12-23'}},
+        'results': {'周二001': {
+            'HAD': {'dir': '胜', 'odds': 1.60, 'p': '60%/23%/17%', 'conf': '★★★'},
+            'half_full': {'main': '胜胜(42.8%)', 'top3': '胜胜:42.8 平胜:19.4 平平:14.1',
+                          'recalibrated': False, 'market_used': True,
+                          'transition_used': False, 'ht_ratio_source': 'team'},
+        }},
+    })
+    s.write_json('predictions/verify_details_snapshot.json', {'rows': [
+        {'pf': 'pred_20261223_周二.json', 'mk': '周二001', 'vd': '2026-12-23',
+         'md': '2026-12-23', 'hadResult': '胜', 'hhadResult': '让胜',
+         'hs': 3, 'as': 1, 'hadHit': 1, 'hhadHit': 1, 'scoreHit': 0,
+         'rps': 0.2, 'primaryHit': 1, 'goalLine': '-1', 'tg': 4,
+         'hh': 2, 'ah': 0, 'predHf': '胜胜', 'actualHf': '胜胜', 'hfHit': 1},
+    ]})
+    s.write_json('predictions/verify_stats_snapshot.json', {'rows': []})
+    s.portal.build(export=False)
+    p = s.portal.read_payload()
+    assert p['db']['schema_version'] == str(schema.PORTAL_SCHEMA_VERSION)
+    m = p['batches'][0]['matches'][0]
+    assert m['hfMain'] == '胜胜(42.8%)'
+    assert m['hfTop3'] == '胜胜:42.8 平胜:19.4 平平:14.1'
+    assert m['hfMarketUsed'] is True and m['hfTransitionUsed'] is False
+    assert m['hfHtRatioSource'] == 'team'
+    v = m['verify']
+    assert v['hh'] == 2 and v['ah'] == 0
+    assert v['hfPred'] == '胜胜' and v['hfActual'] == '胜胜' and v['hfHit'] == 1
+    assert p['batches'][0]['backtest']['hfRate'] == 100.0
+
+
 def test_build_site_responsive_assets(tmp_path):
-    """站点应输出手机端自适应样式与逐场卡片化明细, 且保留桌面 15 列表格。"""
+    """站点应输出手机端自适应样式与逐场卡片化明细, 且保留桌面 16 列表格。"""
     from scripts.build_site import render_index, write_assets
 
     write_assets(tmp_path)
@@ -340,8 +378,11 @@ def test_build_site_responsive_assets(tmp_path):
                   'env(safe-area-inset-bottom'):
         assert token in css, token
     for token in ('<tbody class="match-body">', 'class="m-head"',
-                  'data-label="', "'it-strong'", "'it-fade'"):
+                  'data-label="', "'it-strong'", "'it-fade'",
+                  '半全场', 'hf-row', 'c-hafu', 'hfPred', 'hfResult', '半全场命中率'):
         assert token in js, token
+    for token in ('.c-hafu', '.hf-row', 'repeat(6'):
+        assert token in css, token
 
     payload = {
         'siteName': '测试中心', 'generatedAt': '2026-12-23 00:00 UTC',
@@ -353,3 +394,38 @@ def test_build_site_responsive_assets(tmp_path):
     doc = (tmp_path / 'index.html').read_text(encoding='utf-8')
     assert 'name="viewport" content="width=device-width,initial-scale=1"' in doc
     assert 'assets/style.css' in doc and 'assets/app.js' in doc
+
+
+def test_p01_connection_modes_and_immutable(tmp_path):
+    """P0-1: 活跃库 WAL/NORMAL/busy_timeout, 只读 mode=ro, 归档 immutable=1。"""
+    import sqlite3
+    from storage.sqlite import connect, is_frozen_archive, read_only_uri
+
+    active = tmp_path / 'active.db'
+    c = connect(active)
+    assert c.execute('PRAGMA journal_mode').fetchone()[0].lower() == 'wal'
+    assert c.execute('PRAGMA synchronous').fetchone()[0] == 1
+    assert c.execute('PRAGMA busy_timeout').fetchone()[0] > 0
+    c.execute('CREATE TABLE t (id INTEGER)')
+    c.execute('INSERT INTO t VALUES (1)')
+    c.commit()
+    c.close()
+
+    ro = connect(active, read_only=True)
+    assert ro.execute('SELECT id FROM t').fetchall() == [(1,)]
+    ro.close()
+
+    assert 'immutable=1' not in read_only_uri(active)
+    assert 'immutable=1' in read_only_uri(active, immutable=True)
+    with pytest.raises(ValueError):
+        connect(active, immutable=True)
+
+    frozen = tmp_path / 'baseline' / '20261105' / 'regression.db'
+    frozen.parent.mkdir(parents=True)
+    sqlite3.connect(frozen).close()
+    assert is_frozen_archive(frozen, root=tmp_path)
+    arc = connect(frozen, read_only=True,
+                  immutable=is_frozen_archive(frozen, root=tmp_path))
+    with pytest.raises(sqlite3.OperationalError):
+        arc.execute('CREATE TABLE nope (x INTEGER)')
+    arc.close()

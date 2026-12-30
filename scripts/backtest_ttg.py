@@ -76,7 +76,8 @@ LEAGUE_HOME_ADV_DEFAULT = {
 # 数据装载
 # ============================================================
 def _ro(path):
-    return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro&immutable=1', uri=True)
+    from storage.sqlite import connect as _db_connect
+    return _db_connect(path, read_only=True)
 
 
 def _query(sql, params=()):
@@ -580,7 +581,8 @@ def load_ou_lines():
                      'predictions', 'historical_odds.db')
     out = {}
     try:
-        conn = sqlite3.connect(f'file:{p}?mode=ro', uri=True)
+        from storage.sqlite import connect as _db_connect
+        conn = _db_connect(p, read_only=True)
         for d, h, a, gl in conn.execute(
                 "SELECT match_date, home_team, away_team, goal_line "
                 "FROM odds_change_history WHERE odds_type='ou'"):
@@ -621,7 +623,7 @@ def prod_f(r, xg_boost_coefficient=0.12):
     _r_n = LEAGUE_R_N.get(r['league'], 0)
     rsb = 0.05 if _r_n >= 100 else (0.03 if _r_n >= 50 else 0.0)
     pen = 0.05 if r.get('depth', 8) < 7 else 0.0
-    return min(0.85, max(0.50, 0.55 + xg_boost + rsb - pen))
+    return min(0.85, max(0.50, 0.45 + xg_boost + rsb - pen))
 
 
 def parity_check(rows, ttg_raw, pools_calib, league_pat):

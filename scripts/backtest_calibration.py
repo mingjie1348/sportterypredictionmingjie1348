@@ -15,6 +15,7 @@ import json
 import math
 import os
 from collections import defaultdict
+from storage.sqlite import connect as _db_connect
 
 # ============================================================
 # 加载校准数据 (路径通用: SPORTTERY_WORKSPACE 或脚本所在目录)
@@ -199,7 +200,7 @@ def calibrate_odds_change_signal(probs, init_odds, final_odds):
 # ============================================================
 def load_matches():
     """加载所有有赛果+HAD赔率的比赛"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH, read_only=True)
     c = conn.cursor()
     
     c.execute('''SELECT id, league, home_team, away_team, result,

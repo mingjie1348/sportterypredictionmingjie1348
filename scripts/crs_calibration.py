@@ -29,11 +29,15 @@ from engine.matrix import compute_dc_matrix  # noqa: E402
 from engine.math import shin_method  # noqa: E402
 import market_release_common as mrc  # noqa: E402
 
-VERSION = 'v1.0.0'
+VERSION = 'v1.1.0'
 W_GRID = [0.30, 0.40, 0.50, 0.60, 0.70]
 BIAS_SCALE_GRID = [0.0, 0.5, 1.0]
 PROD_W = 0.50
 PROD_BIAS_SCALE = 0.0
+CATEGORIES = ('主胜', '平局', '客胜')
+# 相对修正幅度上限: 平局独立放宽, 其余保持 <=3%
+BIAS_CAP = {'主胜': 0.03, '平局': 0.12, '客胜': 0.03}
+BIAS_SHRINK_K = 50.0
 OTHER_KEYS = ['s-1sh', 's-1sd', 's-1sa']
 OTHER_LABELS = {'s-1sh': '其他主胜', 's-1sd': '其他平局', 's-1sa': '其他客胜'}
 CATEGORY_OF = {'其他主胜': '主胜', '其他平局': '平局', '其他客胜': '客胜'}
@@ -144,7 +148,7 @@ def fuse_crs(p, mkt, w, cat_bias=None):
     if cat_bias:
         for cat, delta in cat_bias.items():
             for k in new:
-                if CATEGORY_OF.get(k) == cat:
+                if cat_of_key(k) == cat:
                     new[k] *= max(0.1, 1.0 + delta)
     tot = sum(new.values())
     if tot <= 0:
@@ -154,24 +158,36 @@ def fuse_crs(p, mkt, w, cat_bias=None):
     return new
 
 
-def fit_category_bias(rows, scale):
-    """按主胜/平局/客胜三类实际频率 vs 市场隐含偏差拟合, 收缩 n/(n+50), 单类<=3pp。"""
-    if scale <= 0:
+def fit_fused_category_bias(rows, w, scale, keys=None):
+    """按三类「融合后模型概率 vs 实际频率」拟合相对乘子修正。
+
+    修复原 fit_category_bias 两处缺陷:
+      1. 原实现只在 r['cat'] 单一类别上累加, 使 act/n=1.0, 三类全顶到上限;
+      2. 原实现以市场隐含概率为基准, 且把绝对概率差当作相对乘子使用,
+         无法修正融合分布的系统性平局低估。
+    现对每行融合分布的所有三类累加预测质量与实际指示, 并拟合 (act-pred)/pred,
+    收缩 n/(n+BIAS_SHRINK_K), 平局允许独立修正幅度 BIAS_CAP['平局']。
+    """
+    if scale <= 0 or not rows:
         return {}
-    agg = {'主胜': [0.0, 0.0, 0], '平局': [0.0, 0.0, 0], '客胜': [0.0, 0.0, 0]}
+    agg = {c: [0.0, 0.0, 0] for c in CATEGORIES}
     for r in rows:
-        cat = r['cat']
-        if cat in agg:
-            agg[cat][0] += r['actual'][cat]
-            agg[cat][1] += r['mkt_cat'][cat]
-            agg[cat][2] += 1
-    out = {}
-    for cat, (act, imp, n) in agg.items():
-        if n == 0:
+        p = fuse_crs(r['model'], r['mkt'], w, None)
+        if p is None:
             continue
-        bias = (act / n) - (imp / n)
-        shrunk = bias * n / (n + 50.0) * scale
-        out[cat] = round(max(-0.03, min(0.03, shrunk)), 6)
+        for c in CATEGORIES:
+            agg[c][0] += sum(v for k, v in p.items() if cat_of_key(k) == c)
+            agg[c][1] += r['actual'][c]
+            agg[c][2] += 1
+    out = {}
+    for cat, (pred, act, n) in agg.items():
+        if n == 0 or pred <= 0:
+            continue
+        rel = (act / n) - (pred / n)
+        rel /= max(pred / n, 1e-6)
+        shrunk = rel * n / (n + BIAS_SHRINK_K) * scale
+        cap = BIAS_CAP[cat]
+        out[cat] = round(max(-cap, min(cap, shrunk)), 6)
     return out
 
 
@@ -315,13 +331,13 @@ def main():
     print(f'[CRS] 有效样本 {len(data)}, 训练 {len(train)}, 留出 {len(valid)} (cut={cut}), 桶数 {len(keys)}',
           file=sys.stderr)
 
-    base_bias = fit_category_bias(train, PROD_BIAS_SCALE)
+    base_bias = fit_fused_category_bias(train, PROD_W, PROD_BIAS_SCALE, keys)
     base_per = eval_rows(valid, PROD_W, base_bias, keys)
     base_sum = summarize(base_per)
     results = []
     for w in W_GRID:
         for bs in BIAS_SCALE_GRID:
-            cb = fit_category_bias(train, bs)
+            cb = fit_fused_category_bias(train, w, bs, keys)
             per = eval_rows(valid, w, cb, keys)
             s = summarize(per)
             ll_drop = base_sum['crs_logloss'] - s['crs_logloss']
@@ -350,13 +366,18 @@ def main():
     passing = [r for r in results if r['gate']['passed']]
     best = passing[0] if passing else results[0]
 
-    # 内层训练留出复核
+    # 内层训练留出复核 (偏差参数仅在 inner_train 上拟合, 禁止内层留出泄漏)
     t_dates = sorted({x['date'] for x in train})
     t_cut = t_dates[int(len(t_dates) * 0.75)]
+    inner_train = [x for x in train if x['date'] < t_cut]
     inner = [x for x in train if x['date'] >= t_cut]
-    inner_base = summarize(eval_rows(inner, PROD_W, base_bias, keys))
-    inner_cand = summarize(eval_rows(inner, best['w_crs_market'],
-                                     fit_category_bias(train, best['category_bias_scale']), keys))
+    inner_base = summarize(eval_rows(inner, PROD_W,
+                                     fit_fused_category_bias(inner_train, PROD_W,
+                                                             PROD_BIAS_SCALE, keys), keys))
+    inner_cand = summarize(eval_rows(
+        inner, best['w_crs_market'],
+        fit_fused_category_bias(inner_train, best['w_crs_market'],
+                                best['category_bias_scale'], keys), keys))
     inner_check = {
         'inner_holdout_n': inner_base.get('n', 0),
         'baseline_logloss': inner_base.get('crs_logloss'),
@@ -372,6 +393,9 @@ def main():
         'other_total': 'auto_3_buckets',
         'category_bias': best['category_bias'],
         'category_bias_scale': best['category_bias_scale'],
+        'category_bias_fit_source': 'fused_vs_actual',
+        'category_bias_shrink_k': BIAS_SHRINK_K,
+        'category_bias_cap': BIAS_CAP,
         'league_shrink_k': 50,
         'top_k': [3, 5],
         'bucket_count': len(keys),

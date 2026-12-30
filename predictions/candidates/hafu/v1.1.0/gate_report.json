@@ -1,0 +1,932 @@
+{
+  "market": "HAFU",
+  "version": "v1.1.0",
+  "scope": "HAFU 9 格 胜胜..负负; C 档独立状态模型; 仅写 half_full.* / pools.hafu / ht_ft_transition",
+  "risk_level": "HIGH",
+  "status": "PASS",
+  "isolation": {
+    "main_chain_files": [
+      "predictions/model_calibration.json",
+      "predictions/model_upgrades_params.json"
+    ],
+    "main_chain_sha256_before": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_sha256_after": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_unchanged": true,
+    "write_namespace": [
+      "half_full.*",
+      "pools.hafu",
+      "advanced_calibration.ht_ft_transition"
+    ],
+    "protected_markets": [
+      "HAD",
+      "HHAD"
+    ],
+    "forbidden_writes": [
+      "HAD.*",
+      "HHAD.*",
+      "TTG.*",
+      "CRS.*"
+    ],
+    "read_only_inputs": [
+      "P(i,j)",
+      "lambda_h",
+      "lambda_a"
+    ]
+  },
+  "rollback_ref": "predictions/candidates/hafu/v1.1.0/rollback.json",
+  "generated_at": "2026-12-30T18:12:43",
+  "gate_report": {
+    "status": "PASS",
+    "verdict": "PASS",
+    "promoted": false,
+    "reason": "联赛 HT→FT 转移校准通过留出门控与内层方向复核",
+    "split_date": "2025-12-29",
+    "n_train": 12193,
+    "n_holdout": 4109,
+    "market_odds": {
+      "n_matches": 16302,
+      "n_valid": 16302,
+      "cut": "2025-12-29",
+      "n_holdout_half_truth": 4109,
+      "diagnostic_avg_probs_logloss": 2.007622
+    },
+    "baseline": {
+      "w_transition": 0.0,
+      "val_metrics": {
+        "n": 4109,
+        "logloss": 2.12183,
+        "brier": 0.811037,
+        "top1": 0.319542,
+        "top1_ci95": [
+          0.305459,
+          0.333963
+        ],
+        "ht_marginal_ece": 0.01138,
+        "ft_vs_actual_max_bias_pp": 4.561,
+        "ft_vs_had_max_bias_pp": 1.037,
+        "ft_pred": {
+          "胜": 0.46075,
+          "平": 0.21504,
+          "负": 0.32421
+        },
+        "had_anchor": {
+          "胜": 0.45487,
+          "平": 0.22541,
+          "负": 0.31972
+        }
+      }
+    },
+    "selected": {
+      "w_transition": 0.25,
+      "league_shrink_k": 100.0,
+      "val_metrics": {
+        "n": 4109,
+        "logloss": 1.908529,
+        "brier": 0.808591,
+        "top1": 0.319786,
+        "top1_ci95": [
+          0.305699,
+          0.334209
+        ],
+        "ht_marginal_ece": 0.01138,
+        "ft_vs_actual_max_bias_pp": 3.677,
+        "ft_vs_had_max_bias_pp": 0.153,
+        "ft_pred": {
+          "胜": 0.45503,
+          "平": 0.22388,
+          "负": 0.32109
+        },
+        "had_anchor": {
+          "胜": 0.45487,
+          "平": 0.22541,
+          "负": 0.31972
+        }
+      },
+      "delta_vs_market": {
+        "logloss_drop": 0.213301,
+        "top1_drop": -0.000244,
+        "bootstrap": {
+          "mean_ll_drop": 0.213301,
+          "ci95": [
+            0.146441,
+            0.283488
+          ]
+        }
+      },
+      "gate": {
+        "passed": true,
+        "checks": {
+          "holdout_n_ge_100": true,
+          "logloss_drop_ge_0_005": true,
+          "bootstrap_ci_lo_gt_0": true,
+          "brier_not_worse": true,
+          "top1_drop_le_1pp": true,
+          "ft_vs_had_le_2pp": true,
+          "ht_marginal_ece_le_0_03": true
+        }
+      }
+    },
+    "inner_holdout_check": {
+      "inner_holdout_n": 3681,
+      "baseline_logloss": 2.042128,
+      "candidate_logloss": 1.881201,
+      "logloss_drop": 0.160927,
+      "same_direction": true
+    },
+    "grid_size": 15,
+    "n_passing_gate": 9,
+    "all_results": [
+      {
+        "w_transition": 0.25,
+        "league_shrink_k": 100.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.908529,
+          "brier": 0.808591,
+          "top1": 0.319786,
+          "top1_ci95": [
+            0.305699,
+            0.334209
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 3.677,
+          "ft_vs_had_max_bias_pp": 0.153,
+          "ft_pred": {
+            "胜": 0.45503,
+            "平": 0.22388,
+            "负": 0.32109
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.213301,
+          "top1_drop": -0.000244,
+          "bootstrap": {
+            "mean_ll_drop": 0.213301,
+            "ci95": [
+              0.146441,
+              0.283488
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.25,
+        "league_shrink_k": 50.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.908648,
+          "brier": 0.80859,
+          "top1": 0.319786,
+          "top1_ci95": [
+            0.305699,
+            0.334209
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 3.684,
+          "ft_vs_had_max_bias_pp": 0.16,
+          "ft_pred": {
+            "胜": 0.45499,
+            "平": 0.22381,
+            "负": 0.3212
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.213182,
+          "top1_drop": -0.000244,
+          "bootstrap": {
+            "mean_ll_drop": 0.213182,
+            "ci95": [
+              0.14606,
+              0.283379
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.25,
+        "league_shrink_k": 30.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.908739,
+          "brier": 0.808591,
+          "top1": 0.319542,
+          "top1_ci95": [
+            0.305459,
+            0.333963
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 3.688,
+          "ft_vs_had_max_bias_pp": 0.164,
+          "ft_pred": {
+            "胜": 0.45497,
+            "平": 0.22377,
+            "负": 0.32126
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.213091,
+          "top1_drop": 0.0,
+          "bootstrap": {
+            "mean_ll_drop": 0.213091,
+            "ci95": [
+              0.145833,
+              0.283307
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.5,
+        "league_shrink_k": 100.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.909143,
+          "brier": 0.80843,
+          "top1": 0.318326,
+          "top1_ci95": [
+            0.304258,
+            0.332733
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 2.793,
+          "ft_vs_had_max_bias_pp": 0.731,
+          "ft_pred": {
+            "胜": 0.44932,
+            "平": 0.23272,
+            "负": 0.31796
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.212687,
+          "top1_drop": 0.001216,
+          "bootstrap": {
+            "mean_ll_drop": 0.212687,
+            "ci95": [
+              0.143607,
+              0.284846
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.5,
+        "league_shrink_k": 50.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.909423,
+          "brier": 0.808449,
+          "top1": 0.318812,
+          "top1_ci95": [
+            0.304738,
+            0.333225
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 2.806,
+          "ft_vs_had_max_bias_pp": 0.717,
+          "ft_pred": {
+            "胜": 0.44923,
+            "平": 0.23258,
+            "负": 0.31819
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.212407,
+          "top1_drop": 0.00073,
+          "bootstrap": {
+            "mean_ll_drop": 0.212407,
+            "ci95": [
+              0.143478,
+              0.28475
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.5,
+        "league_shrink_k": 30.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.909632,
+          "brier": 0.808465,
+          "top1": 0.319056,
+          "top1_ci95": [
+            0.304978,
+            0.333471
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 2.815,
+          "ft_vs_had_max_bias_pp": 0.709,
+          "ft_pred": {
+            "胜": 0.44918,
+            "平": 0.2325,
+            "负": 0.31832
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.212198,
+          "top1_drop": 0.000486,
+          "bootstrap": {
+            "mean_ll_drop": 0.212197,
+            "ci95": [
+              0.143366,
+              0.284658
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.75,
+        "league_shrink_k": 100.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.921329,
+          "brier": 0.810553,
+          "top1": 0.316135,
+          "top1_ci95": [
+            0.302096,
+            0.330519
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.909,
+          "ft_vs_had_max_bias_pp": 1.615,
+          "ft_pred": {
+            "胜": 0.4436,
+            "平": 0.24156,
+            "负": 0.31484
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.200501,
+          "top1_drop": 0.003407,
+          "bootstrap": {
+            "mean_ll_drop": 0.2005,
+            "ci95": [
+              0.131431,
+              0.274012
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.75,
+        "league_shrink_k": 50.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.921864,
+          "brier": 0.810613,
+          "top1": 0.316379,
+          "top1_ci95": [
+            0.302336,
+            0.330765
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.929,
+          "ft_vs_had_max_bias_pp": 1.595,
+          "ft_pred": {
+            "胜": 0.44346,
+            "平": 0.24136,
+            "负": 0.31518
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.199966,
+          "top1_drop": 0.003163,
+          "bootstrap": {
+            "mean_ll_drop": 0.199965,
+            "ci95": [
+              0.130964,
+              0.273433
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.75,
+        "league_shrink_k": 30.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.922258,
+          "brier": 0.810659,
+          "top1": 0.315405,
+          "top1_ci95": [
+            0.301375,
+            0.32978
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.942,
+          "ft_vs_had_max_bias_pp": 1.582,
+          "ft_pred": {
+            "胜": 0.4434,
+            "平": 0.24123,
+            "负": 0.31537
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.199572,
+          "top1_drop": 0.004137,
+          "bootstrap": {
+            "mean_ll_drop": 0.199572,
+            "ci95": [
+              0.130548,
+              0.273022
+            ]
+          }
+        },
+        "gate": {
+          "passed": true,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 1.0,
+        "league_shrink_k": 100.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.942853,
+          "brier": 0.81496,
+          "top1": 0.310781,
+          "top1_ci95": [
+            0.296812,
+            0.325104
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.151,
+          "ft_vs_had_max_bias_pp": 2.499,
+          "ft_pred": {
+            "胜": 0.43789,
+            "平": 0.2504,
+            "负": 0.31171
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.178977,
+          "top1_drop": 0.008761,
+          "bootstrap": {
+            "mean_ll_drop": 0.178976,
+            "ci95": [
+              0.10889,
+              0.254402
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": false,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": false,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 1.0,
+        "league_shrink_k": 50.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.943767,
+          "brier": 0.815083,
+          "top1": 0.310538,
+          "top1_ci95": [
+            0.296572,
+            0.324857
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.132,
+          "ft_vs_had_max_bias_pp": 2.472,
+          "ft_pred": {
+            "胜": 0.4377,
+            "平": 0.25013,
+            "负": 0.31217
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.178063,
+          "top1_drop": 0.009004,
+          "bootstrap": {
+            "mean_ll_drop": 0.178063,
+            "ci95": [
+              0.107912,
+              0.25353
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": false,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": false,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 1.0,
+        "league_shrink_k": 30.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 1.944434,
+          "brier": 0.815173,
+          "top1": 0.309808,
+          "top1_ci95": [
+            0.295852,
+            0.324119
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 1.124,
+          "ft_vs_had_max_bias_pp": 2.455,
+          "ft_pred": {
+            "胜": 0.43762,
+            "平": 0.24996,
+            "负": 0.31242
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.177396,
+          "top1_drop": 0.009734,
+          "bootstrap": {
+            "mean_ll_drop": 0.177395,
+            "ci95": [
+              0.107194,
+              0.252876
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": true,
+            "bootstrap_ci_lo_gt_0": true,
+            "brier_not_worse": false,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": false,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.0,
+        "league_shrink_k": 30.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 2.12183,
+          "brier": 0.811037,
+          "top1": 0.319542,
+          "top1_ci95": [
+            0.305459,
+            0.333963
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 4.561,
+          "ft_vs_had_max_bias_pp": 1.037,
+          "ft_pred": {
+            "胜": 0.46075,
+            "平": 0.21504,
+            "负": 0.32421
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.0,
+          "top1_drop": 0.0,
+          "bootstrap": {
+            "mean_ll_drop": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": false,
+            "bootstrap_ci_lo_gt_0": false,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.0,
+        "league_shrink_k": 50.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 2.12183,
+          "brier": 0.811037,
+          "top1": 0.319542,
+          "top1_ci95": [
+            0.305459,
+            0.333963
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 4.561,
+          "ft_vs_had_max_bias_pp": 1.037,
+          "ft_pred": {
+            "胜": 0.46075,
+            "平": 0.21504,
+            "负": 0.32421
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.0,
+          "top1_drop": 0.0,
+          "bootstrap": {
+            "mean_ll_drop": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": false,
+            "bootstrap_ci_lo_gt_0": false,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      },
+      {
+        "w_transition": 0.0,
+        "league_shrink_k": 100.0,
+        "val_metrics": {
+          "n": 4109,
+          "logloss": 2.12183,
+          "brier": 0.811037,
+          "top1": 0.319542,
+          "top1_ci95": [
+            0.305459,
+            0.333963
+          ],
+          "ht_marginal_ece": 0.01138,
+          "ft_vs_actual_max_bias_pp": 4.561,
+          "ft_vs_had_max_bias_pp": 1.037,
+          "ft_pred": {
+            "胜": 0.46075,
+            "平": 0.21504,
+            "负": 0.32421
+          },
+          "had_anchor": {
+            "胜": 0.45487,
+            "平": 0.22541,
+            "负": 0.31972
+          }
+        },
+        "delta_vs_market": {
+          "logloss_drop": 0.0,
+          "top1_drop": 0.0,
+          "bootstrap": {
+            "mean_ll_drop": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "gate": {
+          "passed": false,
+          "checks": {
+            "holdout_n_ge_100": true,
+            "logloss_drop_ge_0_005": false,
+            "bootstrap_ci_lo_gt_0": false,
+            "brier_not_worse": true,
+            "top1_drop_le_1pp": true,
+            "ft_vs_had_le_2pp": true,
+            "ht_marginal_ece_le_0_03": true
+          }
+        }
+      }
+    ],
+    "blocks": {
+      "global_history_half_truth_ge_1000": {
+        "required": 1000,
+        "actual": 16302,
+        "passed": true
+      },
+      "holdout_half_truth_ge_100": {
+        "required": 100,
+        "actual": 4109,
+        "passed": true
+      },
+      "league_transition_n_ge_100": {
+        "required": 100,
+        "actual": 26,
+        "passed": true,
+        "detail": "训练集半场真值 >=100 场的联赛数 (共 74 个联赛)"
+      }
+    },
+    "gates": {
+      "global_history_half_truth_ge_1000": true,
+      "holdout_half_truth_ge_100": true,
+      "league_transition_n_ge_100": true,
+      "holdout_n_ge_100": true,
+      "logloss_drop_ge_0_005": true,
+      "bootstrap_ci_lo_gt_0": true,
+      "brier_not_worse": true,
+      "top1_drop_le_1pp": true,
+      "ft_vs_had_le_2pp": true,
+      "ht_marginal_ece_le_0_03": true
+    },
+    "non_blocking": true,
+    "must_not_block": [
+      "TTG",
+      "CRS"
+    ]
+  }
+}

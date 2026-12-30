@@ -46,16 +46,16 @@ DISCOVER_FILE = ROOT / 'predictions' / 'discovered_batches.json'
 # 阶段 → 步骤列表 (step: action id, 可选条件/参数)
 STAGES = {
     'forecast': ['discover', 'drift', 'predict', 'portal', 'analytics',
-                 'build', 'publish'],
+                 'build', 'publish', 'lake'],
     'review': ['verify', 'drift', 'recheck', 'v2_backtest', 'portal',
-               'analytics', 'build', 'publish'],
+               'analytics', 'build', 'publish', 'lake'],
     'full': ['discover', 'predict', 'verify', 'drift', 'recheck',
-             'v2_backtest', 'portal', 'analytics', 'build', 'publish'],
+             'v2_backtest', 'portal', 'analytics', 'build', 'publish', 'lake'],
     # 云端定时流水线(每天北京 17:00): 预测 + 回测验证一起跑, 结果汇入 portal.db。
     # 部署由工作流内 upload/deploy 完成, 不需要 publish 步骤去 push;
     # 数据回写由工作流用 GITHUB_TOKEN 单独完成。
     'cloud': ['discover', 'predict', 'verify', 'drift', 'recheck',
-              'v2_backtest', 'portal', 'analytics', 'build'],
+              'v2_backtest', 'portal', 'analytics', 'build', 'lake'],
 }
 
 STEP_LABELS = {
@@ -69,13 +69,14 @@ STEP_LABELS = {
     'v2_backtest': 'V2 时间外回测',
     'build': '构建静态门户',
     'publish': '发布到 Pages',
+    'lake': '同步全库 Parquet 湖仓',
 }
 
 # 单步超时 (秒); 回测/重训类给足时间
 STEP_TIMEOUT = {
     'discover': 90, 'drift': 60, 'predict': 1800, 'portal': 180, 'analytics': 180,
     'verify': 1800, 'recheck': 900, 'v2_backtest': 3600, 'build': 180,
-    'publish': 300,
+    'publish': 300, 'lake': 180,
 }
 
 # 云端(--soft)专用较短超时: 境外 runner 访问中国境内数据源多半不可达,
@@ -83,6 +84,7 @@ STEP_TIMEOUT = {
 CLOUD_TIMEOUT = {
     'discover': 90, 'predict': 600, 'verify': 240, 'drift': 60, 'recheck': 120,
     'v2_backtest': 240, 'portal': 120, 'analytics': 120, 'build': 180,
+    'lake': 180,
 }
 
 # --soft 容错模式下必须成功的关键步骤 (缺了就没有可部署的站点产物)。
@@ -188,6 +190,8 @@ def _command_for(step, ctx, dry_run):
     if step == 'publish':
         cmd, _ = actions.build_command('publish', {'dry_run': dry_run})
         return cmd
+    if step == 'lake':
+        return _python('scripts/lake_all.py') + ['--export']
     # recheck / v2_backtest
     cmd, _ = actions.build_command(step, {})
     return cmd

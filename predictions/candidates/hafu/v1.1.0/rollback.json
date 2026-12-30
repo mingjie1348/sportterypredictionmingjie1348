@@ -1,0 +1,17 @@
+{
+  "market": "HAFU",
+  "version": "v1.1.0",
+  "created_at": "2026-12-30T18:12:43",
+  "files": [
+    {
+      "original_path": "predictions/sporttery_pools_calibration.json",
+      "backup_path": "predictions/candidates/hafu/v1.1.0/rollback/sporttery_pools_calibration.json",
+      "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+    },
+    {
+      "original_path": "predictions/advanced_calibration.json",
+      "backup_path": "predictions/candidates/hafu/v1.1.0/rollback/advanced_calibration.json",
+      "sha256": "bb63bd55d75b9249d9c6cd34678e2d8a78105bec03f8557d9b130685989ad7bc"
+    }
+  ]
+}

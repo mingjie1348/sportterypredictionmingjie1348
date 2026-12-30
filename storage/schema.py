@@ -89,6 +89,16 @@ _VERIFY_DEDUP_STATEMENTS = (
     'DROP TABLE IF EXISTS verify_stats',
 )
 
+# v7: 半全场 (HAFU) 预测字段 (来自 pred_*.json 的 results[key].half_full),
+# 与 regression.db.verify_history 的半场比分/半全场赛果在页面 payload 中同源呈现
+_HAFU_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN hf_main TEXT',
+    'ALTER TABLE matches ADD COLUMN hf_top3 TEXT',
+    'ALTER TABLE matches ADD COLUMN hf_market_used INTEGER',
+    'ALTER TABLE matches ADD COLUMN hf_transition_used INTEGER',
+    'ALTER TABLE matches ADD COLUMN hf_ht_ratio_source TEXT',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -97,6 +107,7 @@ PORTAL_MIGRATIONS = (
     Migration(version=4, name='portal_match_signals', statements=_SIGNAL_STATEMENTS),
     Migration(version=5, name='portal_hhad_star', statements=_HHAD_STAR_STATEMENTS),
     Migration(version=6, name='portal_verify_single_source', statements=_VERIFY_DEDUP_STATEMENTS),
+    Migration(version=7, name='portal_hafu', statements=_HAFU_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
@@ -105,7 +116,8 @@ PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
 PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
                             + list(_ANALYTICS_STATEMENTS) + list(_SIGNAL_STATEMENTS)
                             + list(_HHAD_STAR_STATEMENTS)
-                            + list(_VERIFY_DEDUP_STATEMENTS)) + ';\n')
+                            + list(_VERIFY_DEDUP_STATEMENTS)
+                            + list(_HAFU_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([

@@ -17,6 +17,7 @@ Ultra 6.11 场景修正系数实证标定 (与首回合惩罚相同的自身基�
 import sqlite3
 import os
 from collections import defaultdict
+from storage.sqlite import connect as _db_connect
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
@@ -26,7 +27,7 @@ MIN_BASE_GAMES = 5   # 基线最少场次
 
 
 def load_matches():
-    con = sqlite3.connect(DB_PATH)
+    con = _db_connect(DB_PATH, read_only=True)
     rows = con.execute("""
         SELECT league_cn, season, match_date, home_team, away_team, home_goals, away_goals
         FROM understat_matches

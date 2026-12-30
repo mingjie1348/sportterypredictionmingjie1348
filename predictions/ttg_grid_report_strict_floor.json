@@ -1,0 +1,6483 @@
+{
+  "generated_at": "2026-12-30T17:29:53",
+  "data": {
+    "source": "/home/mingjie/football/sporttery-prediction/predictions/historical_odds.db",
+    "split_date": "2026-06-01",
+    "mode": "model",
+    "floor": 0.5,
+    "n_total": 16271,
+    "n_train": 14229,
+    "n_valid": 2042,
+    "bootstrap": 1000
+  },
+  "baseline": {
+    "f_model_base": 0.45,
+    "tail_7plus": 1.0,
+    "val_metrics": {
+      "n": 2042,
+      "logloss": 1.891446,
+      "brier": 0.830456,
+      "rps": 0.133343,
+      "top1": 0.242409,
+      "top1_ci95": [
+        0.224317,
+        0.261469
+      ],
+      "top3": 0.630754,
+      "top3_ci95": [
+        0.609595,
+        0.651423
+      ],
+      "top3_cover_ece": 0.013899,
+      "over25_hit": 0.597453,
+      "over25_brier": 0.235792,
+      "ece_marginal": 0.006864,
+      "mce_marginal": 0.023,
+      "seg_low_0_2": {
+        "pred": 0.40201,
+        "actual": 0.42556,
+        "bias_pp": -2.356
+      },
+      "seg_mid_3": {
+        "pred": 0.23477,
+        "actual": 0.23262,
+        "bias_pp": 0.216
+      },
+      "seg_high_4plus": {
+        "pred": 0.36322,
+        "actual": 0.34182,
+        "bias_pp": 2.14
+      },
+      "tail_7plus": {
+        "pred": 0.039,
+        "actual": 0.04016,
+        "bias_pp": -0.116
+      },
+      "categories": [
+        {
+          "label": "0球",
+          "pred": 0.04115,
+          "actual": 0.06415,
+          "bias_pp": -2.3
+        },
+        {
+          "label": "1球",
+          "pred": 0.1348,
+          "actual": 0.1381,
+          "bias_pp": -0.33
+        },
+        {
+          "label": "2球",
+          "pred": 0.22605,
+          "actual": 0.22331,
+          "bias_pp": 0.274
+        },
+        {
+          "label": "3球",
+          "pred": 0.23477,
+          "actual": 0.23262,
+          "bias_pp": 0.216
+        },
+        {
+          "label": "4球",
+          "pred": 0.17154,
+          "actual": 0.15671,
+          "bias_pp": 1.483
+        },
+        {
+          "label": "5球",
+          "pred": 0.10136,
+          "actual": 0.09843,
+          "bias_pp": 0.292
+        },
+        {
+          "label": "6球",
+          "pred": 0.05132,
+          "actual": 0.04652,
+          "bias_pp": 0.48
+        },
+        {
+          "label": "7+球",
+          "pred": 0.039,
+          "actual": 0.04016,
+          "bias_pp": -0.116
+        }
+      ]
+    }
+  },
+  "grid_size": 50,
+  "n_passing_gate": 0,
+  "best_raw": {
+    "f_model_base": 0.35,
+    "tail_7plus": 1.0,
+    "logloss": 1.891446
+  },
+  "best_gated": null,
+  "inner_holdout_check": {
+    "inner_train_n": 9711,
+    "inner_holdout_n": 4518,
+    "inner_cut": "2025-07-22",
+    "baseline_logloss": 1.864782,
+    "candidate_logloss": 1.864782,
+    "logloss_drop": 0.0,
+    "same_direction": false
+  },
+  "results": [
+    {
+      "f_model_base": 0.35,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891446,
+        "brier": 0.830456,
+        "rps": 0.133343,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.013899,
+        "over25_hit": 0.597453,
+        "over25_brier": 0.235792,
+        "ece_marginal": 0.006864,
+        "mce_marginal": 0.023,
+        "seg_low_0_2": {
+          "pred": 0.40201,
+          "actual": 0.42556,
+          "bias_pp": -2.356
+        },
+        "seg_mid_3": {
+          "pred": 0.23477,
+          "actual": 0.23262,
+          "bias_pp": 0.216
+        },
+        "seg_high_4plus": {
+          "pred": 0.36322,
+          "actual": 0.34182,
+          "bias_pp": 2.14
+        },
+        "tail_7plus": {
+          "pred": 0.039,
+          "actual": 0.04016,
+          "bias_pp": -0.116
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04115,
+            "actual": 0.06415,
+            "bias_pp": -2.3
+          },
+          {
+            "label": "1球",
+            "pred": 0.1348,
+            "actual": 0.1381,
+            "bias_pp": -0.33
+          },
+          {
+            "label": "2球",
+            "pred": 0.22605,
+            "actual": 0.22331,
+            "bias_pp": 0.274
+          },
+          {
+            "label": "3球",
+            "pred": 0.23477,
+            "actual": 0.23262,
+            "bias_pp": 0.216
+          },
+          {
+            "label": "4球",
+            "pred": 0.17154,
+            "actual": 0.15671,
+            "bias_pp": 1.483
+          },
+          {
+            "label": "5球",
+            "pred": 0.10136,
+            "actual": 0.09843,
+            "bias_pp": 0.292
+          },
+          {
+            "label": "6球",
+            "pred": 0.05132,
+            "actual": 0.04652,
+            "bias_pp": 0.48
+          },
+          {
+            "label": "7+球",
+            "pred": 0.039,
+            "actual": 0.04016,
+            "bias_pp": -0.116
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": 0.0,
+        "rps_delta": 0.0,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 0,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.4,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891446,
+        "brier": 0.830456,
+        "rps": 0.133343,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.013899,
+        "over25_hit": 0.597453,
+        "over25_brier": 0.235792,
+        "ece_marginal": 0.006864,
+        "mce_marginal": 0.023,
+        "seg_low_0_2": {
+          "pred": 0.40201,
+          "actual": 0.42556,
+          "bias_pp": -2.356
+        },
+        "seg_mid_3": {
+          "pred": 0.23477,
+          "actual": 0.23262,
+          "bias_pp": 0.216
+        },
+        "seg_high_4plus": {
+          "pred": 0.36322,
+          "actual": 0.34182,
+          "bias_pp": 2.14
+        },
+        "tail_7plus": {
+          "pred": 0.039,
+          "actual": 0.04016,
+          "bias_pp": -0.116
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04115,
+            "actual": 0.06415,
+            "bias_pp": -2.3
+          },
+          {
+            "label": "1球",
+            "pred": 0.1348,
+            "actual": 0.1381,
+            "bias_pp": -0.33
+          },
+          {
+            "label": "2球",
+            "pred": 0.22605,
+            "actual": 0.22331,
+            "bias_pp": 0.274
+          },
+          {
+            "label": "3球",
+            "pred": 0.23477,
+            "actual": 0.23262,
+            "bias_pp": 0.216
+          },
+          {
+            "label": "4球",
+            "pred": 0.17154,
+            "actual": 0.15671,
+            "bias_pp": 1.483
+          },
+          {
+            "label": "5球",
+            "pred": 0.10136,
+            "actual": 0.09843,
+            "bias_pp": 0.292
+          },
+          {
+            "label": "6球",
+            "pred": 0.05132,
+            "actual": 0.04652,
+            "bias_pp": 0.48
+          },
+          {
+            "label": "7+球",
+            "pred": 0.039,
+            "actual": 0.04016,
+            "bias_pp": -0.116
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": 0.0,
+        "rps_delta": 0.0,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 0,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.45,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891446,
+        "brier": 0.830456,
+        "rps": 0.133343,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.013899,
+        "over25_hit": 0.597453,
+        "over25_brier": 0.235792,
+        "ece_marginal": 0.006864,
+        "mce_marginal": 0.023,
+        "seg_low_0_2": {
+          "pred": 0.40201,
+          "actual": 0.42556,
+          "bias_pp": -2.356
+        },
+        "seg_mid_3": {
+          "pred": 0.23477,
+          "actual": 0.23262,
+          "bias_pp": 0.216
+        },
+        "seg_high_4plus": {
+          "pred": 0.36322,
+          "actual": 0.34182,
+          "bias_pp": 2.14
+        },
+        "tail_7plus": {
+          "pred": 0.039,
+          "actual": 0.04016,
+          "bias_pp": -0.116
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04115,
+            "actual": 0.06415,
+            "bias_pp": -2.3
+          },
+          {
+            "label": "1球",
+            "pred": 0.1348,
+            "actual": 0.1381,
+            "bias_pp": -0.33
+          },
+          {
+            "label": "2球",
+            "pred": 0.22605,
+            "actual": 0.22331,
+            "bias_pp": 0.274
+          },
+          {
+            "label": "3球",
+            "pred": 0.23477,
+            "actual": 0.23262,
+            "bias_pp": 0.216
+          },
+          {
+            "label": "4球",
+            "pred": 0.17154,
+            "actual": 0.15671,
+            "bias_pp": 1.483
+          },
+          {
+            "label": "5球",
+            "pred": 0.10136,
+            "actual": 0.09843,
+            "bias_pp": 0.292
+          },
+          {
+            "label": "6球",
+            "pred": 0.05132,
+            "actual": 0.04652,
+            "bias_pp": 0.48
+          },
+          {
+            "label": "7+球",
+            "pred": 0.039,
+            "actual": 0.04016,
+            "bias_pp": -0.116
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": 0.0,
+        "rps_delta": 0.0,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 0,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.35,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891556,
+        "brier": 0.830466,
+        "rps": 0.133417,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.011562,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235882,
+        "ece_marginal": 0.00675,
+        "mce_marginal": 0.02314,
+        "seg_low_0_2": {
+          "pred": 0.40027,
+          "actual": 0.42556,
+          "bias_pp": -2.529
+        },
+        "seg_mid_3": {
+          "pred": 0.23402,
+          "actual": 0.23262,
+          "bias_pp": 0.14
+        },
+        "seg_high_4plus": {
+          "pred": 0.36571,
+          "actual": 0.34182,
+          "bias_pp": 2.389
+        },
+        "tail_7plus": {
+          "pred": 0.0427,
+          "actual": 0.04016,
+          "bias_pp": 0.254
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04101,
+            "actual": 0.06415,
+            "bias_pp": -2.314
+          },
+          {
+            "label": "1球",
+            "pred": 0.13424,
+            "actual": 0.1381,
+            "bias_pp": -0.386
+          },
+          {
+            "label": "2球",
+            "pred": 0.22501,
+            "actual": 0.22331,
+            "bias_pp": 0.17
+          },
+          {
+            "label": "3球",
+            "pred": 0.23402,
+            "actual": 0.23262,
+            "bias_pp": 0.14
+          },
+          {
+            "label": "4球",
+            "pred": 0.17093,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.10097,
+            "actual": 0.09843,
+            "bias_pp": 0.254
+          },
+          {
+            "label": "6球",
+            "pred": 0.05111,
+            "actual": 0.04652,
+            "bias_pp": 0.459
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0427,
+            "actual": 0.04016,
+            "bias_pp": 0.254
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.00011,
+        "rps_delta": 7.4e-05,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.00011,
+          "ci95": [
+            -0.000914,
+            0.000682
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 2,
+          "exact_two_sided_p": 0.5
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.4,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891556,
+        "brier": 0.830466,
+        "rps": 0.133417,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.011562,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235882,
+        "ece_marginal": 0.00675,
+        "mce_marginal": 0.02314,
+        "seg_low_0_2": {
+          "pred": 0.40027,
+          "actual": 0.42556,
+          "bias_pp": -2.529
+        },
+        "seg_mid_3": {
+          "pred": 0.23402,
+          "actual": 0.23262,
+          "bias_pp": 0.14
+        },
+        "seg_high_4plus": {
+          "pred": 0.36571,
+          "actual": 0.34182,
+          "bias_pp": 2.389
+        },
+        "tail_7plus": {
+          "pred": 0.0427,
+          "actual": 0.04016,
+          "bias_pp": 0.254
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04101,
+            "actual": 0.06415,
+            "bias_pp": -2.314
+          },
+          {
+            "label": "1球",
+            "pred": 0.13424,
+            "actual": 0.1381,
+            "bias_pp": -0.386
+          },
+          {
+            "label": "2球",
+            "pred": 0.22501,
+            "actual": 0.22331,
+            "bias_pp": 0.17
+          },
+          {
+            "label": "3球",
+            "pred": 0.23402,
+            "actual": 0.23262,
+            "bias_pp": 0.14
+          },
+          {
+            "label": "4球",
+            "pred": 0.17093,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.10097,
+            "actual": 0.09843,
+            "bias_pp": 0.254
+          },
+          {
+            "label": "6球",
+            "pred": 0.05111,
+            "actual": 0.04652,
+            "bias_pp": 0.459
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0427,
+            "actual": 0.04016,
+            "bias_pp": 0.254
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.00011,
+        "rps_delta": 7.4e-05,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.00011,
+          "ci95": [
+            -0.000914,
+            0.000682
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 2,
+          "exact_two_sided_p": 0.5
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.45,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891556,
+        "brier": 0.830466,
+        "rps": 0.133417,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.011562,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235882,
+        "ece_marginal": 0.00675,
+        "mce_marginal": 0.02314,
+        "seg_low_0_2": {
+          "pred": 0.40027,
+          "actual": 0.42556,
+          "bias_pp": -2.529
+        },
+        "seg_mid_3": {
+          "pred": 0.23402,
+          "actual": 0.23262,
+          "bias_pp": 0.14
+        },
+        "seg_high_4plus": {
+          "pred": 0.36571,
+          "actual": 0.34182,
+          "bias_pp": 2.389
+        },
+        "tail_7plus": {
+          "pred": 0.0427,
+          "actual": 0.04016,
+          "bias_pp": 0.254
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04101,
+            "actual": 0.06415,
+            "bias_pp": -2.314
+          },
+          {
+            "label": "1球",
+            "pred": 0.13424,
+            "actual": 0.1381,
+            "bias_pp": -0.386
+          },
+          {
+            "label": "2球",
+            "pred": 0.22501,
+            "actual": 0.22331,
+            "bias_pp": 0.17
+          },
+          {
+            "label": "3球",
+            "pred": 0.23402,
+            "actual": 0.23262,
+            "bias_pp": 0.14
+          },
+          {
+            "label": "4球",
+            "pred": 0.17093,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.10097,
+            "actual": 0.09843,
+            "bias_pp": 0.254
+          },
+          {
+            "label": "6球",
+            "pred": 0.05111,
+            "actual": 0.04652,
+            "bias_pp": 0.459
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0427,
+            "actual": 0.04016,
+            "bias_pp": 0.254
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.00011,
+        "rps_delta": 7.4e-05,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.00011,
+          "ci95": [
+            -0.000914,
+            0.000682
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 2,
+          "exact_two_sided_p": 0.5
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.35,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891725,
+        "brier": 0.830483,
+        "rps": 0.133288,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.631244,
+        "top3_ci95": [
+          0.610089,
+          0.651906
+        ],
+        "top3_cover_ece": 0.015745,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235708,
+        "ece_marginal": 0.007618,
+        "mce_marginal": 0.02286,
+        "seg_low_0_2": {
+          "pred": 0.40382,
+          "actual": 0.42556,
+          "bias_pp": -2.174
+        },
+        "seg_mid_3": {
+          "pred": 0.23552,
+          "actual": 0.23262,
+          "bias_pp": 0.29
+        },
+        "seg_high_4plus": {
+          "pred": 0.36066,
+          "actual": 0.34182,
+          "bias_pp": 1.884
+        },
+        "tail_7plus": {
+          "pred": 0.03526,
+          "actual": 0.04016,
+          "bias_pp": -0.49
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0413,
+            "actual": 0.06415,
+            "bias_pp": -2.286
+          },
+          {
+            "label": "1球",
+            "pred": 0.13538,
+            "actual": 0.1381,
+            "bias_pp": -0.272
+          },
+          {
+            "label": "2球",
+            "pred": 0.22714,
+            "actual": 0.22331,
+            "bias_pp": 0.383
+          },
+          {
+            "label": "3球",
+            "pred": 0.23552,
+            "actual": 0.23262,
+            "bias_pp": 0.29
+          },
+          {
+            "label": "4球",
+            "pred": 0.17213,
+            "actual": 0.15671,
+            "bias_pp": 1.542
+          },
+          {
+            "label": "5球",
+            "pred": 0.10173,
+            "actual": 0.09843,
+            "bias_pp": 0.33
+          },
+          {
+            "label": "6球",
+            "pred": 0.05153,
+            "actual": 0.04652,
+            "bias_pp": 0.501
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03526,
+            "actual": 0.04016,
+            "bias_pp": -0.49
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000279,
+        "rps_delta": -5.5e-05,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.000279,
+          "ci95": [
+            -0.00113,
+            0.000621
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.4,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891725,
+        "brier": 0.830483,
+        "rps": 0.133288,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.631244,
+        "top3_ci95": [
+          0.610089,
+          0.651906
+        ],
+        "top3_cover_ece": 0.015745,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235708,
+        "ece_marginal": 0.007618,
+        "mce_marginal": 0.02286,
+        "seg_low_0_2": {
+          "pred": 0.40382,
+          "actual": 0.42556,
+          "bias_pp": -2.174
+        },
+        "seg_mid_3": {
+          "pred": 0.23552,
+          "actual": 0.23262,
+          "bias_pp": 0.29
+        },
+        "seg_high_4plus": {
+          "pred": 0.36066,
+          "actual": 0.34182,
+          "bias_pp": 1.884
+        },
+        "tail_7plus": {
+          "pred": 0.03526,
+          "actual": 0.04016,
+          "bias_pp": -0.49
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0413,
+            "actual": 0.06415,
+            "bias_pp": -2.286
+          },
+          {
+            "label": "1球",
+            "pred": 0.13538,
+            "actual": 0.1381,
+            "bias_pp": -0.272
+          },
+          {
+            "label": "2球",
+            "pred": 0.22714,
+            "actual": 0.22331,
+            "bias_pp": 0.383
+          },
+          {
+            "label": "3球",
+            "pred": 0.23552,
+            "actual": 0.23262,
+            "bias_pp": 0.29
+          },
+          {
+            "label": "4球",
+            "pred": 0.17213,
+            "actual": 0.15671,
+            "bias_pp": 1.542
+          },
+          {
+            "label": "5球",
+            "pred": 0.10173,
+            "actual": 0.09843,
+            "bias_pp": 0.33
+          },
+          {
+            "label": "6球",
+            "pred": 0.05153,
+            "actual": 0.04652,
+            "bias_pp": 0.501
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03526,
+            "actual": 0.04016,
+            "bias_pp": -0.49
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000279,
+        "rps_delta": -5.5e-05,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.000279,
+          "ci95": [
+            -0.00113,
+            0.000621
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.45,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891725,
+        "brier": 0.830483,
+        "rps": 0.133288,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.631244,
+        "top3_ci95": [
+          0.610089,
+          0.651906
+        ],
+        "top3_cover_ece": 0.015745,
+        "over25_hit": 0.596964,
+        "over25_brier": 0.235708,
+        "ece_marginal": 0.007618,
+        "mce_marginal": 0.02286,
+        "seg_low_0_2": {
+          "pred": 0.40382,
+          "actual": 0.42556,
+          "bias_pp": -2.174
+        },
+        "seg_mid_3": {
+          "pred": 0.23552,
+          "actual": 0.23262,
+          "bias_pp": 0.29
+        },
+        "seg_high_4plus": {
+          "pred": 0.36066,
+          "actual": 0.34182,
+          "bias_pp": 1.884
+        },
+        "tail_7plus": {
+          "pred": 0.03526,
+          "actual": 0.04016,
+          "bias_pp": -0.49
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0413,
+            "actual": 0.06415,
+            "bias_pp": -2.286
+          },
+          {
+            "label": "1球",
+            "pred": 0.13538,
+            "actual": 0.1381,
+            "bias_pp": -0.272
+          },
+          {
+            "label": "2球",
+            "pred": 0.22714,
+            "actual": 0.22331,
+            "bias_pp": 0.383
+          },
+          {
+            "label": "3球",
+            "pred": 0.23552,
+            "actual": 0.23262,
+            "bias_pp": 0.29
+          },
+          {
+            "label": "4球",
+            "pred": 0.17213,
+            "actual": 0.15671,
+            "bias_pp": 1.542
+          },
+          {
+            "label": "5球",
+            "pred": 0.10173,
+            "actual": 0.09843,
+            "bias_pp": 0.33
+          },
+          {
+            "label": "6球",
+            "pred": 0.05153,
+            "actual": 0.04652,
+            "bias_pp": 0.501
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03526,
+            "actual": 0.04016,
+            "bias_pp": -0.49
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000279,
+        "rps_delta": -5.5e-05,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.000279,
+          "ci95": [
+            -0.00113,
+            0.000621
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 0,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.35,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891922,
+        "brier": 0.830516,
+        "rps": 0.133492,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.00929,
+        "over25_hit": 0.596474,
+        "over25_brier": 0.235955,
+        "ece_marginal": 0.006921,
+        "mce_marginal": 0.02328,
+        "seg_low_0_2": {
+          "pred": 0.39857,
+          "actual": 0.42556,
+          "bias_pp": -2.699
+        },
+        "seg_mid_3": {
+          "pred": 0.23327,
+          "actual": 0.23262,
+          "bias_pp": 0.065
+        },
+        "seg_high_4plus": {
+          "pred": 0.36816,
+          "actual": 0.34182,
+          "bias_pp": 2.634
+        },
+        "tail_7plus": {
+          "pred": 0.04635,
+          "actual": 0.04016,
+          "bias_pp": 0.62
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04088,
+            "actual": 0.06415,
+            "bias_pp": -2.328
+          },
+          {
+            "label": "1球",
+            "pred": 0.13369,
+            "actual": 0.1381,
+            "bias_pp": -0.441
+          },
+          {
+            "label": "2球",
+            "pred": 0.224,
+            "actual": 0.22331,
+            "bias_pp": 0.069
+          },
+          {
+            "label": "3球",
+            "pred": 0.23327,
+            "actual": 0.23262,
+            "bias_pp": 0.065
+          },
+          {
+            "label": "4球",
+            "pred": 0.17033,
+            "actual": 0.15671,
+            "bias_pp": 1.362
+          },
+          {
+            "label": "5球",
+            "pred": 0.10058,
+            "actual": 0.09843,
+            "bias_pp": 0.215
+          },
+          {
+            "label": "6球",
+            "pred": 0.05089,
+            "actual": 0.04652,
+            "bias_pp": 0.437
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04635,
+            "actual": 0.04016,
+            "bias_pp": 0.62
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000476,
+        "rps_delta": 0.000149,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.000476,
+          "ci95": [
+            -0.002002,
+            0.001027
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 1,
+          "cand_only": 3,
+          "exact_two_sided_p": 0.625
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.4,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891922,
+        "brier": 0.830516,
+        "rps": 0.133492,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.00929,
+        "over25_hit": 0.596474,
+        "over25_brier": 0.235955,
+        "ece_marginal": 0.006921,
+        "mce_marginal": 0.02328,
+        "seg_low_0_2": {
+          "pred": 0.39857,
+          "actual": 0.42556,
+          "bias_pp": -2.699
+        },
+        "seg_mid_3": {
+          "pred": 0.23327,
+          "actual": 0.23262,
+          "bias_pp": 0.065
+        },
+        "seg_high_4plus": {
+          "pred": 0.36816,
+          "actual": 0.34182,
+          "bias_pp": 2.634
+        },
+        "tail_7plus": {
+          "pred": 0.04635,
+          "actual": 0.04016,
+          "bias_pp": 0.62
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04088,
+            "actual": 0.06415,
+            "bias_pp": -2.328
+          },
+          {
+            "label": "1球",
+            "pred": 0.13369,
+            "actual": 0.1381,
+            "bias_pp": -0.441
+          },
+          {
+            "label": "2球",
+            "pred": 0.224,
+            "actual": 0.22331,
+            "bias_pp": 0.069
+          },
+          {
+            "label": "3球",
+            "pred": 0.23327,
+            "actual": 0.23262,
+            "bias_pp": 0.065
+          },
+          {
+            "label": "4球",
+            "pred": 0.17033,
+            "actual": 0.15671,
+            "bias_pp": 1.362
+          },
+          {
+            "label": "5球",
+            "pred": 0.10058,
+            "actual": 0.09843,
+            "bias_pp": 0.215
+          },
+          {
+            "label": "6球",
+            "pred": 0.05089,
+            "actual": 0.04652,
+            "bias_pp": 0.437
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04635,
+            "actual": 0.04016,
+            "bias_pp": 0.62
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000476,
+        "rps_delta": 0.000149,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.000476,
+          "ci95": [
+            -0.002002,
+            0.001027
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 1,
+          "cand_only": 3,
+          "exact_two_sided_p": 0.625
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.45,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.891922,
+        "brier": 0.830516,
+        "rps": 0.133492,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.00929,
+        "over25_hit": 0.596474,
+        "over25_brier": 0.235955,
+        "ece_marginal": 0.006921,
+        "mce_marginal": 0.02328,
+        "seg_low_0_2": {
+          "pred": 0.39857,
+          "actual": 0.42556,
+          "bias_pp": -2.699
+        },
+        "seg_mid_3": {
+          "pred": 0.23327,
+          "actual": 0.23262,
+          "bias_pp": 0.065
+        },
+        "seg_high_4plus": {
+          "pred": 0.36816,
+          "actual": 0.34182,
+          "bias_pp": 2.634
+        },
+        "tail_7plus": {
+          "pred": 0.04635,
+          "actual": 0.04016,
+          "bias_pp": 0.62
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04088,
+            "actual": 0.06415,
+            "bias_pp": -2.328
+          },
+          {
+            "label": "1球",
+            "pred": 0.13369,
+            "actual": 0.1381,
+            "bias_pp": -0.441
+          },
+          {
+            "label": "2球",
+            "pred": 0.224,
+            "actual": 0.22331,
+            "bias_pp": 0.069
+          },
+          {
+            "label": "3球",
+            "pred": 0.23327,
+            "actual": 0.23262,
+            "bias_pp": 0.065
+          },
+          {
+            "label": "4球",
+            "pred": 0.17033,
+            "actual": 0.15671,
+            "bias_pp": 1.362
+          },
+          {
+            "label": "5球",
+            "pred": 0.10058,
+            "actual": 0.09843,
+            "bias_pp": 0.215
+          },
+          {
+            "label": "6球",
+            "pred": 0.05089,
+            "actual": 0.04652,
+            "bias_pp": 0.437
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04635,
+            "actual": 0.04016,
+            "bias_pp": 0.62
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000476,
+        "rps_delta": 0.000149,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.000476,
+          "ci95": [
+            -0.002002,
+            0.001027
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 1,
+          "cand_only": 3,
+          "exact_two_sided_p": 0.625
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.5,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.892391,
+        "brier": 0.830624,
+        "rps": 0.13353,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.629775,
+        "top3_ci95": [
+          0.608606,
+          0.650457
+        ],
+        "top3_cover_ece": 0.011803,
+        "over25_hit": 0.595495,
+        "over25_brier": 0.236112,
+        "ece_marginal": 0.006674,
+        "mce_marginal": 0.02267,
+        "seg_low_0_2": {
+          "pred": 0.40061,
+          "actual": 0.42556,
+          "bias_pp": -2.495
+        },
+        "seg_mid_3": {
+          "pred": 0.23331,
+          "actual": 0.23262,
+          "bias_pp": 0.07
+        },
+        "seg_high_4plus": {
+          "pred": 0.36608,
+          "actual": 0.34182,
+          "bias_pp": 2.425
+        },
+        "tail_7plus": {
+          "pred": 0.04003,
+          "actual": 0.04016,
+          "bias_pp": -0.012
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04148,
+            "actual": 0.06415,
+            "bias_pp": -2.267
+          },
+          {
+            "label": "1球",
+            "pred": 0.1342,
+            "actual": 0.1381,
+            "bias_pp": -0.39
+          },
+          {
+            "label": "2球",
+            "pred": 0.22493,
+            "actual": 0.22331,
+            "bias_pp": 0.162
+          },
+          {
+            "label": "3球",
+            "pred": 0.23331,
+            "actual": 0.23262,
+            "bias_pp": 0.07
+          },
+          {
+            "label": "4球",
+            "pred": 0.17155,
+            "actual": 0.15671,
+            "bias_pp": 1.484
+          },
+          {
+            "label": "5球",
+            "pred": 0.10225,
+            "actual": 0.09843,
+            "bias_pp": 0.382
+          },
+          {
+            "label": "6球",
+            "pred": 0.05224,
+            "actual": 0.04652,
+            "bias_pp": 0.572
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04003,
+            "actual": 0.04016,
+            "bias_pp": -0.012
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.000945,
+        "rps_delta": 0.000187,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": -0.000945,
+          "ci95": [
+            -0.001554,
+            -0.000392
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 3,
+          "cand_only": 3,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.35,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.892446,
+        "brier": 0.830573,
+        "rps": 0.133245,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.018633,
+        "over25_hit": 0.595984,
+        "over25_brier": 0.235613,
+        "ece_marginal": 0.008375,
+        "mce_marginal": 0.02271,
+        "seg_low_0_2": {
+          "pred": 0.40567,
+          "actual": 0.42556,
+          "bias_pp": -1.989
+        },
+        "seg_mid_3": {
+          "pred": 0.23626,
+          "actual": 0.23262,
+          "bias_pp": 0.364
+        },
+        "seg_high_4plus": {
+          "pred": 0.35807,
+          "actual": 0.34182,
+          "bias_pp": 1.625
+        },
+        "tail_7plus": {
+          "pred": 0.03149,
+          "actual": 0.04016,
+          "bias_pp": -0.867
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04144,
+            "actual": 0.06415,
+            "bias_pp": -2.271
+          },
+          {
+            "label": "1球",
+            "pred": 0.13598,
+            "actual": 0.1381,
+            "bias_pp": -0.212
+          },
+          {
+            "label": "2球",
+            "pred": 0.22825,
+            "actual": 0.22331,
+            "bias_pp": 0.494
+          },
+          {
+            "label": "3球",
+            "pred": 0.23626,
+            "actual": 0.23262,
+            "bias_pp": 0.364
+          },
+          {
+            "label": "4球",
+            "pred": 0.17272,
+            "actual": 0.15671,
+            "bias_pp": 1.602
+          },
+          {
+            "label": "5球",
+            "pred": 0.10211,
+            "actual": 0.09843,
+            "bias_pp": 0.368
+          },
+          {
+            "label": "6球",
+            "pred": 0.05174,
+            "actual": 0.04652,
+            "bias_pp": 0.522
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03149,
+            "actual": 0.04016,
+            "bias_pp": -0.867
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001,
+        "rps_delta": -9.8e-05,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.001,
+          "ci95": [
+            -0.002797,
+            0.00089
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 2,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": true
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.4,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.892446,
+        "brier": 0.830573,
+        "rps": 0.133245,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.018633,
+        "over25_hit": 0.595984,
+        "over25_brier": 0.235613,
+        "ece_marginal": 0.008375,
+        "mce_marginal": 0.02271,
+        "seg_low_0_2": {
+          "pred": 0.40567,
+          "actual": 0.42556,
+          "bias_pp": -1.989
+        },
+        "seg_mid_3": {
+          "pred": 0.23626,
+          "actual": 0.23262,
+          "bias_pp": 0.364
+        },
+        "seg_high_4plus": {
+          "pred": 0.35807,
+          "actual": 0.34182,
+          "bias_pp": 1.625
+        },
+        "tail_7plus": {
+          "pred": 0.03149,
+          "actual": 0.04016,
+          "bias_pp": -0.867
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04144,
+            "actual": 0.06415,
+            "bias_pp": -2.271
+          },
+          {
+            "label": "1球",
+            "pred": 0.13598,
+            "actual": 0.1381,
+            "bias_pp": -0.212
+          },
+          {
+            "label": "2球",
+            "pred": 0.22825,
+            "actual": 0.22331,
+            "bias_pp": 0.494
+          },
+          {
+            "label": "3球",
+            "pred": 0.23626,
+            "actual": 0.23262,
+            "bias_pp": 0.364
+          },
+          {
+            "label": "4球",
+            "pred": 0.17272,
+            "actual": 0.15671,
+            "bias_pp": 1.602
+          },
+          {
+            "label": "5球",
+            "pred": 0.10211,
+            "actual": 0.09843,
+            "bias_pp": 0.368
+          },
+          {
+            "label": "6球",
+            "pred": 0.05174,
+            "actual": 0.04652,
+            "bias_pp": 0.522
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03149,
+            "actual": 0.04016,
+            "bias_pp": -0.867
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001,
+        "rps_delta": -9.8e-05,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.001,
+          "ci95": [
+            -0.002797,
+            0.00089
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 2,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": true
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.45,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.892446,
+        "brier": 0.830573,
+        "rps": 0.133245,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.018633,
+        "over25_hit": 0.595984,
+        "over25_brier": 0.235613,
+        "ece_marginal": 0.008375,
+        "mce_marginal": 0.02271,
+        "seg_low_0_2": {
+          "pred": 0.40567,
+          "actual": 0.42556,
+          "bias_pp": -1.989
+        },
+        "seg_mid_3": {
+          "pred": 0.23626,
+          "actual": 0.23262,
+          "bias_pp": 0.364
+        },
+        "seg_high_4plus": {
+          "pred": 0.35807,
+          "actual": 0.34182,
+          "bias_pp": 1.625
+        },
+        "tail_7plus": {
+          "pred": 0.03149,
+          "actual": 0.04016,
+          "bias_pp": -0.867
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04144,
+            "actual": 0.06415,
+            "bias_pp": -2.271
+          },
+          {
+            "label": "1球",
+            "pred": 0.13598,
+            "actual": 0.1381,
+            "bias_pp": -0.212
+          },
+          {
+            "label": "2球",
+            "pred": 0.22825,
+            "actual": 0.22331,
+            "bias_pp": 0.494
+          },
+          {
+            "label": "3球",
+            "pred": 0.23626,
+            "actual": 0.23262,
+            "bias_pp": 0.364
+          },
+          {
+            "label": "4球",
+            "pred": 0.17272,
+            "actual": 0.15671,
+            "bias_pp": 1.602
+          },
+          {
+            "label": "5球",
+            "pred": 0.10211,
+            "actual": 0.09843,
+            "bias_pp": 0.368
+          },
+          {
+            "label": "6球",
+            "pred": 0.05174,
+            "actual": 0.04652,
+            "bias_pp": 0.522
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03149,
+            "actual": 0.04016,
+            "bias_pp": -0.867
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001,
+        "rps_delta": -9.8e-05,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.001,
+          "ci95": [
+            -0.002797,
+            0.00089
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 2,
+          "cand_only": 1,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": true
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": true,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.5,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.89257,
+        "brier": 0.830648,
+        "rps": 0.133608,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.629775,
+        "top3_ci95": [
+          0.608606,
+          0.650457
+        ],
+        "top3_cover_ece": 0.009412,
+        "over25_hit": 0.595005,
+        "over25_brier": 0.236196,
+        "ece_marginal": 0.006841,
+        "mce_marginal": 0.02282,
+        "seg_low_0_2": {
+          "pred": 0.39882,
+          "actual": 0.42556,
+          "bias_pp": -2.674
+        },
+        "seg_mid_3": {
+          "pred": 0.23255,
+          "actual": 0.23262,
+          "bias_pp": -0.007
+        },
+        "seg_high_4plus": {
+          "pred": 0.36863,
+          "actual": 0.34182,
+          "bias_pp": 2.681
+        },
+        "tail_7plus": {
+          "pred": 0.04382,
+          "actual": 0.04016,
+          "bias_pp": 0.367
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04134,
+            "actual": 0.06415,
+            "bias_pp": -2.282
+          },
+          {
+            "label": "1球",
+            "pred": 0.13362,
+            "actual": 0.1381,
+            "bias_pp": -0.448
+          },
+          {
+            "label": "2球",
+            "pred": 0.22386,
+            "actual": 0.22331,
+            "bias_pp": 0.055
+          },
+          {
+            "label": "3球",
+            "pred": 0.23255,
+            "actual": 0.23262,
+            "bias_pp": -0.007
+          },
+          {
+            "label": "4球",
+            "pred": 0.17094,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.10185,
+            "actual": 0.09843,
+            "bias_pp": 0.342
+          },
+          {
+            "label": "6球",
+            "pred": 0.05202,
+            "actual": 0.04652,
+            "bias_pp": 0.549
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04382,
+            "actual": 0.04016,
+            "bias_pp": 0.367
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001124,
+        "rps_delta": 0.000265,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.001124,
+          "ci95": [
+            -0.002226,
+            -7.6e-05
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 3,
+          "cand_only": 4,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.5,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.892591,
+        "brier": 0.830653,
+        "rps": 0.133467,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.630264,
+        "top3_ci95": [
+          0.6091,
+          0.65094
+        ],
+        "top3_cover_ece": 0.013728,
+        "over25_hit": 0.595984,
+        "over25_brier": 0.236035,
+        "ece_marginal": 0.007448,
+        "mce_marginal": 0.02252,
+        "seg_low_0_2": {
+          "pred": 0.40242,
+          "actual": 0.42556,
+          "bias_pp": -2.314
+        },
+        "seg_mid_3": {
+          "pred": 0.23409,
+          "actual": 0.23262,
+          "bias_pp": 0.147
+        },
+        "seg_high_4plus": {
+          "pred": 0.36349,
+          "actual": 0.34182,
+          "bias_pp": 2.167
+        },
+        "tail_7plus": {
+          "pred": 0.0362,
+          "actual": 0.04016,
+          "bias_pp": -0.395
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04163,
+            "actual": 0.06415,
+            "bias_pp": -2.252
+          },
+          {
+            "label": "1球",
+            "pred": 0.13478,
+            "actual": 0.1381,
+            "bias_pp": -0.332
+          },
+          {
+            "label": "2球",
+            "pred": 0.22601,
+            "actual": 0.22331,
+            "bias_pp": 0.27
+          },
+          {
+            "label": "3球",
+            "pred": 0.23409,
+            "actual": 0.23262,
+            "bias_pp": 0.147
+          },
+          {
+            "label": "4球",
+            "pred": 0.17217,
+            "actual": 0.15671,
+            "bias_pp": 1.546
+          },
+          {
+            "label": "5球",
+            "pred": 0.10265,
+            "actual": 0.09843,
+            "bias_pp": 0.422
+          },
+          {
+            "label": "6球",
+            "pred": 0.05246,
+            "actual": 0.04652,
+            "bias_pp": 0.594
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0362,
+            "actual": 0.04016,
+            "bias_pp": -0.395
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001145,
+        "rps_delta": 0.000124,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.001145,
+          "ci95": [
+            -0.002107,
+            -0.000304
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 3,
+          "cand_only": 4,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.5,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.893066,
+        "brier": 0.830713,
+        "rps": 0.133705,
+        "top1": 0.24143,
+        "top1_ci95": [
+          0.223365,
+          0.260466
+        ],
+        "top3": 0.629285,
+        "top3_ci95": [
+          0.608111,
+          0.649973
+        ],
+        "top3_cover_ece": 0.007575,
+        "over25_hit": 0.594515,
+        "over25_brier": 0.236292,
+        "ece_marginal": 0.007325,
+        "mce_marginal": 0.02296,
+        "seg_low_0_2": {
+          "pred": 0.3971,
+          "actual": 0.42556,
+          "bias_pp": -2.846
+        },
+        "seg_mid_3": {
+          "pred": 0.23178,
+          "actual": 0.23262,
+          "bias_pp": -0.084
+        },
+        "seg_high_4plus": {
+          "pred": 0.37112,
+          "actual": 0.34182,
+          "bias_pp": 2.93
+        },
+        "tail_7plus": {
+          "pred": 0.04757,
+          "actual": 0.04016,
+          "bias_pp": 0.741
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04119,
+            "actual": 0.06415,
+            "bias_pp": -2.296
+          },
+          {
+            "label": "1球",
+            "pred": 0.13307,
+            "actual": 0.1381,
+            "bias_pp": -0.503
+          },
+          {
+            "label": "2球",
+            "pred": 0.22284,
+            "actual": 0.22331,
+            "bias_pp": -0.047
+          },
+          {
+            "label": "3球",
+            "pred": 0.23178,
+            "actual": 0.23262,
+            "bias_pp": -0.084
+          },
+          {
+            "label": "4球",
+            "pred": 0.17031,
+            "actual": 0.15671,
+            "bias_pp": 1.36
+          },
+          {
+            "label": "5球",
+            "pred": 0.10145,
+            "actual": 0.09843,
+            "bias_pp": 0.302
+          },
+          {
+            "label": "6球",
+            "pred": 0.05179,
+            "actual": 0.04652,
+            "bias_pp": 0.527
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04757,
+            "actual": 0.04016,
+            "bias_pp": 0.741
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.00162,
+        "rps_delta": 0.000362,
+        "top1_drop": 0.000979,
+        "bootstrap": {
+          "mean_ll_drop": -0.00162,
+          "ci95": [
+            -0.003449,
+            3.7e-05
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 6,
+          "cand_only": 4,
+          "exact_two_sided_p": 0.753906
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.5,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.893185,
+        "brier": 0.830724,
+        "rps": 0.133407,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.630754,
+        "top3_ci95": [
+          0.609595,
+          0.651423
+        ],
+        "top3_cover_ece": 0.015669,
+        "over25_hit": 0.595495,
+        "over25_brier": 0.235925,
+        "ece_marginal": 0.008224,
+        "mce_marginal": 0.02236,
+        "seg_low_0_2": {
+          "pred": 0.40437,
+          "actual": 0.42556,
+          "bias_pp": -2.12
+        },
+        "seg_mid_3": {
+          "pred": 0.23483,
+          "actual": 0.23262,
+          "bias_pp": 0.222
+        },
+        "seg_high_4plus": {
+          "pred": 0.3608,
+          "actual": 0.34182,
+          "bias_pp": 1.898
+        },
+        "tail_7plus": {
+          "pred": 0.03233,
+          "actual": 0.04016,
+          "bias_pp": -0.783
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04179,
+            "actual": 0.06415,
+            "bias_pp": -2.236
+          },
+          {
+            "label": "1球",
+            "pred": 0.1354,
+            "actual": 0.1381,
+            "bias_pp": -0.27
+          },
+          {
+            "label": "2球",
+            "pred": 0.22718,
+            "actual": 0.22331,
+            "bias_pp": 0.387
+          },
+          {
+            "label": "3球",
+            "pred": 0.23483,
+            "actual": 0.23262,
+            "bias_pp": 0.222
+          },
+          {
+            "label": "4球",
+            "pred": 0.17277,
+            "actual": 0.15671,
+            "bias_pp": 1.606
+          },
+          {
+            "label": "5球",
+            "pred": 0.10303,
+            "actual": 0.09843,
+            "bias_pp": 0.46
+          },
+          {
+            "label": "6球",
+            "pred": 0.05267,
+            "actual": 0.04652,
+            "bias_pp": 0.615
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03233,
+            "actual": 0.04016,
+            "bias_pp": -0.783
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.001739,
+        "rps_delta": 6.4e-05,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.001739,
+          "ci95": [
+            -0.00361,
+            -2.5e-05
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 6,
+          "cand_only": 5,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.55,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.893935,
+        "brier": 0.830926,
+        "rps": 0.133724,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.629285,
+        "top3_ci95": [
+          0.608111,
+          0.649973
+        ],
+        "top3_cover_ece": 0.010482,
+        "over25_hit": 0.588149,
+        "over25_brier": 0.236479,
+        "ece_marginal": 0.007353,
+        "mce_marginal": 0.02205,
+        "seg_low_0_2": {
+          "pred": 0.40051,
+          "actual": 0.42556,
+          "bias_pp": -2.505
+        },
+        "seg_mid_3": {
+          "pred": 0.23204,
+          "actual": 0.23262,
+          "bias_pp": -0.057
+        },
+        "seg_high_4plus": {
+          "pred": 0.36745,
+          "actual": 0.34182,
+          "bias_pp": 2.562
+        },
+        "tail_7plus": {
+          "pred": 0.03753,
+          "actual": 0.04016,
+          "bias_pp": -0.263
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0421,
+            "actual": 0.06415,
+            "bias_pp": -2.205
+          },
+          {
+            "label": "1球",
+            "pred": 0.13394,
+            "actual": 0.1381,
+            "bias_pp": -0.416
+          },
+          {
+            "label": "2球",
+            "pred": 0.22447,
+            "actual": 0.22331,
+            "bias_pp": 0.116
+          },
+          {
+            "label": "3球",
+            "pred": 0.23204,
+            "actual": 0.23262,
+            "bias_pp": -0.057
+          },
+          {
+            "label": "4球",
+            "pred": 0.17221,
+            "actual": 0.15671,
+            "bias_pp": 1.55
+          },
+          {
+            "label": "5球",
+            "pred": 0.10394,
+            "actual": 0.09843,
+            "bias_pp": 0.55
+          },
+          {
+            "label": "6球",
+            "pred": 0.05377,
+            "actual": 0.04652,
+            "bias_pp": 0.725
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03753,
+            "actual": 0.04016,
+            "bias_pp": -0.263
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.002489,
+        "rps_delta": 0.000381,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.002488,
+          "ci95": [
+            -0.003956,
+            -0.001155
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 8,
+          "cand_only": 10,
+          "exact_two_sided_p": 0.814529
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.55,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.893957,
+        "brier": 0.830925,
+        "rps": 0.133821,
+        "top1": 0.243879,
+        "top1_ci95": [
+          0.225745,
+          0.262974
+        ],
+        "top3": 0.628306,
+        "top3_ci95": [
+          0.607122,
+          0.649007
+        ],
+        "top3_cover_ece": 0.008977,
+        "over25_hit": 0.589618,
+        "over25_brier": 0.236596,
+        "ece_marginal": 0.007084,
+        "mce_marginal": 0.02221,
+        "seg_low_0_2": {
+          "pred": 0.39862,
+          "actual": 0.42556,
+          "bias_pp": -2.694
+        },
+        "seg_mid_3": {
+          "pred": 0.23125,
+          "actual": 0.23262,
+          "bias_pp": -0.136
+        },
+        "seg_high_4plus": {
+          "pred": 0.37013,
+          "actual": 0.34182,
+          "bias_pp": 2.831
+        },
+        "tail_7plus": {
+          "pred": 0.0415,
+          "actual": 0.04016,
+          "bias_pp": 0.134
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04194,
+            "actual": 0.06415,
+            "bias_pp": -2.221
+          },
+          {
+            "label": "1球",
+            "pred": 0.13334,
+            "actual": 0.1381,
+            "bias_pp": -0.476
+          },
+          {
+            "label": "2球",
+            "pred": 0.22334,
+            "actual": 0.22331,
+            "bias_pp": 0.003
+          },
+          {
+            "label": "3球",
+            "pred": 0.23125,
+            "actual": 0.23262,
+            "bias_pp": -0.136
+          },
+          {
+            "label": "4球",
+            "pred": 0.17158,
+            "actual": 0.15671,
+            "bias_pp": 1.487
+          },
+          {
+            "label": "5球",
+            "pred": 0.10352,
+            "actual": 0.09843,
+            "bias_pp": 0.509
+          },
+          {
+            "label": "6球",
+            "pred": 0.05354,
+            "actual": 0.04652,
+            "bias_pp": 0.701
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0415,
+            "actual": 0.04016,
+            "bias_pp": 0.134
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.002511,
+        "rps_delta": 0.000478,
+        "top1_drop": -0.00147,
+        "bootstrap": {
+          "mean_ll_drop": -0.002511,
+          "ci95": [
+            -0.00397,
+            -0.001208
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 7,
+          "cand_only": 10,
+          "exact_two_sided_p": 0.629059
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.55,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.89432,
+        "brier": 0.830946,
+        "rps": 0.133644,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.629775,
+        "top3_ci95": [
+          0.608606,
+          0.650457
+        ],
+        "top3_cover_ece": 0.0125,
+        "over25_hit": 0.589618,
+        "over25_brier": 0.236328,
+        "ece_marginal": 0.00801,
+        "mce_marginal": 0.02188,
+        "seg_low_0_2": {
+          "pred": 0.40252,
+          "actual": 0.42556,
+          "bias_pp": -2.305
+        },
+        "seg_mid_3": {
+          "pred": 0.23281,
+          "actual": 0.23262,
+          "bias_pp": 0.019
+        },
+        "seg_high_4plus": {
+          "pred": 0.36467,
+          "actual": 0.34182,
+          "bias_pp": 2.285
+        },
+        "tail_7plus": {
+          "pred": 0.03351,
+          "actual": 0.04016,
+          "bias_pp": -0.664
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04227,
+            "actual": 0.06415,
+            "bias_pp": -2.188
+          },
+          {
+            "label": "1球",
+            "pred": 0.13458,
+            "actual": 0.1381,
+            "bias_pp": -0.352
+          },
+          {
+            "label": "2球",
+            "pred": 0.22566,
+            "actual": 0.22331,
+            "bias_pp": 0.235
+          },
+          {
+            "label": "3球",
+            "pred": 0.23281,
+            "actual": 0.23262,
+            "bias_pp": 0.019
+          },
+          {
+            "label": "4球",
+            "pred": 0.17283,
+            "actual": 0.15671,
+            "bias_pp": 1.612
+          },
+          {
+            "label": "5球",
+            "pred": 0.10434,
+            "actual": 0.09843,
+            "bias_pp": 0.591
+          },
+          {
+            "label": "6球",
+            "pred": 0.05399,
+            "actual": 0.04652,
+            "bias_pp": 0.747
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03351,
+            "actual": 0.04016,
+            "bias_pp": -0.664
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.002874,
+        "rps_delta": 0.000301,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.002874,
+          "ci95": [
+            -0.004999,
+            -0.000999
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 9,
+          "cand_only": 10,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.55,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.894339,
+        "brier": 0.830994,
+        "rps": 0.133921,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.628306,
+        "top3_ci95": [
+          0.607122,
+          0.649007
+        ],
+        "top3_cover_ece": 0.006529,
+        "over25_hit": 0.588639,
+        "over25_brier": 0.236725,
+        "ece_marginal": 0.00774,
+        "mce_marginal": 0.02237,
+        "seg_low_0_2": {
+          "pred": 0.39675,
+          "actual": 0.42556,
+          "bias_pp": -2.882
+        },
+        "seg_mid_3": {
+          "pred": 0.23047,
+          "actual": 0.23262,
+          "bias_pp": -0.214
+        },
+        "seg_high_4plus": {
+          "pred": 0.37278,
+          "actual": 0.34182,
+          "bias_pp": 3.096
+        },
+        "tail_7plus": {
+          "pred": 0.04542,
+          "actual": 0.04016,
+          "bias_pp": 0.526
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04178,
+            "actual": 0.06415,
+            "bias_pp": -2.237
+          },
+          {
+            "label": "1球",
+            "pred": 0.13273,
+            "actual": 0.1381,
+            "bias_pp": -0.537
+          },
+          {
+            "label": "2球",
+            "pred": 0.22223,
+            "actual": 0.22331,
+            "bias_pp": -0.108
+          },
+          {
+            "label": "3球",
+            "pred": 0.23047,
+            "actual": 0.23262,
+            "bias_pp": -0.214
+          },
+          {
+            "label": "4球",
+            "pred": 0.17095,
+            "actual": 0.15671,
+            "bias_pp": 1.424
+          },
+          {
+            "label": "5球",
+            "pred": 0.10311,
+            "actual": 0.09843,
+            "bias_pp": 0.468
+          },
+          {
+            "label": "6球",
+            "pred": 0.0533,
+            "actual": 0.04652,
+            "bias_pp": 0.678
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04542,
+            "actual": 0.04016,
+            "bias_pp": 0.526
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.002893,
+        "rps_delta": 0.000578,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.002893,
+          "ci95": [
+            -0.004631,
+            -0.001242
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 8,
+          "cand_only": 10,
+          "exact_two_sided_p": 0.814529
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.55,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.895041,
+        "brier": 0.831114,
+        "rps": 0.134038,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.627326,
+        "top3_ci95": [
+          0.606133,
+          0.648041
+        ],
+        "top3_cover_ece": 0.005096,
+        "over25_hit": 0.589128,
+        "over25_brier": 0.236854,
+        "ece_marginal": 0.008377,
+        "mce_marginal": 0.02252,
+        "seg_low_0_2": {
+          "pred": 0.39501,
+          "actual": 0.42556,
+          "bias_pp": -3.056
+        },
+        "seg_mid_3": {
+          "pred": 0.22967,
+          "actual": 0.23262,
+          "bias_pp": -0.295
+        },
+        "seg_high_4plus": {
+          "pred": 0.37533,
+          "actual": 0.34182,
+          "bias_pp": 3.35
+        },
+        "tail_7plus": {
+          "pred": 0.04929,
+          "actual": 0.04016,
+          "bias_pp": 0.914
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04163,
+            "actual": 0.06415,
+            "bias_pp": -2.252
+          },
+          {
+            "label": "1球",
+            "pred": 0.13217,
+            "actual": 0.1381,
+            "bias_pp": -0.593
+          },
+          {
+            "label": "2球",
+            "pred": 0.2212,
+            "actual": 0.22331,
+            "bias_pp": -0.211
+          },
+          {
+            "label": "3球",
+            "pred": 0.22967,
+            "actual": 0.23262,
+            "bias_pp": -0.295
+          },
+          {
+            "label": "4球",
+            "pred": 0.17029,
+            "actual": 0.15671,
+            "bias_pp": 1.358
+          },
+          {
+            "label": "5球",
+            "pred": 0.10268,
+            "actual": 0.09843,
+            "bias_pp": 0.425
+          },
+          {
+            "label": "6球",
+            "pred": 0.05306,
+            "actual": 0.04652,
+            "bias_pp": 0.654
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04929,
+            "actual": 0.04016,
+            "bias_pp": 0.914
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.003595,
+        "rps_delta": 0.000695,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.003595,
+          "ci95": [
+            -0.005936,
+            -0.001405
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 10,
+          "cand_only": 9,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.6,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.895649,
+        "brier": 0.831243,
+        "rps": 0.134039,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.626836,
+        "top3_ci95": [
+          0.605639,
+          0.647557
+        ],
+        "top3_cover_ece": 0.008813,
+        "over25_hit": 0.587169,
+        "over25_brier": 0.237003,
+        "ece_marginal": 0.007723,
+        "mce_marginal": 0.02158,
+        "seg_low_0_2": {
+          "pred": 0.39859,
+          "actual": 0.42556,
+          "bias_pp": -2.697
+        },
+        "seg_mid_3": {
+          "pred": 0.23,
+          "actual": 0.23262,
+          "bias_pp": -0.262
+        },
+        "seg_high_4plus": {
+          "pred": 0.37141,
+          "actual": 0.34182,
+          "bias_pp": 2.959
+        },
+        "tail_7plus": {
+          "pred": 0.03886,
+          "actual": 0.04016,
+          "bias_pp": -0.13
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04257,
+            "actual": 0.06415,
+            "bias_pp": -2.158
+          },
+          {
+            "label": "1球",
+            "pred": 0.1331,
+            "actual": 0.1381,
+            "bias_pp": -0.5
+          },
+          {
+            "label": "2球",
+            "pred": 0.22292,
+            "actual": 0.22331,
+            "bias_pp": -0.039
+          },
+          {
+            "label": "3球",
+            "pred": 0.23,
+            "actual": 0.23262,
+            "bias_pp": -0.262
+          },
+          {
+            "label": "4球",
+            "pred": 0.17225,
+            "actual": 0.15671,
+            "bias_pp": 1.555
+          },
+          {
+            "label": "5球",
+            "pred": 0.10522,
+            "actual": 0.09843,
+            "bias_pp": 0.679
+          },
+          {
+            "label": "6球",
+            "pred": 0.05508,
+            "actual": 0.04652,
+            "bias_pp": 0.855
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03886,
+            "actual": 0.04016,
+            "bias_pp": -0.13
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.004203,
+        "rps_delta": 0.000696,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": -0.004203,
+          "ci95": [
+            -0.006428,
+            -0.00234
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 15,
+          "cand_only": 15,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.6,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.895855,
+        "brier": 0.831293,
+        "rps": 0.134152,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.627326,
+        "top3_ci95": [
+          0.606133,
+          0.648041
+        ],
+        "top3_cover_ece": 0.005768,
+        "over25_hit": 0.58668,
+        "over25_brier": 0.237148,
+        "ece_marginal": 0.00809,
+        "mce_marginal": 0.02175,
+        "seg_low_0_2": {
+          "pred": 0.39662,
+          "actual": 0.42556,
+          "bias_pp": -2.895
+        },
+        "seg_mid_3": {
+          "pred": 0.22919,
+          "actual": 0.23262,
+          "bias_pp": -0.342
+        },
+        "seg_high_4plus": {
+          "pred": 0.37419,
+          "actual": 0.34182,
+          "bias_pp": 3.237
+        },
+        "tail_7plus": {
+          "pred": 0.04296,
+          "actual": 0.04016,
+          "bias_pp": 0.28
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0424,
+            "actual": 0.06415,
+            "bias_pp": -2.175
+          },
+          {
+            "label": "1球",
+            "pred": 0.13247,
+            "actual": 0.1381,
+            "bias_pp": -0.563
+          },
+          {
+            "label": "2球",
+            "pred": 0.22175,
+            "actual": 0.22331,
+            "bias_pp": -0.156
+          },
+          {
+            "label": "3球",
+            "pred": 0.22919,
+            "actual": 0.23262,
+            "bias_pp": -0.342
+          },
+          {
+            "label": "4球",
+            "pred": 0.1716,
+            "actual": 0.15671,
+            "bias_pp": 1.489
+          },
+          {
+            "label": "5球",
+            "pred": 0.10479,
+            "actual": 0.09843,
+            "bias_pp": 0.636
+          },
+          {
+            "label": "6球",
+            "pred": 0.05483,
+            "actual": 0.04652,
+            "bias_pp": 0.831
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04296,
+            "actual": 0.04016,
+            "bias_pp": 0.28
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.004409,
+        "rps_delta": 0.000809,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": -0.004409,
+          "ci95": [
+            -0.006663,
+            -0.002368
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 14,
+          "cand_only": 14,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.6,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.89591,
+        "brier": 0.831265,
+        "rps": 0.133934,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.627326,
+        "top3_ci95": [
+          0.606133,
+          0.648041
+        ],
+        "top3_cover_ece": 0.010906,
+        "over25_hit": 0.587169,
+        "over25_brier": 0.236855,
+        "ece_marginal": 0.008255,
+        "mce_marginal": 0.02141,
+        "seg_low_0_2": {
+          "pred": 0.40061,
+          "actual": 0.42556,
+          "bias_pp": -2.495
+        },
+        "seg_mid_3": {
+          "pred": 0.2308,
+          "actual": 0.23262,
+          "bias_pp": -0.181
+        },
+        "seg_high_4plus": {
+          "pred": 0.36858,
+          "actual": 0.34182,
+          "bias_pp": 2.676
+        },
+        "tail_7plus": {
+          "pred": 0.03471,
+          "actual": 0.04016,
+          "bias_pp": -0.545
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04275,
+            "actual": 0.06415,
+            "bias_pp": -2.141
+          },
+          {
+            "label": "1球",
+            "pred": 0.13375,
+            "actual": 0.1381,
+            "bias_pp": -0.435
+          },
+          {
+            "label": "2球",
+            "pred": 0.22412,
+            "actual": 0.22331,
+            "bias_pp": 0.081
+          },
+          {
+            "label": "3球",
+            "pred": 0.2308,
+            "actual": 0.23262,
+            "bias_pp": -0.181
+          },
+          {
+            "label": "4球",
+            "pred": 0.17291,
+            "actual": 0.15671,
+            "bias_pp": 1.62
+          },
+          {
+            "label": "5球",
+            "pred": 0.10565,
+            "actual": 0.09843,
+            "bias_pp": 0.722
+          },
+          {
+            "label": "6球",
+            "pred": 0.05532,
+            "actual": 0.04652,
+            "bias_pp": 0.879
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03471,
+            "actual": 0.04016,
+            "bias_pp": -0.545
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.004464,
+        "rps_delta": 0.000591,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": -0.004464,
+          "ci95": [
+            -0.007044,
+            -0.002224
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 16,
+          "cand_only": 16,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.6,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.896313,
+        "brier": 0.83137,
+        "rps": 0.134258,
+        "top1": 0.242899,
+        "top1_ci95": [
+          0.224793,
+          0.261971
+        ],
+        "top3": 0.627326,
+        "top3_ci95": [
+          0.606133,
+          0.648041
+        ],
+        "top3_cover_ece": 0.003243,
+        "over25_hit": 0.58668,
+        "over25_brier": 0.237254,
+        "ece_marginal": 0.008762,
+        "mce_marginal": 0.02192,
+        "seg_low_0_2": {
+          "pred": 0.39475,
+          "actual": 0.42556,
+          "bias_pp": -3.081
+        },
+        "seg_mid_3": {
+          "pred": 0.22837,
+          "actual": 0.23262,
+          "bias_pp": -0.424
+        },
+        "seg_high_4plus": {
+          "pred": 0.37688,
+          "actual": 0.34182,
+          "bias_pp": 3.505
+        },
+        "tail_7plus": {
+          "pred": 0.04701,
+          "actual": 0.04016,
+          "bias_pp": 0.685
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04223,
+            "actual": 0.06415,
+            "bias_pp": -2.192
+          },
+          {
+            "label": "1球",
+            "pred": 0.13187,
+            "actual": 0.1381,
+            "bias_pp": -0.623
+          },
+          {
+            "label": "2球",
+            "pred": 0.22065,
+            "actual": 0.22331,
+            "bias_pp": -0.266
+          },
+          {
+            "label": "3球",
+            "pred": 0.22837,
+            "actual": 0.23262,
+            "bias_pp": -0.424
+          },
+          {
+            "label": "4球",
+            "pred": 0.17093,
+            "actual": 0.15671,
+            "bias_pp": 1.422
+          },
+          {
+            "label": "5球",
+            "pred": 0.10435,
+            "actual": 0.09843,
+            "bias_pp": 0.592
+          },
+          {
+            "label": "6球",
+            "pred": 0.05458,
+            "actual": 0.04652,
+            "bias_pp": 0.806
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04701,
+            "actual": 0.04016,
+            "bias_pp": 0.685
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.004867,
+        "rps_delta": 0.000915,
+        "top1_drop": -0.00049,
+        "bootstrap": {
+          "mean_ll_drop": -0.004867,
+          "ci95": [
+            -0.007392,
+            -0.002562
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 13,
+          "cand_only": 14,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.6,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.897087,
+        "brier": 0.831488,
+        "rps": 0.134387,
+        "top1": 0.242409,
+        "top1_ci95": [
+          0.224317,
+          0.261469
+        ],
+        "top3": 0.626347,
+        "top3_ci95": [
+          0.605145,
+          0.647074
+        ],
+        "top3_cover_ece": 0.001733,
+        "over25_hit": 0.587169,
+        "over25_brier": 0.237361,
+        "ece_marginal": 0.009423,
+        "mce_marginal": 0.02208,
+        "seg_low_0_2": {
+          "pred": 0.39294,
+          "actual": 0.42556,
+          "bias_pp": -3.263
+        },
+        "seg_mid_3": {
+          "pred": 0.22755,
+          "actual": 0.23262,
+          "bias_pp": -0.506
+        },
+        "seg_high_4plus": {
+          "pred": 0.37951,
+          "actual": 0.34182,
+          "bias_pp": 3.769
+        },
+        "tail_7plus": {
+          "pred": 0.05101,
+          "actual": 0.04016,
+          "bias_pp": 1.086
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04207,
+            "actual": 0.06415,
+            "bias_pp": -2.208
+          },
+          {
+            "label": "1球",
+            "pred": 0.13129,
+            "actual": 0.1381,
+            "bias_pp": -0.681
+          },
+          {
+            "label": "2球",
+            "pred": 0.21958,
+            "actual": 0.22331,
+            "bias_pp": -0.373
+          },
+          {
+            "label": "3球",
+            "pred": 0.22755,
+            "actual": 0.23262,
+            "bias_pp": -0.506
+          },
+          {
+            "label": "4球",
+            "pred": 0.17026,
+            "actual": 0.15671,
+            "bias_pp": 1.355
+          },
+          {
+            "label": "5球",
+            "pred": 0.10391,
+            "actual": 0.09843,
+            "bias_pp": 0.548
+          },
+          {
+            "label": "6球",
+            "pred": 0.05433,
+            "actual": 0.04652,
+            "bias_pp": 0.781
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05101,
+            "actual": 0.04016,
+            "bias_pp": 1.086
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.005641,
+        "rps_delta": 0.001044,
+        "top1_drop": 0.0,
+        "bootstrap": {
+          "mean_ll_drop": -0.005641,
+          "ci95": [
+            -0.008692,
+            -0.002901
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 14,
+          "cand_only": 14,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.65,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.897668,
+        "brier": 0.831661,
+        "rps": 0.134374,
+        "top1": 0.243879,
+        "top1_ci95": [
+          0.225745,
+          0.262974
+        ],
+        "top3": 0.626836,
+        "top3_ci95": [
+          0.605639,
+          0.647557
+        ],
+        "top3_cover_ece": 0.004762,
+        "over25_hit": 0.5857,
+        "over25_brier": 0.237591,
+        "ece_marginal": 0.008391,
+        "mce_marginal": 0.02112,
+        "seg_low_0_2": {
+          "pred": 0.39665,
+          "actual": 0.42556,
+          "bias_pp": -2.892
+        },
+        "seg_mid_3": {
+          "pred": 0.22797,
+          "actual": 0.23262,
+          "bias_pp": -0.465
+        },
+        "seg_high_4plus": {
+          "pred": 0.37539,
+          "actual": 0.34182,
+          "bias_pp": 3.357
+        },
+        "tail_7plus": {
+          "pred": 0.04018,
+          "actual": 0.04016,
+          "bias_pp": 0.003
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04304,
+            "actual": 0.06415,
+            "bias_pp": -2.112
+          },
+          {
+            "label": "1球",
+            "pred": 0.13225,
+            "actual": 0.1381,
+            "bias_pp": -0.585
+          },
+          {
+            "label": "2球",
+            "pred": 0.22136,
+            "actual": 0.22331,
+            "bias_pp": -0.195
+          },
+          {
+            "label": "3球",
+            "pred": 0.22797,
+            "actual": 0.23262,
+            "bias_pp": -0.465
+          },
+          {
+            "label": "4球",
+            "pred": 0.1723,
+            "actual": 0.15671,
+            "bias_pp": 1.559
+          },
+          {
+            "label": "5球",
+            "pred": 0.10652,
+            "actual": 0.09843,
+            "bias_pp": 0.808
+          },
+          {
+            "label": "6球",
+            "pred": 0.05639,
+            "actual": 0.04652,
+            "bias_pp": 0.986
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04018,
+            "actual": 0.04016,
+            "bias_pp": 0.003
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.006222,
+        "rps_delta": 0.001031,
+        "top1_drop": -0.00147,
+        "bootstrap": {
+          "mean_ll_drop": -0.006222,
+          "ci95": [
+            -0.009179,
+            -0.003716
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 19,
+          "cand_only": 22,
+          "exact_two_sided_p": 0.755229
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.65,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.897728,
+        "brier": 0.831637,
+        "rps": 0.134251,
+        "top1": 0.243389,
+        "top1_ci95": [
+          0.225269,
+          0.262472
+        ],
+        "top3": 0.626836,
+        "top3_ci95": [
+          0.605639,
+          0.647557
+        ],
+        "top3_cover_ece": 0.007419,
+        "over25_hit": 0.58619,
+        "over25_brier": 0.237409,
+        "ece_marginal": 0.008734,
+        "mce_marginal": 0.02093,
+        "seg_low_0_2": {
+          "pred": 0.3987,
+          "actual": 0.42556,
+          "bias_pp": -2.687
+        },
+        "seg_mid_3": {
+          "pred": 0.2288,
+          "actual": 0.23262,
+          "bias_pp": -0.381
+        },
+        "seg_high_4plus": {
+          "pred": 0.3725,
+          "actual": 0.34182,
+          "bias_pp": 3.068
+        },
+        "tail_7plus": {
+          "pred": 0.0359,
+          "actual": 0.04016,
+          "bias_pp": -0.426
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04322,
+            "actual": 0.06415,
+            "bias_pp": -2.093
+          },
+          {
+            "label": "1球",
+            "pred": 0.13291,
+            "actual": 0.1381,
+            "bias_pp": -0.519
+          },
+          {
+            "label": "2球",
+            "pred": 0.22257,
+            "actual": 0.22331,
+            "bias_pp": -0.074
+          },
+          {
+            "label": "3球",
+            "pred": 0.2288,
+            "actual": 0.23262,
+            "bias_pp": -0.381
+          },
+          {
+            "label": "4球",
+            "pred": 0.17299,
+            "actual": 0.15671,
+            "bias_pp": 1.628
+          },
+          {
+            "label": "5球",
+            "pred": 0.10697,
+            "actual": 0.09843,
+            "bias_pp": 0.854
+          },
+          {
+            "label": "6球",
+            "pred": 0.05664,
+            "actual": 0.04652,
+            "bias_pp": 1.012
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0359,
+            "actual": 0.04016,
+            "bias_pp": -0.426
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.006282,
+        "rps_delta": 0.000908,
+        "top1_drop": -0.00098,
+        "bootstrap": {
+          "mean_ll_drop": -0.006282,
+          "ci95": [
+            -0.009436,
+            -0.003433
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 20,
+          "cand_only": 22,
+          "exact_two_sided_p": 0.877614
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.65,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.897918,
+        "brier": 0.831692,
+        "rps": 0.134497,
+        "top1": 0.244368,
+        "top1_ci95": [
+          0.226221,
+          0.263475
+        ],
+        "top3": 0.626347,
+        "top3_ci95": [
+          0.605145,
+          0.647074
+        ],
+        "top3_cover_ece": 0.002632,
+        "over25_hit": 0.5857,
+        "over25_brier": 0.237703,
+        "ece_marginal": 0.0091,
+        "mce_marginal": 0.0213,
+        "seg_low_0_2": {
+          "pred": 0.39465,
+          "actual": 0.42556,
+          "bias_pp": -3.091
+        },
+        "seg_mid_3": {
+          "pred": 0.22713,
+          "actual": 0.23262,
+          "bias_pp": -0.549
+        },
+        "seg_high_4plus": {
+          "pred": 0.37822,
+          "actual": 0.34182,
+          "bias_pp": 3.64
+        },
+        "tail_7plus": {
+          "pred": 0.04442,
+          "actual": 0.04016,
+          "bias_pp": 0.426
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04286,
+            "actual": 0.06415,
+            "bias_pp": -2.13
+          },
+          {
+            "label": "1球",
+            "pred": 0.13162,
+            "actual": 0.1381,
+            "bias_pp": -0.648
+          },
+          {
+            "label": "2球",
+            "pred": 0.22018,
+            "actual": 0.22331,
+            "bias_pp": -0.313
+          },
+          {
+            "label": "3球",
+            "pred": 0.22713,
+            "actual": 0.23262,
+            "bias_pp": -0.549
+          },
+          {
+            "label": "4球",
+            "pred": 0.17162,
+            "actual": 0.15671,
+            "bias_pp": 1.491
+          },
+          {
+            "label": "5球",
+            "pred": 0.10606,
+            "actual": 0.09843,
+            "bias_pp": 0.763
+          },
+          {
+            "label": "6球",
+            "pred": 0.05613,
+            "actual": 0.04652,
+            "bias_pp": 0.96
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04442,
+            "actual": 0.04016,
+            "bias_pp": 0.426
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.006472,
+        "rps_delta": 0.001154,
+        "top1_drop": -0.001959,
+        "bootstrap": {
+          "mean_ll_drop": -0.006472,
+          "ci95": [
+            -0.009608,
+            -0.003641
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 18,
+          "cand_only": 22,
+          "exact_two_sided_p": 0.635828
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.65,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.898534,
+        "brier": 0.831792,
+        "rps": 0.134632,
+        "top1": 0.243879,
+        "top1_ci95": [
+          0.225745,
+          0.262974
+        ],
+        "top3": 0.626836,
+        "top3_ci95": [
+          0.605639,
+          0.647557
+        ],
+        "top3_cover_ece": 0.00046,
+        "over25_hit": 0.5857,
+        "over25_brier": 0.237824,
+        "ece_marginal": 0.009796,
+        "mce_marginal": 0.02147,
+        "seg_low_0_2": {
+          "pred": 0.3927,
+          "actual": 0.42556,
+          "bias_pp": -3.286
+        },
+        "seg_mid_3": {
+          "pred": 0.2263,
+          "actual": 0.23262,
+          "bias_pp": -0.632
+        },
+        "seg_high_4plus": {
+          "pred": 0.38101,
+          "actual": 0.34182,
+          "bias_pp": 3.918
+        },
+        "tail_7plus": {
+          "pred": 0.0486,
+          "actual": 0.04016,
+          "bias_pp": 0.845
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04268,
+            "actual": 0.06415,
+            "bias_pp": -2.147
+          },
+          {
+            "label": "1球",
+            "pred": 0.13099,
+            "actual": 0.1381,
+            "bias_pp": -0.711
+          },
+          {
+            "label": "2球",
+            "pred": 0.21903,
+            "actual": 0.22331,
+            "bias_pp": -0.428
+          },
+          {
+            "label": "3球",
+            "pred": 0.2263,
+            "actual": 0.23262,
+            "bias_pp": -0.632
+          },
+          {
+            "label": "4球",
+            "pred": 0.17094,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.1056,
+            "actual": 0.09843,
+            "bias_pp": 0.717
+          },
+          {
+            "label": "6球",
+            "pred": 0.05586,
+            "actual": 0.04652,
+            "bias_pp": 0.934
+          },
+          {
+            "label": "7+球",
+            "pred": 0.0486,
+            "actual": 0.04016,
+            "bias_pp": 0.845
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.007088,
+        "rps_delta": 0.001289,
+        "top1_drop": -0.00147,
+        "bootstrap": {
+          "mean_ll_drop": -0.007088,
+          "ci95": [
+            -0.010436,
+            -0.004035
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 18,
+          "cand_only": 21,
+          "exact_two_sided_p": 0.749259
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.65,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.899475,
+        "brier": 0.83194,
+        "rps": 0.134779,
+        "top1": 0.244858,
+        "top1_ci95": [
+          0.226698,
+          0.263977
+        ],
+        "top3": 0.625857,
+        "top3_ci95": [
+          0.60465,
+          0.646591
+        ],
+        "top3_cover_ece": 0.00204,
+        "over25_hit": 0.58668,
+        "over25_brier": 0.237947,
+        "ece_marginal": 0.010473,
+        "mce_marginal": 0.02165,
+        "seg_low_0_2": {
+          "pred": 0.39084,
+          "actual": 0.42556,
+          "bias_pp": -3.473
+        },
+        "seg_mid_3": {
+          "pred": 0.22545,
+          "actual": 0.23262,
+          "bias_pp": -0.716
+        },
+        "seg_high_4plus": {
+          "pred": 0.38371,
+          "actual": 0.34182,
+          "bias_pp": 4.189
+        },
+        "tail_7plus": {
+          "pred": 0.05273,
+          "actual": 0.04016,
+          "bias_pp": 1.258
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04251,
+            "actual": 0.06415,
+            "bias_pp": -2.165
+          },
+          {
+            "label": "1球",
+            "pred": 0.13039,
+            "actual": 0.1381,
+            "bias_pp": -0.771
+          },
+          {
+            "label": "2球",
+            "pred": 0.21794,
+            "actual": 0.22331,
+            "bias_pp": -0.537
+          },
+          {
+            "label": "3球",
+            "pred": 0.22545,
+            "actual": 0.23262,
+            "bias_pp": -0.716
+          },
+          {
+            "label": "4球",
+            "pred": 0.17024,
+            "actual": 0.15671,
+            "bias_pp": 1.353
+          },
+          {
+            "label": "5球",
+            "pred": 0.10514,
+            "actual": 0.09843,
+            "bias_pp": 0.671
+          },
+          {
+            "label": "6球",
+            "pred": 0.0556,
+            "actual": 0.04652,
+            "bias_pp": 0.907
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05273,
+            "actual": 0.04016,
+            "bias_pp": 1.258
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.008029,
+        "rps_delta": 0.001436,
+        "top1_drop": -0.002449,
+        "bootstrap": {
+          "mean_ll_drop": -0.008029,
+          "ci95": [
+            -0.011735,
+            -0.004611
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 18,
+          "cand_only": 23,
+          "exact_two_sided_p": 0.532709
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.7,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.899883,
+        "brier": 0.832081,
+        "rps": 0.134605,
+        "top1": 0.24094,
+        "top1_ci95": [
+          0.222889,
+          0.259965
+        ],
+        "top3": 0.623898,
+        "top3_ci95": [
+          0.602673,
+          0.644658
+        ],
+        "top3_cover_ece": 0.006472,
+        "over25_hit": 0.5857,
+        "over25_brier": 0.238039,
+        "ece_marginal": 0.009401,
+        "mce_marginal": 0.02045,
+        "seg_low_0_2": {
+          "pred": 0.39687,
+          "actual": 0.42556,
+          "bias_pp": -2.869
+        },
+        "seg_mid_3": {
+          "pred": 0.22677,
+          "actual": 0.23262,
+          "bias_pp": -0.584
+        },
+        "seg_high_4plus": {
+          "pred": 0.37636,
+          "actual": 0.34182,
+          "bias_pp": 3.454
+        },
+        "tail_7plus": {
+          "pred": 0.03709,
+          "actual": 0.04016,
+          "bias_pp": -0.307
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0437,
+            "actual": 0.06415,
+            "bias_pp": -2.045
+          },
+          {
+            "label": "1球",
+            "pred": 0.1321,
+            "actual": 0.1381,
+            "bias_pp": -0.6
+          },
+          {
+            "label": "2球",
+            "pred": 0.22107,
+            "actual": 0.22331,
+            "bias_pp": -0.224
+          },
+          {
+            "label": "3球",
+            "pred": 0.22677,
+            "actual": 0.23262,
+            "bias_pp": -0.584
+          },
+          {
+            "label": "4球",
+            "pred": 0.17304,
+            "actual": 0.15671,
+            "bias_pp": 1.633
+          },
+          {
+            "label": "5球",
+            "pred": 0.10827,
+            "actual": 0.09843,
+            "bias_pp": 0.984
+          },
+          {
+            "label": "6球",
+            "pred": 0.05796,
+            "actual": 0.04652,
+            "bias_pp": 1.144
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03709,
+            "actual": 0.04016,
+            "bias_pp": -0.307
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.008437,
+        "rps_delta": 0.001262,
+        "top1_drop": 0.001469,
+        "bootstrap": {
+          "mean_ll_drop": -0.008437,
+          "ci95": [
+            -0.012153,
+            -0.005103
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 33,
+          "cand_only": 30,
+          "exact_two_sided_p": 0.801306
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.7,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.899926,
+        "brier": 0.832095,
+        "rps": 0.134745,
+        "top1": 0.24192,
+        "top1_ci95": [
+          0.223841,
+          0.260968
+        ],
+        "top3": 0.624388,
+        "top3_ci95": [
+          0.603168,
+          0.645141
+        ],
+        "top3_cover_ece": 0.003269,
+        "over25_hit": 0.584721,
+        "over25_brier": 0.238201,
+        "ece_marginal": 0.009383,
+        "mce_marginal": 0.02065,
+        "seg_low_0_2": {
+          "pred": 0.39471,
+          "actual": 0.42556,
+          "bias_pp": -3.085
+        },
+        "seg_mid_3": {
+          "pred": 0.22593,
+          "actual": 0.23262,
+          "bias_pp": -0.668
+        },
+        "seg_high_4plus": {
+          "pred": 0.37936,
+          "actual": 0.34182,
+          "bias_pp": 3.754
+        },
+        "tail_7plus": {
+          "pred": 0.04151,
+          "actual": 0.04016,
+          "bias_pp": 0.135
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.0435,
+            "actual": 0.06415,
+            "bias_pp": -2.065
+          },
+          {
+            "label": "1球",
+            "pred": 0.13141,
+            "actual": 0.1381,
+            "bias_pp": -0.669
+          },
+          {
+            "label": "2球",
+            "pred": 0.2198,
+            "actual": 0.22331,
+            "bias_pp": -0.351
+          },
+          {
+            "label": "3球",
+            "pred": 0.22593,
+            "actual": 0.23262,
+            "bias_pp": -0.668
+          },
+          {
+            "label": "4球",
+            "pred": 0.17235,
+            "actual": 0.15671,
+            "bias_pp": 1.564
+          },
+          {
+            "label": "5球",
+            "pred": 0.1078,
+            "actual": 0.09843,
+            "bias_pp": 0.937
+          },
+          {
+            "label": "6球",
+            "pred": 0.05769,
+            "actual": 0.04652,
+            "bias_pp": 1.117
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04151,
+            "actual": 0.04016,
+            "bias_pp": 0.135
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.00848,
+        "rps_delta": 0.001402,
+        "top1_drop": 0.000489,
+        "bootstrap": {
+          "mean_ll_drop": -0.00848,
+          "ci95": [
+            -0.012179,
+            -0.005301
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 32,
+          "cand_only": 31,
+          "exact_two_sided_p": 1.0
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.7,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.900258,
+        "brier": 0.832154,
+        "rps": 0.134873,
+        "top1": 0.24094,
+        "top1_ci95": [
+          0.222889,
+          0.259965
+        ],
+        "top3": 0.623898,
+        "top3_ci95": [
+          0.602673,
+          0.644658
+        ],
+        "top3_cover_ece": 0.001071,
+        "over25_hit": 0.58668,
+        "over25_brier": 0.238306,
+        "ece_marginal": 0.010114,
+        "mce_marginal": 0.02084,
+        "seg_low_0_2": {
+          "pred": 0.39264,
+          "actual": 0.42556,
+          "bias_pp": -3.292
+        },
+        "seg_mid_3": {
+          "pred": 0.22508,
+          "actual": 0.23262,
+          "bias_pp": -0.754
+        },
+        "seg_high_4plus": {
+          "pred": 0.38228,
+          "actual": 0.34182,
+          "bias_pp": 4.046
+        },
+        "tail_7plus": {
+          "pred": 0.04588,
+          "actual": 0.04016,
+          "bias_pp": 0.572
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04331,
+            "actual": 0.06415,
+            "bias_pp": -2.084
+          },
+          {
+            "label": "1球",
+            "pred": 0.13075,
+            "actual": 0.1381,
+            "bias_pp": -0.735
+          },
+          {
+            "label": "2球",
+            "pred": 0.21859,
+            "actual": 0.22331,
+            "bias_pp": -0.472
+          },
+          {
+            "label": "3球",
+            "pred": 0.22508,
+            "actual": 0.23262,
+            "bias_pp": -0.754
+          },
+          {
+            "label": "4球",
+            "pred": 0.17165,
+            "actual": 0.15671,
+            "bias_pp": 1.494
+          },
+          {
+            "label": "5球",
+            "pred": 0.10733,
+            "actual": 0.09843,
+            "bias_pp": 0.89
+          },
+          {
+            "label": "6球",
+            "pred": 0.05742,
+            "actual": 0.04652,
+            "bias_pp": 1.09
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04588,
+            "actual": 0.04016,
+            "bias_pp": 0.572
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.008812,
+        "rps_delta": 0.00153,
+        "top1_drop": 0.001469,
+        "bootstrap": {
+          "mean_ll_drop": -0.008812,
+          "ci95": [
+            -0.012713,
+            -0.005206
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 32,
+          "cand_only": 29,
+          "exact_two_sided_p": 0.798153
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.7,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.90103,
+        "brier": 0.832275,
+        "rps": 0.135032,
+        "top1": 0.240451,
+        "top1_ci95": [
+          0.222413,
+          0.259463
+        ],
+        "top3": 0.624388,
+        "top3_ci95": [
+          0.603168,
+          0.645141
+        ],
+        "top3_cover_ece": 0.002098,
+        "over25_hit": 0.58619,
+        "over25_brier": 0.238439,
+        "ece_marginal": 0.010829,
+        "mce_marginal": 0.02103,
+        "seg_low_0_2": {
+          "pred": 0.39063,
+          "actual": 0.42556,
+          "bias_pp": -3.493
+        },
+        "seg_mid_3": {
+          "pred": 0.22423,
+          "actual": 0.23262,
+          "bias_pp": -0.839
+        },
+        "seg_high_4plus": {
+          "pred": 0.38514,
+          "actual": 0.34182,
+          "bias_pp": 4.332
+        },
+        "tail_7plus": {
+          "pred": 0.05019,
+          "actual": 0.04016,
+          "bias_pp": 1.004
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04312,
+            "actual": 0.06415,
+            "bias_pp": -2.103
+          },
+          {
+            "label": "1球",
+            "pred": 0.1301,
+            "actual": 0.1381,
+            "bias_pp": -0.8
+          },
+          {
+            "label": "2球",
+            "pred": 0.21741,
+            "actual": 0.22331,
+            "bias_pp": -0.59
+          },
+          {
+            "label": "3球",
+            "pred": 0.22423,
+            "actual": 0.23262,
+            "bias_pp": -0.839
+          },
+          {
+            "label": "4球",
+            "pred": 0.17094,
+            "actual": 0.15671,
+            "bias_pp": 1.423
+          },
+          {
+            "label": "5球",
+            "pred": 0.10686,
+            "actual": 0.09843,
+            "bias_pp": 0.842
+          },
+          {
+            "label": "6球",
+            "pred": 0.05715,
+            "actual": 0.04652,
+            "bias_pp": 1.062
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05019,
+            "actual": 0.04016,
+            "bias_pp": 1.004
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.009584,
+        "rps_delta": 0.001689,
+        "top1_drop": 0.001958,
+        "bootstrap": {
+          "mean_ll_drop": -0.009584,
+          "ci95": [
+            -0.013751,
+            -0.005753
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 33,
+          "cand_only": 29,
+          "exact_two_sided_p": 0.703537
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.7,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.902142,
+        "brier": 0.832468,
+        "rps": 0.135203,
+        "top1": 0.240451,
+        "top1_ci95": [
+          0.222413,
+          0.259463
+        ],
+        "top3": 0.623898,
+        "top3_ci95": [
+          0.602673,
+          0.644658
+        ],
+        "top3_cover_ece": 0.004235,
+        "over25_hit": 0.5857,
+        "over25_brier": 0.238585,
+        "ece_marginal": 0.011515,
+        "mce_marginal": 0.02121,
+        "seg_low_0_2": {
+          "pred": 0.38878,
+          "actual": 0.42556,
+          "bias_pp": -3.679
+        },
+        "seg_mid_3": {
+          "pred": 0.22334,
+          "actual": 0.23262,
+          "bias_pp": -0.927
+        },
+        "seg_high_4plus": {
+          "pred": 0.38788,
+          "actual": 0.34182,
+          "bias_pp": 4.606
+        },
+        "tail_7plus": {
+          "pred": 0.05445,
+          "actual": 0.04016,
+          "bias_pp": 1.429
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04294,
+            "actual": 0.06415,
+            "bias_pp": -2.121
+          },
+          {
+            "label": "1球",
+            "pred": 0.1295,
+            "actual": 0.1381,
+            "bias_pp": -0.86
+          },
+          {
+            "label": "2球",
+            "pred": 0.21633,
+            "actual": 0.22331,
+            "bias_pp": -0.698
+          },
+          {
+            "label": "3球",
+            "pred": 0.22334,
+            "actual": 0.23262,
+            "bias_pp": -0.927
+          },
+          {
+            "label": "4球",
+            "pred": 0.17021,
+            "actual": 0.15671,
+            "bias_pp": 1.35
+          },
+          {
+            "label": "5球",
+            "pred": 0.10636,
+            "actual": 0.09843,
+            "bias_pp": 0.793
+          },
+          {
+            "label": "6球",
+            "pred": 0.05686,
+            "actual": 0.04652,
+            "bias_pp": 1.034
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05445,
+            "actual": 0.04016,
+            "bias_pp": 1.429
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.010696,
+        "rps_delta": 0.00186,
+        "top1_drop": 0.001958,
+        "bootstrap": {
+          "mean_ll_drop": -0.010696,
+          "ci95": [
+            -0.015058,
+            -0.006629
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 34,
+          "cand_only": 30,
+          "exact_two_sided_p": 0.707981
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.75,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.90216,
+        "brier": 0.832534,
+        "rps": 0.134975,
+        "top1": 0.238981,
+        "top1_ci95": [
+          0.220985,
+          0.257958
+        ],
+        "top3": 0.625367,
+        "top3_ci95": [
+          0.604156,
+          0.646108
+        ],
+        "top3_cover_ece": 0.001233,
+        "over25_hit": 0.582762,
+        "over25_brier": 0.238647,
+        "ece_marginal": 0.010071,
+        "mce_marginal": 0.01998,
+        "seg_low_0_2": {
+          "pred": 0.39503,
+          "actual": 0.42556,
+          "bias_pp": -3.053
+        },
+        "seg_mid_3": {
+          "pred": 0.22475,
+          "actual": 0.23262,
+          "bias_pp": -0.787
+        },
+        "seg_high_4plus": {
+          "pred": 0.38022,
+          "actual": 0.34182,
+          "bias_pp": 3.84
+        },
+        "tail_7plus": {
+          "pred": 0.03828,
+          "actual": 0.04016,
+          "bias_pp": -0.188
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04418,
+            "actual": 0.06415,
+            "bias_pp": -1.998
+          },
+          {
+            "label": "1球",
+            "pred": 0.13128,
+            "actual": 0.1381,
+            "bias_pp": -0.682
+          },
+          {
+            "label": "2球",
+            "pred": 0.21958,
+            "actual": 0.22331,
+            "bias_pp": -0.373
+          },
+          {
+            "label": "3球",
+            "pred": 0.22475,
+            "actual": 0.23262,
+            "bias_pp": -0.787
+          },
+          {
+            "label": "4球",
+            "pred": 0.1731,
+            "actual": 0.15671,
+            "bias_pp": 1.639
+          },
+          {
+            "label": "5球",
+            "pred": 0.10957,
+            "actual": 0.09843,
+            "bias_pp": 1.114
+          },
+          {
+            "label": "6球",
+            "pred": 0.05928,
+            "actual": 0.04652,
+            "bias_pp": 1.276
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03828,
+            "actual": 0.04016,
+            "bias_pp": -0.188
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.010714,
+        "rps_delta": 0.001632,
+        "top1_drop": 0.003428,
+        "bootstrap": {
+          "mean_ll_drop": -0.010714,
+          "ci95": [
+            -0.015206,
+            -0.006801
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 45,
+          "cand_only": 38,
+          "exact_two_sided_p": 0.51041
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.75,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.902316,
+        "brier": 0.832565,
+        "rps": 0.135129,
+        "top1": 0.238981,
+        "top1_ci95": [
+          0.220985,
+          0.257958
+        ],
+        "top3": 0.625367,
+        "top3_ci95": [
+          0.604156,
+          0.646108
+        ],
+        "top3_cover_ece": 0.001542,
+        "over25_hit": 0.582272,
+        "over25_brier": 0.238803,
+        "ece_marginal": 0.010369,
+        "mce_marginal": 0.02019,
+        "seg_low_0_2": {
+          "pred": 0.39282,
+          "actual": 0.42556,
+          "bias_pp": -3.274
+        },
+        "seg_mid_3": {
+          "pred": 0.22388,
+          "actual": 0.23262,
+          "bias_pp": -0.873
+        },
+        "seg_high_4plus": {
+          "pred": 0.3833,
+          "actual": 0.34182,
+          "bias_pp": 4.147
+        },
+        "tail_7plus": {
+          "pred": 0.04283,
+          "actual": 0.04016,
+          "bias_pp": 0.268
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04397,
+            "actual": 0.06415,
+            "bias_pp": -2.019
+          },
+          {
+            "label": "1球",
+            "pred": 0.13057,
+            "actual": 0.1381,
+            "bias_pp": -0.753
+          },
+          {
+            "label": "2球",
+            "pred": 0.21828,
+            "actual": 0.22331,
+            "bias_pp": -0.503
+          },
+          {
+            "label": "3球",
+            "pred": 0.22388,
+            "actual": 0.23262,
+            "bias_pp": -0.873
+          },
+          {
+            "label": "4球",
+            "pred": 0.17238,
+            "actual": 0.15671,
+            "bias_pp": 1.567
+          },
+          {
+            "label": "5球",
+            "pred": 0.10908,
+            "actual": 0.09843,
+            "bias_pp": 1.065
+          },
+          {
+            "label": "6球",
+            "pred": 0.059,
+            "actual": 0.04652,
+            "bias_pp": 1.247
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04283,
+            "actual": 0.04016,
+            "bias_pp": 0.268
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.01087,
+        "rps_delta": 0.001786,
+        "top1_drop": 0.003428,
+        "bootstrap": {
+          "mean_ll_drop": -0.01087,
+          "ci95": [
+            -0.015272,
+            -0.007027
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 44,
+          "cand_only": 37,
+          "exact_two_sided_p": 0.505236
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.75,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.902834,
+        "brier": 0.832661,
+        "rps": 0.135277,
+        "top1": 0.238002,
+        "top1_ci95": [
+          0.220034,
+          0.256954
+        ],
+        "top3": 0.625857,
+        "top3_ci95": [
+          0.60465,
+          0.646591
+        ],
+        "top3_cover_ece": 0.004784,
+        "over25_hit": 0.582762,
+        "over25_brier": 0.238938,
+        "ece_marginal": 0.011123,
+        "mce_marginal": 0.02039,
+        "seg_low_0_2": {
+          "pred": 0.39067,
+          "actual": 0.42556,
+          "bias_pp": -3.489
+        },
+        "seg_mid_3": {
+          "pred": 0.22302,
+          "actual": 0.23262,
+          "bias_pp": -0.96
+        },
+        "seg_high_4plus": {
+          "pred": 0.38631,
+          "actual": 0.34182,
+          "bias_pp": 4.449
+        },
+        "tail_7plus": {
+          "pred": 0.04734,
+          "actual": 0.04016,
+          "bias_pp": 0.718
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04376,
+            "actual": 0.06415,
+            "bias_pp": -2.039
+          },
+          {
+            "label": "1球",
+            "pred": 0.12989,
+            "actual": 0.1381,
+            "bias_pp": -0.821
+          },
+          {
+            "label": "2球",
+            "pred": 0.21702,
+            "actual": 0.22331,
+            "bias_pp": -0.629
+          },
+          {
+            "label": "3球",
+            "pred": 0.22302,
+            "actual": 0.23262,
+            "bias_pp": -0.96
+          },
+          {
+            "label": "4球",
+            "pred": 0.17166,
+            "actual": 0.15671,
+            "bias_pp": 1.496
+          },
+          {
+            "label": "5球",
+            "pred": 0.1086,
+            "actual": 0.09843,
+            "bias_pp": 1.016
+          },
+          {
+            "label": "6球",
+            "pred": 0.05871,
+            "actual": 0.04652,
+            "bias_pp": 1.219
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04734,
+            "actual": 0.04016,
+            "bias_pp": 0.718
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.011388,
+        "rps_delta": 0.001934,
+        "top1_drop": 0.004407,
+        "bootstrap": {
+          "mean_ll_drop": -0.011388,
+          "ci95": [
+            -0.01609,
+            -0.007092
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 45,
+          "cand_only": 36,
+          "exact_two_sided_p": 0.374174
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.75,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.903745,
+        "brier": 0.832813,
+        "rps": 0.135455,
+        "top1": 0.236043,
+        "top1_ci95": [
+          0.218131,
+          0.254947
+        ],
+        "top3": 0.625857,
+        "top3_ci95": [
+          0.60465,
+          0.646591
+        ],
+        "top3_cover_ece": 0.007539,
+        "over25_hit": 0.584231,
+        "over25_brier": 0.239078,
+        "ece_marginal": 0.011849,
+        "mce_marginal": 0.02058,
+        "seg_low_0_2": {
+          "pred": 0.38865,
+          "actual": 0.42556,
+          "bias_pp": -3.691
+        },
+        "seg_mid_3": {
+          "pred": 0.22213,
+          "actual": 0.23262,
+          "bias_pp": -1.048
+        },
+        "seg_high_4plus": {
+          "pred": 0.38921,
+          "actual": 0.34182,
+          "bias_pp": 4.739
+        },
+        "tail_7plus": {
+          "pred": 0.05178,
+          "actual": 0.04016,
+          "bias_pp": 1.162
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04357,
+            "actual": 0.06415,
+            "bias_pp": -2.058
+          },
+          {
+            "label": "1球",
+            "pred": 0.12924,
+            "actual": 0.1381,
+            "bias_pp": -0.886
+          },
+          {
+            "label": "2球",
+            "pred": 0.21584,
+            "actual": 0.22331,
+            "bias_pp": -0.747
+          },
+          {
+            "label": "3球",
+            "pred": 0.22213,
+            "actual": 0.23262,
+            "bias_pp": -1.048
+          },
+          {
+            "label": "4球",
+            "pred": 0.17093,
+            "actual": 0.15671,
+            "bias_pp": 1.422
+          },
+          {
+            "label": "5球",
+            "pred": 0.10809,
+            "actual": 0.09843,
+            "bias_pp": 0.966
+          },
+          {
+            "label": "6球",
+            "pred": 0.05842,
+            "actual": 0.04652,
+            "bias_pp": 1.19
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05178,
+            "actual": 0.04016,
+            "bias_pp": 1.162
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.012299,
+        "rps_delta": 0.002112,
+        "top1_drop": 0.006366,
+        "bootstrap": {
+          "mean_ll_drop": -0.012299,
+          "ci95": [
+            -0.017234,
+            -0.007666
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 45,
+          "cand_only": 32,
+          "exact_two_sided_p": 0.171061
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.8,
+      "tail_7plus": 0.8,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.904532,
+        "brier": 0.833003,
+        "rps": 0.135349,
+        "top1": 0.238002,
+        "top1_ci95": [
+          0.220034,
+          0.256954
+        ],
+        "top3": 0.625367,
+        "top3_ci95": [
+          0.604156,
+          0.646108
+        ],
+        "top3_cover_ece": 0.002443,
+        "over25_hit": 0.579824,
+        "over25_brier": 0.239221,
+        "ece_marginal": 0.010736,
+        "mce_marginal": 0.0195,
+        "seg_low_0_2": {
+          "pred": 0.39322,
+          "actual": 0.42556,
+          "bias_pp": -3.235
+        },
+        "seg_mid_3": {
+          "pred": 0.22271,
+          "actual": 0.23262,
+          "bias_pp": -0.991
+        },
+        "seg_high_4plus": {
+          "pred": 0.38408,
+          "actual": 0.34182,
+          "bias_pp": 4.225
+        },
+        "tail_7plus": {
+          "pred": 0.03947,
+          "actual": 0.04016,
+          "bias_pp": -0.069
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04466,
+            "actual": 0.06415,
+            "bias_pp": -1.95
+          },
+          {
+            "label": "1球",
+            "pred": 0.13047,
+            "actual": 0.1381,
+            "bias_pp": -0.763
+          },
+          {
+            "label": "2球",
+            "pred": 0.21809,
+            "actual": 0.22331,
+            "bias_pp": -0.522
+          },
+          {
+            "label": "3球",
+            "pred": 0.22271,
+            "actual": 0.23262,
+            "bias_pp": -0.991
+          },
+          {
+            "label": "4球",
+            "pred": 0.17315,
+            "actual": 0.15671,
+            "bias_pp": 1.644
+          },
+          {
+            "label": "5球",
+            "pred": 0.11087,
+            "actual": 0.09843,
+            "bias_pp": 1.243
+          },
+          {
+            "label": "6球",
+            "pred": 0.0606,
+            "actual": 0.04652,
+            "bias_pp": 1.407
+          },
+          {
+            "label": "7+球",
+            "pred": 0.03947,
+            "actual": 0.04016,
+            "bias_pp": -0.069
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.013086,
+        "rps_delta": 0.002006,
+        "top1_drop": 0.004407,
+        "bootstrap": {
+          "mean_ll_drop": -0.013086,
+          "ci95": [
+            -0.018404,
+            -0.008618
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 55,
+          "cand_only": 46,
+          "exact_two_sided_p": 0.42616
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.8,
+      "tail_7plus": 0.9,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.904912,
+        "brier": 0.83308,
+        "rps": 0.13553,
+        "top1": 0.238002,
+        "top1_ci95": [
+          0.220034,
+          0.256954
+        ],
+        "top3": 0.626836,
+        "top3_ci95": [
+          0.605639,
+          0.647557
+        ],
+        "top3_cover_ece": 0.00675,
+        "over25_hit": 0.581783,
+        "over25_brier": 0.239427,
+        "ece_marginal": 0.011353,
+        "mce_marginal": 0.01972,
+        "seg_low_0_2": {
+          "pred": 0.39094,
+          "actual": 0.42556,
+          "bias_pp": -3.463
+        },
+        "seg_mid_3": {
+          "pred": 0.22183,
+          "actual": 0.23262,
+          "bias_pp": -1.078
+        },
+        "seg_high_4plus": {
+          "pred": 0.38723,
+          "actual": 0.34182,
+          "bias_pp": 4.541
+        },
+        "tail_7plus": {
+          "pred": 0.04416,
+          "actual": 0.04016,
+          "bias_pp": 0.4
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04444,
+            "actual": 0.06415,
+            "bias_pp": -1.972
+          },
+          {
+            "label": "1球",
+            "pred": 0.12974,
+            "actual": 0.1381,
+            "bias_pp": -0.836
+          },
+          {
+            "label": "2球",
+            "pred": 0.21676,
+            "actual": 0.22331,
+            "bias_pp": -0.655
+          },
+          {
+            "label": "3球",
+            "pred": 0.22183,
+            "actual": 0.23262,
+            "bias_pp": -1.078
+          },
+          {
+            "label": "4球",
+            "pred": 0.17241,
+            "actual": 0.15671,
+            "bias_pp": 1.57
+          },
+          {
+            "label": "5球",
+            "pred": 0.11036,
+            "actual": 0.09843,
+            "bias_pp": 1.193
+          },
+          {
+            "label": "6球",
+            "pred": 0.0603,
+            "actual": 0.04652,
+            "bias_pp": 1.378
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04416,
+            "actual": 0.04016,
+            "bias_pp": 0.4
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.013466,
+        "rps_delta": 0.002187,
+        "top1_drop": 0.004407,
+        "bootstrap": {
+          "mean_ll_drop": -0.013465,
+          "ci95": [
+            -0.018653,
+            -0.008875
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 54,
+          "cand_only": 45,
+          "exact_two_sided_p": 0.421523
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.75,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.90503,
+        "brier": 0.833044,
+        "rps": 0.135655,
+        "top1": 0.236533,
+        "top1_ci95": [
+          0.218606,
+          0.255449
+        ],
+        "top3": 0.624878,
+        "top3_ci95": [
+          0.603662,
+          0.645624
+        ],
+        "top3_cover_ece": 0.009245,
+        "over25_hit": 0.583741,
+        "over25_brier": 0.239253,
+        "ece_marginal": 0.012556,
+        "mce_marginal": 0.02077,
+        "seg_low_0_2": {
+          "pred": 0.3867,
+          "actual": 0.42556,
+          "bias_pp": -3.886
+        },
+        "seg_mid_3": {
+          "pred": 0.22125,
+          "actual": 0.23262,
+          "bias_pp": -1.137
+        },
+        "seg_high_4plus": {
+          "pred": 0.39205,
+          "actual": 0.34182,
+          "bias_pp": 5.023
+        },
+        "tail_7plus": {
+          "pred": 0.05616,
+          "actual": 0.04016,
+          "bias_pp": 1.6
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04338,
+            "actual": 0.06415,
+            "bias_pp": -2.077
+          },
+          {
+            "label": "1球",
+            "pred": 0.12861,
+            "actual": 0.1381,
+            "bias_pp": -0.949
+          },
+          {
+            "label": "2球",
+            "pred": 0.21471,
+            "actual": 0.22331,
+            "bias_pp": -0.86
+          },
+          {
+            "label": "3球",
+            "pred": 0.22125,
+            "actual": 0.23262,
+            "bias_pp": -1.137
+          },
+          {
+            "label": "4球",
+            "pred": 0.17018,
+            "actual": 0.15671,
+            "bias_pp": 1.347
+          },
+          {
+            "label": "5球",
+            "pred": 0.10759,
+            "actual": 0.09843,
+            "bias_pp": 0.915
+          },
+          {
+            "label": "6球",
+            "pred": 0.05812,
+            "actual": 0.04652,
+            "bias_pp": 1.16
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05616,
+            "actual": 0.04016,
+            "bias_pp": 1.6
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.013584,
+        "rps_delta": 0.002312,
+        "top1_drop": 0.005876,
+        "bootstrap": {
+          "mean_ll_drop": -0.013584,
+          "ci95": [
+            -0.018716,
+            -0.008824
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 45,
+          "cand_only": 33,
+          "exact_two_sided_p": 0.212683
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": false,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.8,
+      "tail_7plus": 1.0,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.905548,
+        "brier": 0.833186,
+        "rps": 0.135706,
+        "top1": 0.237512,
+        "top1_ci95": [
+          0.219558,
+          0.256453
+        ],
+        "top3": 0.626347,
+        "top3_ci95": [
+          0.605145,
+          0.647074
+        ],
+        "top3_cover_ece": 0.009071,
+        "over25_hit": 0.582762,
+        "over25_brier": 0.239559,
+        "ece_marginal": 0.01212,
+        "mce_marginal": 0.01993,
+        "seg_low_0_2": {
+          "pred": 0.38876,
+          "actual": 0.42556,
+          "bias_pp": -3.681
+        },
+        "seg_mid_3": {
+          "pred": 0.22094,
+          "actual": 0.23262,
+          "bias_pp": -1.167
+        },
+        "seg_high_4plus": {
+          "pred": 0.3903,
+          "actual": 0.34182,
+          "bias_pp": 4.848
+        },
+        "tail_7plus": {
+          "pred": 0.04879,
+          "actual": 0.04016,
+          "bias_pp": 0.863
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04422,
+            "actual": 0.06415,
+            "bias_pp": -1.993
+          },
+          {
+            "label": "1球",
+            "pred": 0.12905,
+            "actual": 0.1381,
+            "bias_pp": -0.905
+          },
+          {
+            "label": "2球",
+            "pred": 0.21549,
+            "actual": 0.22331,
+            "bias_pp": -0.782
+          },
+          {
+            "label": "3球",
+            "pred": 0.22094,
+            "actual": 0.23262,
+            "bias_pp": -1.167
+          },
+          {
+            "label": "4球",
+            "pred": 0.17167,
+            "actual": 0.15671,
+            "bias_pp": 1.496
+          },
+          {
+            "label": "5球",
+            "pred": 0.10985,
+            "actual": 0.09843,
+            "bias_pp": 1.142
+          },
+          {
+            "label": "6球",
+            "pred": 0.06,
+            "actual": 0.04652,
+            "bias_pp": 1.348
+          },
+          {
+            "label": "7+球",
+            "pred": 0.04879,
+            "actual": 0.04016,
+            "bias_pp": 0.863
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.014102,
+        "rps_delta": 0.002363,
+        "top1_drop": 0.004897,
+        "bootstrap": {
+          "mean_ll_drop": -0.014102,
+          "ci95": [
+            -0.0196,
+            -0.009063
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 54,
+          "cand_only": 44,
+          "exact_two_sided_p": 0.363354
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.8,
+      "tail_7plus": 1.1,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.906641,
+        "brier": 0.833375,
+        "rps": 0.135907,
+        "top1": 0.236533,
+        "top1_ci95": [
+          0.218606,
+          0.255449
+        ],
+        "top3": 0.626347,
+        "top3_ci95": [
+          0.605145,
+          0.647074
+        ],
+        "top3_cover_ece": 0.011896,
+        "over25_hit": 0.581293,
+        "over25_brier": 0.239728,
+        "ece_marginal": 0.012859,
+        "mce_marginal": 0.02013,
+        "seg_low_0_2": {
+          "pred": 0.38672,
+          "actual": 0.42556,
+          "bias_pp": -3.884
+        },
+        "seg_mid_3": {
+          "pred": 0.22002,
+          "actual": 0.23262,
+          "bias_pp": -1.259
+        },
+        "seg_high_4plus": {
+          "pred": 0.39325,
+          "actual": 0.34182,
+          "bias_pp": 5.143
+        },
+        "tail_7plus": {
+          "pred": 0.05335,
+          "actual": 0.04016,
+          "bias_pp": 1.32
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04402,
+            "actual": 0.06415,
+            "bias_pp": -2.013
+          },
+          {
+            "label": "1球",
+            "pred": 0.12839,
+            "actual": 0.1381,
+            "bias_pp": -0.971
+          },
+          {
+            "label": "2球",
+            "pred": 0.21431,
+            "actual": 0.22331,
+            "bias_pp": -0.9
+          },
+          {
+            "label": "3球",
+            "pred": 0.22002,
+            "actual": 0.23262,
+            "bias_pp": -1.259
+          },
+          {
+            "label": "4球",
+            "pred": 0.17089,
+            "actual": 0.15671,
+            "bias_pp": 1.419
+          },
+          {
+            "label": "5球",
+            "pred": 0.10932,
+            "actual": 0.09843,
+            "bias_pp": 1.089
+          },
+          {
+            "label": "6球",
+            "pred": 0.05969,
+            "actual": 0.04652,
+            "bias_pp": 1.316
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05335,
+            "actual": 0.04016,
+            "bias_pp": 1.32
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.015195,
+        "rps_delta": 0.002564,
+        "top1_drop": 0.005876,
+        "bootstrap": {
+          "mean_ll_drop": -0.015195,
+          "ci95": [
+            -0.020869,
+            -0.009911
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 56,
+          "cand_only": 44,
+          "exact_two_sided_p": 0.271253
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": true,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    },
+    {
+      "f_model_base": 0.8,
+      "tail_7plus": 1.2,
+      "val_metrics": {
+        "n": 2042,
+        "logloss": 1.90813,
+        "brier": 0.833654,
+        "rps": 0.136134,
+        "top1": 0.236043,
+        "top1_ci95": [
+          0.218131,
+          0.254947
+        ],
+        "top3": 0.626347,
+        "top3_ci95": [
+          0.605145,
+          0.647074
+        ],
+        "top3_cover_ece": 0.014642,
+        "over25_hit": 0.581783,
+        "over25_brier": 0.239938,
+        "ece_marginal": 0.013594,
+        "mce_marginal": 0.02034,
+        "seg_low_0_2": {
+          "pred": 0.38467,
+          "actual": 0.42556,
+          "bias_pp": -4.089
+        },
+        "seg_mid_3": {
+          "pred": 0.21914,
+          "actual": 0.23262,
+          "bias_pp": -1.348
+        },
+        "seg_high_4plus": {
+          "pred": 0.39619,
+          "actual": 0.34182,
+          "bias_pp": 5.437
+        },
+        "tail_7plus": {
+          "pred": 0.05787,
+          "actual": 0.04016,
+          "bias_pp": 1.771
+        },
+        "categories": [
+          {
+            "label": "0球",
+            "pred": 0.04382,
+            "actual": 0.06415,
+            "bias_pp": -2.034
+          },
+          {
+            "label": "1球",
+            "pred": 0.12774,
+            "actual": 0.1381,
+            "bias_pp": -1.036
+          },
+          {
+            "label": "2球",
+            "pred": 0.21312,
+            "actual": 0.22331,
+            "bias_pp": -1.019
+          },
+          {
+            "label": "3球",
+            "pred": 0.21914,
+            "actual": 0.23262,
+            "bias_pp": -1.348
+          },
+          {
+            "label": "4球",
+            "pred": 0.17015,
+            "actual": 0.15671,
+            "bias_pp": 1.344
+          },
+          {
+            "label": "5球",
+            "pred": 0.1088,
+            "actual": 0.09843,
+            "bias_pp": 1.037
+          },
+          {
+            "label": "6球",
+            "pred": 0.05938,
+            "actual": 0.04652,
+            "bias_pp": 1.286
+          },
+          {
+            "label": "7+球",
+            "pred": 0.05787,
+            "actual": 0.04016,
+            "bias_pp": 1.771
+          }
+        ]
+      },
+      "delta_vs_prod": {
+        "logloss_drop": -0.016684,
+        "rps_delta": 0.002791,
+        "top1_drop": 0.006366,
+        "bootstrap": {
+          "mean_ll_drop": -0.016683,
+          "ci95": [
+            -0.022606,
+            -0.011251
+          ]
+        },
+        "mcnemar_top1": {
+          "base_only": 56,
+          "cand_only": 43,
+          "exact_two_sided_p": 0.227626
+        }
+      },
+      "diagnostics": {
+        "tail7_bias_le_1_5pp": false,
+        "top3_cover_ece_le_0_03": true,
+        "seg_bias_le_2pp": false
+      },
+      "gate": {
+        "passed": false,
+        "checks": {
+          "holdout_n_ge_500": true,
+          "logloss_drop_ge_0_002": false,
+          "bootstrap_ci_lo_gt_0": false,
+          "rps_not_worse": false,
+          "top1_drop_le_1pp": true
+        }
+      }
+    }
+  ],
+  "verdict": "FAIL",
+  "notes": [
+    "只读搜索, 未修改 engine/markets.py 或 predictions/sporttery_pools_calibration.json",
+    "网格在留出集上评估, 内层训练留出仅用于复核方向一致性, 不能替代独立测试集",
+    "第⑧步晋升须另行执行并保留备份与回滚点"
+  ]
+}

@@ -1,6 +1,7 @@
-"""Verified online SQLite backups with opt-in retention."""
+"""Verified online SQLite backups with opt-in and tiered retention."""
 from __future__ import annotations
 
+import json
 import math
 import re
 import sqlite3
@@ -9,7 +10,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from storage.migrations import audit_ledger
 from storage.sqlite import connect, integrity_check
@@ -47,7 +48,7 @@ def backup_database(source, backup_dir, *, prefix: str = 'regression',
 
     src = connect(source_path, read_only=True)
     try:
-        dst = sqlite3.connect(str(destination), timeout=30)
+        dst = connect(str(destination), timeout=30, journal_mode='DELETE')
         try:
             src.backup(dst)
             if verify:
@@ -89,7 +90,7 @@ def rehearse_restore(source, *, full: bool = False, timeout: float = 30.0,
     try:
         with tempfile.TemporaryDirectory(prefix='sporttery-restore-') as folder:
             restored = Path(folder) / 'restored.db'
-            dst = sqlite3.connect(str(restored), timeout=30)
+            dst = connect(str(restored), timeout=30, journal_mode='DELETE')
             try:
                 src.backup(dst, pages=256, progress=progress)
                 checks = integrity_check(dst, full=full)
@@ -119,3 +120,130 @@ def rehearse_restore(source, *, full: bool = False, timeout: float = 30.0,
         'temporary': True,
         'timeout_seconds': timeout,
     }
+
+
+# P2-2: 分级备份保留 (按前缀/ tiers), 并受全局体积上限约束
+TIERED_KEEP = {
+    'regression': 3,
+    'pred_snapshots': 1,
+    'portal': 2,
+    'hhad_backtest': 2,
+    'historical_odds': 1,
+    'pre_migrate': 1,
+    'pre_retire': 1,
+    'regression_dedup': 1,
+}
+# 退役业务库的旧副本 (仅 prune_manual=True 时可淘汰)
+RETIRED_DB_MARKERS = ('sporttery_history',)
+DEFAULT_MAX_BACKUP_BYTES = 50 * 1024 * 1024
+_BACKUP_STAMP = re.compile(
+    r'^(?P<prefix>[A-Za-z0-9_-]+?)_\d{8}_\d{6}(?:_\d{6})?_[0-9a-f]{6}\.db$')
+
+
+def _backup_prefix(name: str) -> Optional[str]:
+    m = _BACKUP_STAMP.match(name)
+    return m.group('prefix') if m else None
+
+
+def tiered_retention(directory, *, max_total_bytes: int = DEFAULT_MAX_BACKUP_BYTES,
+                     keep: Optional[Mapping[str, int]] = None,
+                     apply: bool = False,
+                     prune_manual: bool = False) -> Dict[str, Any]:
+    """分级备份保留: 每类保留最近 N 份, 再按全局体积上限淘汰最旧副本。
+
+    只处理带标准时间戳的 .db 备份; JSON/预演报告/回滚目录一律保留。
+    """
+    folder = Path(directory).expanduser().resolve()
+    if not folder.is_dir():
+        return {'ok': True, 'applied': False, 'delete': [], 'before_bytes': 0, 'after_bytes': 0}
+    policy = dict(TIERED_KEEP)
+    if keep:
+        policy.update(keep)
+    all_db = [p for p in folder.iterdir() if p.is_file() and p.suffix == '.db']
+    before = sum(p.stat().st_size for p in all_db)
+    files = [p for p in all_db if _backup_prefix(p.name)]
+    manual = [p for p in all_db if p not in files]  # 手工回滚点, 永不自动删除
+    groups: Dict[str, List[Path]] = {}
+    for p in files:
+        prefix = _backup_prefix(p.name)
+        groups.setdefault(prefix, []).append(p)
+    for items in groups.values():
+        items.sort(key=lambda p: (p.stat().st_mtime_ns, p.name))
+    protected: set = set() if prune_manual else set(manual)
+    to_delete: List[Path] = []
+    for prefix, items in groups.items():
+        n = int(policy.get(prefix) or next(
+            (v for k, v in policy.items() if prefix.startswith(k)), 2))
+        protected.update(items[-n:])
+        to_delete.extend(items[:-n])
+    if prune_manual:
+        # 退役库副本不再受保留份数保护
+        protected = {p for p in protected
+                     if not any(m in p.name for m in RETIRED_DB_MARKERS)}
+    total = sum(p.stat().st_size for p in all_db)
+    remaining = [p for p in all_db if p not in to_delete]
+    remaining.sort(key=lambda p: (p.stat().st_mtime_ns, p.name))
+    # 全局上限: 从最旧开始淘汰, 但每类保留份数始终受保护;
+    # prune_manual=False 时手工回滚点也受保护
+    for p in remaining:
+        if total <= max_total_bytes:
+            break
+        if p in protected:
+            continue
+        to_delete.append(p)
+        total -= p.stat().st_size
+    to_delete.sort(key=lambda p: p.name)
+    if apply:
+        for p in to_delete:
+            # 清理可能残留的 WAL/SHM 伴生文件
+            for suffix in ('-wal', '-shm'):
+                (folder / (p.name + suffix)).unlink(missing_ok=True)
+            p.unlink(missing_ok=True)
+    after = (sum(p.stat().st_size for p in folder.iterdir()
+                 if p.is_file() and p.suffix == '.db') if apply
+             else before - sum(p.stat().st_size for p in to_delete))
+    return {
+        'ok': True,
+        'applied': bool(apply),
+        'prefixes': {k: len(v) for k, v in groups.items()},
+        'delete': [p.name for p in to_delete],
+        'delete_count': len(to_delete),
+        'before_bytes': before,
+        'after_bytes': after,
+        'max_total_bytes': max_total_bytes,
+    }
+
+
+def monthly_restore_drill(directory, *, sources: Optional[Mapping[str, Any]] = None,
+                          month: Optional[str] = None, report_path=None) -> Dict[str, Any]:
+    """月度恢复演练: 对每类最新备份执行临时恢复 + 完整性/迁移台账校验。"""
+    from storage.layout import get_layout
+    folder = Path(directory).expanduser().resolve()
+    month = month or datetime.now().strftime('%Y-%m')
+    report: Dict[str, Any] = {
+        'month': month,
+        'generated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+        'results': {},
+        'status': 'ok',
+    }
+    if sources is None:
+        layout = get_layout()
+        sources = {label: path for label, path in layout.databases().items()}
+    for label, path in sources.items():
+        prefix = Path(path).stem
+        candidates = list_backups(folder, prefix=prefix)
+        if not candidates:
+            report['results'][label] = {'status': 'skipped', 'reason': '无备份'}
+            continue
+        latest = candidates[-1]
+        res = rehearse_restore(latest)
+        report['results'][label] = {'backup': latest.name, **res}
+        if res['status'] != 'ok':
+            report['status'] = 'fail'
+    target = Path(report_path) if report_path else folder / 'restore_drill.json'
+    if target.is_dir():
+        target = target / 'restore_drill.json'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    report['report_path'] = str(target)
+    return report

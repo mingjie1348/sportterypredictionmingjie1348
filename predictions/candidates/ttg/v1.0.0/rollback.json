@@ -1,0 +1,13 @@
+{
+  "market": "TTG",
+  "version": "v1.0.0",
+  "created_at": "2026-12-30T17:35:36",
+  "files": [
+    {
+      "original_path": "engine/markets.py (pre-promotion)",
+      "backup_path": "predictions/candidates/ttg/v1.0.0/rollback/markets.py",
+      "sha256": "0d03835dbc6a2d6396f317d1f2d8b51b4322ac69d440eb6fb786ad90f4085d9d",
+      "promotion_backup": "predictions/backups/ttg_promotion_20261230/markets.py"
+    }
+  ]
+}

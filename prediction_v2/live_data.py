@@ -12,8 +12,8 @@ class LiveFeatureStore:
     def __init__(self, db_path):
         if not os.path.isfile(db_path):
             raise FileNotFoundError(db_path)
-        uri = 'file:' + os.path.abspath(db_path).replace('\\', '/') + '?mode=ro&immutable=1'
-        self._conn = sqlite3.connect(uri, uri=True)
+        from storage.sqlite import connect as _db_connect
+        self._conn = _db_connect(db_path, read_only=True)
         self._conn.row_factory = sqlite3.Row
         try:
             self._rolling = _index_rows(self._conn, 'SELECT * FROM team_rolling_stats')

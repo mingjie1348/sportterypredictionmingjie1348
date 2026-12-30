@@ -19,6 +19,11 @@ from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from difflib import SequenceMatcher
 import requests
+import sys
+_CODE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _CODE_ROOT not in sys.path:
+    sys.path.insert(0, _CODE_ROOT)
+from storage.sqlite import connect as _db_connect
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
@@ -428,7 +433,7 @@ def fetch_all_odds(all_fids):
     print(f'\n[Phase 3] 获取赔率数据 (并行 max_workers={MAX_WORKERS})...')
     
     # 只获取美职联相关日期的 fid
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT DISTINCT match_date FROM historical_matches WHERE league='美职联' AND fc_fid IS NULL")
     db_dates = set()
@@ -521,7 +526,7 @@ def fuzzy_match_team(name1, name2):
 
 def match_and_update(all_fids, odds_results, yazhi_results):
     print(f'\n[Phase 4] 匹配并更新数据库...')
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     c.execute('''SELECT id, match_date, league, season, home_team, away_team
                  FROM historical_matches WHERE league='美职联' AND fc_fid IS NULL''')
@@ -613,7 +618,7 @@ def main():
     matched = match_and_update(all_fids, odds_results, yazhi_results)
     
     # 统计
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT COUNT(*) FROM historical_matches WHERE league='美职联'")
     total = c.fetchone()[0]

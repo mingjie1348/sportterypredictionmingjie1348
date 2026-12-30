@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Optional
 
 import requests
+from storage.sqlite import connect as _db_connect
 
 logger = logging.getLogger("football_data")
 
@@ -256,7 +257,7 @@ def _load_index():
     freq = {}
     league_teams = {}
     try:
-        con = sqlite3.connect(Path(__file__).parent / "predictions" / "historical_odds.db")
+        con = _db_connect(Path(__file__).parent / "predictions" / "historical_odds.db", read_only=True)
         for lg, h, a in con.execute("SELECT league, home_team, away_team FROM historical_matches"):
             for t in (h, a):
                 freq[t] = freq.get(t, 0) + 1

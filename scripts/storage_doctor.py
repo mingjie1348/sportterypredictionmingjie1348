@@ -57,6 +57,20 @@ def main(argv=None):
             print(f'    WARN {warning}')
         for error in backup['errors']:
             print(f'    FAIL {error}')
+        obs = report.get('lake_observability') or {}
+        if obs:
+            c, t = obs.get('counters', {}), obs.get('timings', {})
+            print(f"  湖仓观测: 导出={c.get('export_count', 0)} "
+                  f"({t.get('export_last_s')}s, 增量={c.get('export_incremental_count', 0)}) | "
+                  f"对账={c.get('reconcile_count', 0)} "
+                  f"(失败={c.get('reconcile_fail_count', 0)}, {t.get('reconcile_last_s')}s) | "
+                  f"查询={c.get('query_count', 0)} "
+                  f"(点查路由={c.get('query_sqlite_point_count', 0)}, "
+                  f"{t.get('query_last_s')}s) | "
+                  f"STALE={c.get('stale_count', 0)} | "
+                  f"校验失败={c.get('validation_fail_count', 0)}")
+            for warning in obs.get('warnings', []):
+                print(f'    WARN {warning}')
         if args.write:
             print(f'报告: {output}')
     return 1 if report['overall'] == 'fail' else 0

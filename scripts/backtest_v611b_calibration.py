@@ -18,6 +18,7 @@ import json
 import math
 import os
 from collections import defaultdict
+from storage.sqlite import connect as _db_connect
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
@@ -73,7 +74,7 @@ def crs_score_probs(crs_json):
 
 
 def load_data():
-    con = sqlite3.connect(DB_PATH)
+    con = _db_connect(DB_PATH, read_only=True)
     matches = {}
     for r in con.execute("SELECT id, home_score, away_score FROM historical_matches WHERE home_score IS NOT NULL"):
         matches[r[0]] = (r[1], r[2])

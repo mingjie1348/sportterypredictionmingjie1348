@@ -1,0 +1,417 @@
+{
+  "generated_at": "2026-12-30T18:13:15",
+  "main_chain_sha256": {
+    "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+    "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+  },
+  "releases": [
+    {
+      "market": "TTG",
+      "version": "v1.0.0",
+      "scope": "TTG 8 类 0球..6球/7+球; A 档纯投影; 仅写 total_goals.* 与 pools.ttg",
+      "risk_level": "LOW",
+      "status": "PASS",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "total_goals.*",
+          "pools.ttg"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "CRS.*",
+          "HAFU.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "engine/markets.py (pre-promotion)",
+          "backup_path": "predictions/candidates/ttg/v1.0.0/rollback/markets.py",
+          "sha256": "0d03835dbc6a2d6396f317d1f2d8b51b4322ac69d440eb6fb786ad90f4085d9d",
+          "promotion_backup": "predictions/backups/ttg_promotion_20261230/markets.py"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/ttg/v1.0.0/params.json",
+        "predictions/candidates/ttg/v1.0.0/gate_report.json",
+        "predictions/candidates/ttg/v1.0.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "PASS",
+        "n_passing_gate": 0,
+        "grid_size": 50,
+        "promoted": true
+      }
+    },
+    {
+      "market": "CRS",
+      "version": "v1.1.0",
+      "scope": "CRS 28 个列出比分 + 3 个其他桶 (共 31 桶); B 档专有条件; 仅写 score.* 与 pools.crs",
+      "risk_level": "MEDIUM",
+      "status": "PASS",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "score.*",
+          "pools.crs"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "TTG.*",
+          "HAFU.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "predictions/sporttery_pools_calibration.json",
+          "backup_path": "predictions/candidates/crs/v1.1.0/rollback/sporttery_pools_calibration.json",
+          "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+        },
+        {
+          "original_path": "engine/markets.py",
+          "backup_path": "predictions/candidates/crs/v1.1.0/rollback/markets.py",
+          "sha256": "ba2260e4a5022183354c91bb105512937c1d0260db68233d33808b3bee64ba76"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/crs/v1.1.0/params.json",
+        "predictions/candidates/crs/v1.1.0/gate_report.json",
+        "predictions/candidates/crs/v1.1.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "PASS",
+        "n_passing_gate": 4,
+        "grid_size": 15,
+        "promoted": false,
+        "baseline_logloss": 2.91299,
+        "selected_logloss": 2.905626,
+        "selected_params": {
+          "w_crs_market": 0.7,
+          "category_bias_scale": 1.0
+        }
+      }
+    },
+    {
+      "market": "HAFU",
+      "version": "v1.1.0",
+      "scope": "HAFU 9 格 胜胜..负负; C 档独立状态模型; 仅写 half_full.* / pools.hafu / ht_ft_transition",
+      "risk_level": "HIGH",
+      "status": "PASS",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "half_full.*",
+          "pools.hafu",
+          "advanced_calibration.ht_ft_transition"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "TTG.*",
+          "CRS.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "predictions/sporttery_pools_calibration.json",
+          "backup_path": "predictions/candidates/hafu/v1.1.0/rollback/sporttery_pools_calibration.json",
+          "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+        },
+        {
+          "original_path": "predictions/advanced_calibration.json",
+          "backup_path": "predictions/candidates/hafu/v1.1.0/rollback/advanced_calibration.json",
+          "sha256": "bb63bd55d75b9249d9c6cd34678e2d8a78105bec03f8557d9b130685989ad7bc"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/hafu/v1.1.0/params.json",
+        "predictions/candidates/hafu/v1.1.0/gate_report.json",
+        "predictions/candidates/hafu/v1.1.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "PASS",
+        "n_passing_gate": 9,
+        "grid_size": 15,
+        "promoted": false,
+        "baseline_logloss": 2.12183,
+        "selected_logloss": 1.908529,
+        "selected_params": {
+          "w_transition": 0.25,
+          "league_shrink_k": 100.0
+        },
+        "blocks": {
+          "global_history_half_truth_ge_1000": true,
+          "holdout_half_truth_ge_100": true,
+          "league_transition_n_ge_100": true
+        }
+      }
+    }
+  ],
+  "history": [
+    {
+      "market": "TTG",
+      "version": "v1.0.0",
+      "scope": "TTG 8 类 0球..6球/7+球; A 档纯投影; 仅写 total_goals.* 与 pools.ttg",
+      "risk_level": "LOW",
+      "status": "PASS",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "total_goals.*",
+          "pools.ttg"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "CRS.*",
+          "HAFU.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "engine/markets.py (pre-promotion)",
+          "backup_path": "predictions/candidates/ttg/v1.0.0/rollback/markets.py",
+          "sha256": "0d03835dbc6a2d6396f317d1f2d8b51b4322ac69d440eb6fb786ad90f4085d9d",
+          "promotion_backup": "predictions/backups/ttg_promotion_20261230/markets.py"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/ttg/v1.0.0/params.json",
+        "predictions/candidates/ttg/v1.0.0/gate_report.json",
+        "predictions/candidates/ttg/v1.0.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "PASS",
+        "n_passing_gate": 0,
+        "grid_size": 50,
+        "promoted": true
+      }
+    },
+    {
+      "market": "CRS",
+      "version": "v1.0.0",
+      "scope": "CRS 28 个列出比分 + 3 个其他桶 (共 31 桶); B 档专有条件; 仅写 score.* 与 pools.crs",
+      "risk_level": "MEDIUM",
+      "status": "FAIL",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "score.*",
+          "pools.crs"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "TTG.*",
+          "HAFU.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "predictions/sporttery_pools_calibration.json",
+          "backup_path": "predictions/candidates/crs/v1.0.0/rollback/sporttery_pools_calibration.json",
+          "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+        },
+        {
+          "original_path": "engine/markets.py",
+          "backup_path": "predictions/candidates/crs/v1.0.0/rollback/markets.py",
+          "sha256": "ba2260e4a5022183354c91bb105512937c1d0260db68233d33808b3bee64ba76"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/crs/v1.0.0/params.json",
+        "predictions/candidates/crs/v1.0.0/gate_report.json",
+        "predictions/candidates/crs/v1.0.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "FAIL",
+        "n_passing_gate": 0,
+        "grid_size": 15,
+        "baseline_logloss": 2.91299,
+        "selected_logloss": 2.906744,
+        "failed_checks": [
+          "category_bias_le_2pp"
+        ],
+        "promoted": false
+      }
+    },
+    {
+      "market": "HAFU",
+      "version": "v1.0.0",
+      "scope": "HAFU 9 格 胜胜..负负; C 档独立状态模型; 仅写 half_full.* / pools.hafu / ht_ft_transition",
+      "risk_level": "HIGH",
+      "status": "insufficient_data",
+      "isolation": {
+        "main_chain_files": [
+          "predictions/model_calibration.json",
+          "predictions/model_upgrades_params.json"
+        ],
+        "main_chain_sha256_before": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_sha256_after": {
+          "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+          "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+        },
+        "main_chain_unchanged": true,
+        "write_namespace": [
+          "half_full.*",
+          "pools.hafu",
+          "advanced_calibration.ht_ft_transition"
+        ],
+        "protected_markets": [
+          "HAD",
+          "HHAD"
+        ],
+        "forbidden_writes": [
+          "HAD.*",
+          "HHAD.*",
+          "TTG.*",
+          "CRS.*"
+        ],
+        "read_only_inputs": [
+          "P(i,j)",
+          "lambda_h",
+          "lambda_a"
+        ]
+      },
+      "rollback_files": [
+        {
+          "original_path": "predictions/sporttery_pools_calibration.json",
+          "backup_path": "predictions/candidates/hafu/v1.0.0/rollback/sporttery_pools_calibration.json",
+          "sha256": "ae14616cb0710e9f40e205e510deba43cf6ad1bd0011652f2593060184b9c18b"
+        },
+        {
+          "original_path": "predictions/advanced_calibration.json",
+          "backup_path": "predictions/candidates/hafu/v1.0.0/rollback/advanced_calibration.json",
+          "sha256": "bb63bd55d75b9249d9c6cd34678e2d8a78105bec03f8557d9b130685989ad7bc"
+        }
+      ],
+      "deliverables": [
+        "predictions/candidates/hafu/v1.0.0/params.json",
+        "predictions/candidates/hafu/v1.0.0/gate_report.json",
+        "predictions/candidates/hafu/v1.0.0/rollback.json"
+      ],
+      "gate_summary": {
+        "verdict": "insufficient_data",
+        "blocks": {
+          "global_history_half_truth_ge_1000": false,
+          "verify_half_truth_ge_400": true,
+          "holdout_half_truth_ge_100": false,
+          "holdout_judgeable_ge_100": false,
+          "league_transition_n_ge_100": false
+        },
+        "n_valid_market": 16302,
+        "promoted": false
+      }
+    }
+  ]
+}

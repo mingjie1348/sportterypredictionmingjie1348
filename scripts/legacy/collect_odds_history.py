@@ -23,6 +23,11 @@ import time
 import json
 from datetime import datetime, timedelta
 import requests
+import sys
+_CODE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _CODE_ROOT not in sys.path:
+    sys.path.insert(0, _CODE_ROOT)
+from storage.sqlite import connect as _db_connect
 
 # ============================================================
 # 配置
@@ -111,7 +116,7 @@ def teams_match(name1, name2):
 # ============================================================
 def add_match_id_column():
     """为 historical_matches 表添加 sporttery_match_id 列"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     # 检查列是否已存在
@@ -147,7 +152,7 @@ LEAGUE_ID_MAP = {
 def backfill_match_ids():
     """从 matchResult API 获取所有比赛的 matchId 并回填到数据库
     按联赛ID + 月度查询，避免API时间范围限制"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     # 获取还没有 matchId 的比赛，按联赛分组
@@ -298,7 +303,7 @@ def backfill_match_ids():
 # ============================================================
 def create_odds_history_table():
     """创建赔率变动记录表"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     c.execute('''CREATE TABLE IF NOT EXISTS odds_change_history (
@@ -432,7 +437,7 @@ def fetch_odds_history(match_id):
 
 def save_odds_history(match_db_id, sporttery_match_id, match_date, league, home_team, away_team, odds_data):
     """保存赔率变动记录到数据库"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     inserted = 0
@@ -463,7 +468,7 @@ def save_odds_history(match_db_id, sporttery_match_id, match_date, league, home_
 
 def batch_fetch_odds_history():
     """批量抓取所有比赛的赔率变动记录"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     # 获取需要抓取的比赛 (有matchId但还没有赔率变动记录的)
@@ -531,7 +536,7 @@ def main():
     
     # 统计
     print("\n[统计]")
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect(DB_PATH)
     c = conn.cursor()
     
     c.execute("SELECT COUNT(*) FROM historical_matches WHERE sporttery_match_id IS NOT NULL")

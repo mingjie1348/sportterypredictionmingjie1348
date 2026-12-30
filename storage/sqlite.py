@@ -33,17 +33,21 @@ def _env_choice(name: str, default: str, allowed: set[str]) -> str:
     return value
 
 
-def read_only_uri(path) -> str:
+def read_only_uri(path, *, immutable: bool = False) -> str:
     candidate = Path(path).expanduser().resolve()
     if not candidate.is_file():
         raise FileNotFoundError(f'数据库不存在: {candidate}')
-    return candidate.as_uri() + '?mode=ro'
+    uri = candidate.as_uri() + '?mode=ro'
+    if immutable:
+        uri += '&immutable=1'
+    return uri
 
 
 def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
             busy_timeout: Optional[int] = None, journal_mode: Optional[str] = None,
             synchronous: Optional[str] = None, foreign_keys: bool = False,
-            row_factory: Any = None, wal_autocheckpoint: Optional[int] = None):
+            row_factory: Any = None, wal_autocheckpoint: Optional[int] = None,
+            immutable: bool = False):
     """Open a configured connection without changing schema or production data."""
     timeout = (_env_number('SPORTTERY_DB_TIMEOUT', 5.0, float)
                if timeout is None else float(timeout))
@@ -53,6 +57,8 @@ def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
                     if journal_mode is None else str(journal_mode).strip().upper())
     synchronous = (_env_choice('SPORTTERY_DB_SYNCHRONOUS', 'NORMAL', _SYNCHRONOUS_MODES)
                    if synchronous is None else str(synchronous).strip().upper())
+    if immutable and not read_only:
+        raise ValueError('immutable 仅支持只读连接')
     if timeout < 0 or busy_timeout < 0:
         raise ValueError('SQLite 超时不能为负数')
     if journal_mode not in _JOURNAL_MODES:
@@ -62,7 +68,8 @@ def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
 
     raw_path = os.fspath(path)
     if read_only:
-        conn = sqlite3.connect(read_only_uri(raw_path), uri=True, timeout=timeout)
+        conn = sqlite3.connect(read_only_uri(raw_path, immutable=immutable),
+                               uri=True, timeout=timeout)
     elif raw_path == ':memory:':
         conn = sqlite3.connect(':memory:', timeout=timeout)
     else:
@@ -79,7 +86,8 @@ def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
             checkpoint = (_env_number('SPORTTERY_DB_WAL_AUTOCHECKPOINT', 1000, int)
                           if wal_autocheckpoint is None else int(wal_autocheckpoint))
             conn.execute(f'PRAGMA wal_autocheckpoint={checkpoint}')
-        conn.execute(f'PRAGMA synchronous={synchronous}')
+        if not immutable:
+            conn.execute(f'PRAGMA synchronous={synchronous}')
         conn.execute('PRAGMA foreign_keys=' + ('ON' if foreign_keys else 'OFF'))
         if row_factory is not None:
             conn.row_factory = row_factory
@@ -87,6 +95,27 @@ def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
     except Exception:
         conn.close()
         raise
+
+
+def is_frozen_archive(path, root=None) -> bool:
+    """判断库是否属于冻结归档/静态基线 (应只读且 immutable=1)。"""
+    from storage.layout import CODE_ROOT
+    base = Path(root) if root else CODE_ROOT
+    try:
+        rel = Path(path).resolve().relative_to(base.resolve())
+    except ValueError:
+        return False
+    return rel.parts[0] in {'baseline', 'archive', 'frozen'}
+
+
+def active_connect(path, **kwargs):
+    """活跃业务库连接: 写走 WAL+NORMAL, 读走 mode=ro。"""
+    return connect(path, **kwargs)
+
+
+def archive_connect(path, **kwargs):
+    """冻结归档/静态库连接: mode=ro&immutable=1。"""
+    return connect(path, read_only=True, immutable=True, **kwargs)
 
 
 @contextmanager

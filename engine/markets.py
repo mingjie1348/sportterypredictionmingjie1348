@@ -420,7 +420,7 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
 
     # 模型/市场基础权重: scripts/backtest_ttg.py 8309场TTG回测(验证集>=2026-06)
     # 0.70→0.55: 验证集 LogLoss 1.8923→1.8871, Brier 0.8309→0.8298, Top1 持平
-    f_model = 0.55
+    f_model = 0.45
     f_market = 0.45
 
     # TTG 专有市场源: 优先使用 engine.market_data 只取实际存在档位的 Shin 分布
@@ -455,7 +455,7 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
             r_sample_boost = 0.03
         f_market_penalty = 0.05 if market_depth < 7 else 0.0
         # 下限 0.50: 基础值已到 0.55, 保留市场浅薄时的 -0.05 惩罚有效
-        f_model = min(0.85, max(0.50, 0.55 + xg_boost + r_sample_boost - f_market_penalty))
+        f_model = min(0.85, max(0.50, 0.45 + xg_boost + r_sample_boost - f_market_penalty))
         f_market = 1.0 - f_model
 
         for label in goals_probs:

@@ -137,3 +137,177 @@ def test_frozen_namespace_survives_source_db_retirement(tmp_path):
             'SELECT matchDate, score FROM sporttery_history__matches ORDER BY matchDate'
         ) == [('2026-11-11', '2:1'), ('2026-11-12', '0:0')]
         assert lake.query_one('SELECT count(1) FROM sporttery_history__matches') == (2,)
+
+
+def test_p02_fast_and_per_view_freshness(tmp_path):
+    """P0-2: size+mtime 快检、按库/按视图粒度新鲜度、全量 sha256 复核。"""
+    import os
+    from storage.lake.full import full_lake_freshness, view_freshness
+    from storage.lake.full_query import FullLakeReader
+    from storage.lake.query import LakeStale
+
+    pred = tmp_path / 'predictions'
+    pred.mkdir(parents=True)
+    db1 = pred / 'portal.db'
+    db2 = pred / 'history.db'
+    _seed_db(db1, [('CREATE TABLE batches(id TEXT PRIMARY KEY)', [('b1',)])])
+    _seed_db(db2, [('CREATE TABLE matches(id INTEGER)', [(1,)])])
+    out = tmp_path / 'lake' / 'databases'
+    m = export_full_lake(root=tmp_path, out_dir=out)
+    assert 'mtime_ns' in m['databases']['portal']
+    assert 'mtime_ns' in m['databases']['portal']['tables']['batches']['files'][0]
+
+    rep = full_lake_freshness(out, tmp_path)
+    assert rep['fresh'] is True and rep['mode'] == 'fast_stat'
+    assert full_lake_freshness(out, tmp_path, verify_full=True)['fresh'] is True
+
+    # 仅更新 history.db: portal__batches 保持 FRESH, history__matches 变 STALE
+    conn = sqlite3.connect(str(db2))
+    conn.execute('INSERT INTO matches VALUES (2)')
+    conn.commit()
+    conn.close()
+    rep = full_lake_freshness(out, tmp_path)
+    assert rep['fresh'] is False
+    assert rep['databases']['portal'] == 'FRESH'
+    assert rep['databases']['history'] == 'STALE'
+    assert rep['views']['portal__batches'] == 'FRESH'
+    assert rep['views']['history__matches'] == 'STALE'
+    assert view_freshness(['portal__batches'], out, tmp_path)['fresh'] is True
+    with FullLakeReader(out, root=tmp_path, views=['portal__batches']) as lake:
+        assert lake.count('portal__batches') == 1
+    with pytest.raises(LakeStale):
+        FullLakeReader(out, root=tmp_path).connect()
+
+    # 纯 mtime 触碰不改内容: sha256 复核避免误报 STALE
+    before = full_lake_freshness(out, tmp_path, databases=['history'])
+    assert before['fresh'] is False  # 内容确实变了
+    export_full_lake(root=tmp_path, out_dir=out)
+    st = db2.stat()
+    os.utime(db2, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))
+    assert full_lake_freshness(out, tmp_path, databases=['history'])['fresh'] is True
+
+
+def test_p03_versioned_directories_pointer_and_retention(tmp_path):
+    """P0-3: versions/vN + 原子指针 + 活动目录兼容 + 保留最近 2 版。"""
+    from storage.lake.full import (
+        POINTER_NAME, VERSIONS_DIRNAME, cleanup_old_versions,
+        full_lake_freshness, lake_export_lock, read_lake_pointer, resolve_lake_dir,
+    )
+    from storage.lake.full_query import FullLakeReader
+
+    pred = tmp_path / 'predictions'
+    pred.mkdir(parents=True)
+    db = pred / 'portal.db'
+    _seed_db(db, [('CREATE TABLE t(id INTEGER)', [(1,)])])
+    out = tmp_path / 'lake' / 'databases'
+    versions = out / VERSIONS_DIRNAME
+
+    for i in range(3):
+        conn = sqlite3.connect(str(db))
+        conn.execute('INSERT INTO t VALUES (?)', (i + 2,))
+        conn.commit()
+        conn.close()
+        m = export_full_lake(root=tmp_path, out_dir=out, async_cleanup=False)
+        assert m['version'] == 'v%d' % (i + 1)
+        assert (versions / m['version'] / '_manifest.json').is_file()
+        assert read_lake_pointer(out)['version'] == m['version']
+        assert full_lake_freshness(out, tmp_path)['fresh'] is True
+        # 活动目录保持旧布局, 旧消费者无需改动
+        assert (out / '_manifest.json').is_file()
+        assert (out / 'portal' / 't' / 'data.parquet').is_file()
+        assert resolve_lake_dir(out) == versions / m['version']
+        with FullLakeReader(out, root=tmp_path) as lake:
+            assert lake.count('portal__t') == i + 2
+
+    assert sorted(p.name for p in versions.iterdir()) == ['v2', 'v3']
+    assert cleanup_old_versions(out, keep=1, async_cleanup=False) == ['v2']
+    assert sorted(p.name for p in versions.iterdir()) == ['v3']
+    assert (out / POINTER_NAME).is_file()
+
+    # 跨进程锁可重入于同进程外层, 解锁后可再次获取
+    with lake_export_lock(out, timeout=1):
+        pass
+    with lake_export_lock(out, timeout=1):
+        pass
+
+
+def test_p11_incremental_export_by_sha_and_partition(tmp_path):
+    """P1-1: 未变库整库复用, 变更库按分区键复用, 变更表逐字段对账。"""
+    from storage.lake.full import full_lake_freshness
+    from storage.lake.full_query import FullLakeReader
+
+    pred = tmp_path / 'predictions'
+    pred.mkdir(parents=True)
+    db1 = pred / 'portal.db'
+    db2 = pred / 'history.db'
+    _seed_db(db1, [('CREATE TABLE t(id INTEGER)', [(1,)])])
+    _seed_db(db2, [(
+        'CREATE TABLE odds(match_date TEXT, v INTEGER)',
+        [('2026-01-05', 1), ('2026-02-05', 2)],
+    )])
+    out = tmp_path / 'lake' / 'databases'
+    # 将 odds_change_history 分区策略临时套到测试表, 验证分区级复用
+    import storage.lake.full as lake_full
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(lake_full, 'MONTH_PARTITION_TABLES', {('history', 'odds')})
+    try:
+        m1 = export_full_lake(root=tmp_path, out_dir=out)
+        m2 = export_full_lake(root=tmp_path, out_dir=out, incremental=True)
+        inc = m2['incremental']
+        assert inc['enabled'] is True
+        assert set(inc['reused_databases']) == {'portal', 'history'}
+        assert inc['written_files'] == 0
+        assert inc['changed_tables'] == []
+        assert full_lake_freshness(out, tmp_path)['fresh'] is True
+
+        conn = sqlite3.connect(str(db2))
+        conn.execute("INSERT INTO odds VALUES('2026-01-06', 3)")
+        conn.commit()
+        conn.close()
+        m3 = export_full_lake(root=tmp_path, out_dir=out, incremental=True)
+        inc = m3['incremental']
+        assert inc['reused_databases'] == ['portal']
+        assert inc['rebuilt_databases'] == ['history']
+        assert inc['changed_tables'] == [{
+            'view': 'history__odds', 'exact_equal': True,
+            'files_reused': 1, 'files_written': 1,
+        }]
+        assert full_lake_freshness(out, tmp_path, verify_full=True)['fresh'] is True
+        with FullLakeReader(out, root=tmp_path) as lake:
+            assert lake.count('history__odds') == 3
+            assert lake.count('portal__t') == 1
+    finally:
+        monkeypatch.undo()
+
+
+def test_p12_lazy_views_connection_reuse_and_point_route(tmp_path):
+    """P1-2: 惰性视图注册、连接复用、唯一键点查路由 SQLite。"""
+    pred = tmp_path / 'predictions'
+    pred.mkdir(parents=True)
+    db = pred / 'portal.db'
+    _seed_db(db, [('CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)', [(1, 'a'), (2, 'b')])])
+    out = tmp_path / 'lake' / 'databases'
+    export_full_lake(root=tmp_path, out_dir=out)
+
+    with FullLakeReader(out, root=tmp_path) as lake:
+        assert lake.registered_views() == []
+        rows = lake.query('SELECT id, v FROM portal__t WHERE id = ?', (1,))
+        assert rows == [{'id': 1, 'v': 'a'}]
+        assert lake.routing_stats() == {'duckdb': 0, 'sqlite_point': 1}
+        assert lake.registered_views() == []  # 点查未触发任何视图注册
+        agg = lake.query('SELECT count(*) AS n FROM portal__t')
+        assert agg == [{'n': 2}]
+        assert lake.registered_views() == ['portal__t', 't']
+        assert lake.routing_stats()['duckdb'] == 1
+        # 禁用点查路由时 DuckDB 结果一致
+        direct = lake.query('SELECT id, v FROM portal__t WHERE id = ?', (1,))
+        assert direct == rows
+
+    with FullLakeReader(out, root=tmp_path, point_route=False) as lake:
+        assert lake.query('SELECT id, v FROM portal__t WHERE id = ?', (1,)) == rows
+        assert lake.routing_stats()['duckdb'] == 1
+
+    with FullLakeReader(out, root=tmp_path, reuse_connection=True) as a, \
+            FullLakeReader(out, root=tmp_path, reuse_connection=True) as b:
+        assert a.connect() is b.connect()
+        assert a.query_tuples('SELECT id, v FROM portal__t ORDER BY id') == [(1, 'a'), (2, 'b')]

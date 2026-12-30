@@ -31,6 +31,7 @@ import requests
 import sqlite3
 
 from storage.json_store import atomic_write_json
+from storage.sqlite import connect as _db_connect, transaction as _db_transaction
 
 # 架构重构: 星级格式化迁入 engine.formatting
 from engine.formatting import format_odds_display, format_stars, stars_to_score
@@ -2034,29 +2035,29 @@ def _persist_ou_snapshot(result, match_num):
     import sqlite3
     db = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       'predictions', 'historical_odds.db')
-    conn = sqlite3.connect(db, timeout=5)
+    conn = _db_connect(db, timeout=5)
     try:
         # 同场同盘口只记一次; 盘口变动则追加新 seq (保留变动轨迹)
-        _dup = conn.execute(
-            """SELECT 1 FROM odds_change_history
-               WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?
-                 AND goal_line=? LIMIT 1""", (md, home, away, str(gl))).fetchone()
-        if _dup:
-            return
-        _seq = conn.execute(
-            """SELECT COALESCE(MAX(seq), -1) + 1 FROM odds_change_history
-               WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?""",
-            (md, home, away)).fetchone()[0]
-        conn.execute(
-            """INSERT INTO odds_change_history
-               (match_db_id,sporttery_match_id,match_date,league,home_team,away_team,
-                odds_type,update_time,seq,h,d,a,goal_line,created_at)
-               VALUES(0,?,?,?,?,?,'ou',?,?,?,NULL,?,?,?)""",
-            (result.get('fixture_id'), md, result.get('league') or '',
-             home, away, datetime.now().strftime('%Y-%m-%d %H:%M:%S'), _seq,
-             daxiao.get('over_odds'), daxiao.get('under_odds'), str(gl),
-             datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
-        conn.commit()
+        with _db_transaction(conn, immediate=True):
+            _dup = conn.execute(
+                """SELECT 1 FROM odds_change_history
+                   WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?
+                     AND goal_line=? LIMIT 1""", (md, home, away, str(gl))).fetchone()
+            if _dup:
+                return
+            _seq = conn.execute(
+                """SELECT COALESCE(MAX(seq), -1) + 1 FROM odds_change_history
+                   WHERE odds_type='ou' AND match_date=? AND home_team=? AND away_team=?""",
+                (md, home, away)).fetchone()[0]
+            conn.execute(
+                """INSERT INTO odds_change_history
+                   (match_db_id,sporttery_match_id,match_date,league,home_team,away_team,
+                    odds_type,update_time,seq,h,d,a,goal_line,created_at)
+                   VALUES(0,?,?,?,?,?,'ou',?,?,?,NULL,?,?,?)""",
+                (result.get('fixture_id'), md, result.get('league') or '',
+                 home, away, datetime.now().strftime('%Y-%m-%d %H:%M:%S'), _seq,
+                 daxiao.get('over_odds'), daxiao.get('under_odds'), str(gl),
+                 datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
     finally:
         conn.close()
 
@@ -2292,7 +2293,7 @@ def _load_league_calibration():
 
     conn = None
     try:
-        conn = sqlite3.connect(_CALIBRATION_DB)
+        conn = _db_connect(_CALIBRATION_DB, read_only=True)
         c = conn.cursor()
         
         leagues = {}
@@ -2668,7 +2669,7 @@ _DB_R = os.path.join(
 if os.path.exists(_DB_R):
     _conn_r = None
     try:
-        _conn_r = sqlite3.connect(_DB_R)
+        _conn_r = _db_connect(_DB_R, read_only=True)
         _c_r = _conn_r.cursor()
         # 收集所有联赛的原始MLE估计 + 样本量
         _all_r_estimates = {}  # league -> (r_ml, n)
@@ -2736,7 +2737,7 @@ _DB_HT = os.path.join(
 if os.path.exists(_DB_HT):
     _conn_ht = None
     try:
-        _conn_ht = sqlite3.connect(_DB_HT)
+        _conn_ht = _db_connect(_DB_HT, read_only=True)
         _c_ht = _conn_ht.cursor()
         # 从 historical_matches 表计算每联赛半场进球比例
         # 半场比例 = 半场总进球 / 全场总进球
@@ -2795,7 +2796,7 @@ if os.path.exists(_DB_RHO):
                 _r += 0.005
             return best_rho
 
-        _conn_rho = sqlite3.connect(_DB_RHO)
+        _conn_rho = _db_connect(_DB_RHO, read_only=True)
         _g = _conn_rho.execute('''
             SELECT AVG(1.0*home_score), AVG(1.0*away_score),
                    AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
@@ -2876,7 +2877,7 @@ if os.path.exists(_DB_RHO):
         def _league_dist(rows):
             return {(r[0], r[1]): r[2] for r in rows}
 
-        _conn_bp = sqlite3.connect(_DB_RHO)
+        _conn_bp = _db_connect(_DB_RHO, read_only=True)
         # 全局: 场均 λ + 完整比分分布
         _g2 = _conn_bp.execute('''
             SELECT AVG(1.0*home_score), AVG(1.0*away_score)
@@ -3149,9 +3150,7 @@ def _get_adv_db():
         _ADV_DB_MISSING_SINCE = time.monotonic()
         return None
     try:
-        _ADV_DB_CONN = sqlite3.connect(_CALIBRATION_DB)
-        _ADV_DB_CONN.execute("PRAGMA journal_mode=WAL")
-        _ADV_DB_CONN.row_factory = sqlite3.Row
+        _ADV_DB_CONN = _db_connect(_CALIBRATION_DB, row_factory=sqlite3.Row)
         _ADV_DB_MISSING_SINCE = None
         return _ADV_DB_CONN
     except Exception:

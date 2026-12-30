@@ -1,0 +1,62 @@
+{
+  "market": "TTG",
+  "version": "v1.0.0",
+  "scope": "TTG 8 类 0球..6球/7+球; A 档纯投影; 仅写 total_goals.* 与 pools.ttg",
+  "risk_level": "LOW",
+  "status": "PASS",
+  "isolation": {
+    "main_chain_files": [
+      "predictions/model_calibration.json",
+      "predictions/model_upgrades_params.json"
+    ],
+    "main_chain_sha256_before": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_sha256_after": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_unchanged": true,
+    "write_namespace": [
+      "total_goals.*",
+      "pools.ttg"
+    ],
+    "protected_markets": [
+      "HAD",
+      "HHAD"
+    ],
+    "forbidden_writes": [
+      "HAD.*",
+      "HHAD.*",
+      "CRS.*",
+      "HAFU.*"
+    ],
+    "read_only_inputs": [
+      "P(i,j)",
+      "lambda_h",
+      "lambda_a"
+    ]
+  },
+  "rollback_ref": "predictions/candidates/ttg/v1.0.0/rollback.json",
+  "generated_at": "2026-12-30T17:35:36",
+  "parameters": {
+    "f_model_base": 0.45,
+    "f_model_floor": 0.5,
+    "f_model_cap": 0.85,
+    "tail_7plus": 1.0,
+    "dynamic_floor": "fixed",
+    "caliber": "strict_production_interval",
+    "xg_boost_cap": 0.1,
+    "r_sample_boost": {
+      "n_ge_100": 0.05,
+      "n_ge_50": 0.03,
+      "else": 0.0
+    },
+    "market_depth_penalty_lt_7": 0.05
+  },
+  "notes": [
+    "TTG 已于第⑧步晋升 base 0.55->0.45, 回滚点为晋升前 markets.py",
+    "不触碰 model_calibration.json 与 model_upgrades_params.json"
+  ]
+}

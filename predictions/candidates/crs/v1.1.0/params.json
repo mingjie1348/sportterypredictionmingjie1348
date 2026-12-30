@@ -1,0 +1,72 @@
+{
+  "market": "CRS",
+  "version": "v1.1.0",
+  "scope": "CRS 28 个列出比分 + 3 个其他桶 (共 31 桶); B 档专有条件; 仅写 score.* 与 pools.crs",
+  "risk_level": "MEDIUM",
+  "status": "PASS",
+  "isolation": {
+    "main_chain_files": [
+      "predictions/model_calibration.json",
+      "predictions/model_upgrades_params.json"
+    ],
+    "main_chain_sha256_before": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_sha256_after": {
+      "predictions/model_calibration.json": "a25c850677918a61835d4f9dc258fd11fb2963f3ccdb0f27e738e8ec1ab4ca96",
+      "predictions/model_upgrades_params.json": "dbf3c2557bcf50361fd560b9d0e2246dc3964ae8b421351cceb4c10ed20249e2"
+    },
+    "main_chain_unchanged": true,
+    "write_namespace": [
+      "score.*",
+      "pools.crs"
+    ],
+    "protected_markets": [
+      "HAD",
+      "HHAD"
+    ],
+    "forbidden_writes": [
+      "HAD.*",
+      "HHAD.*",
+      "TTG.*",
+      "HAFU.*"
+    ],
+    "read_only_inputs": [
+      "P(i,j)",
+      "lambda_h",
+      "lambda_a"
+    ]
+  },
+  "rollback_ref": "predictions/candidates/crs/v1.1.0/rollback.json",
+  "generated_at": "2026-12-30T18:10:52",
+  "parameters": {
+    "w_crs_market": 0.7,
+    "min_listed": 6,
+    "other_total": "auto_3_buckets",
+    "category_bias": {
+      "主胜": -0.015268,
+      "平局": 0.054294,
+      "客胜": -0.018895
+    },
+    "category_bias_scale": 1.0,
+    "category_bias_fit_source": "fused_vs_actual",
+    "category_bias_shrink_k": 50.0,
+    "category_bias_cap": {
+      "主胜": 0.03,
+      "平局": 0.12,
+      "客胜": 0.03
+    },
+    "league_shrink_k": 50,
+    "top_k": [
+      3,
+      5
+    ],
+    "bucket_count": 31,
+    "caliber": "28_listed_scores_plus_3_other_buckets"
+  },
+  "notes": [
+    "候选参数仅落版本化目录, 未晋升生产",
+    "HAD/HHAD 主链参数文件 sha256 前后一致"
+  ]
+}
