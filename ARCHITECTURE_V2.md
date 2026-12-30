@@ -73,7 +73,7 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 ├─────────────────────────────────────────────────────────────┤
 │  domain/  领域模型层                                         │
 │  ├─ models.py         Match / Odds / Prediction / Result     │
-│  │                   (dataclass, 全系统唯一数据契约)         │
+│  │                   (dataclass, 历史参考契约, 非生产入口)   │
 │  ├─ enums.py          玩法/方向/数据源/置信度 枚举            │
 │  └─ rules.py          数据源优先级 + 校准最小样本量                 │
 ├─────────────────────────────────────────────────────────────┤
@@ -98,9 +98,9 @@ SWOT:             swot_auto / swot_fast_v3 / swot_fusion_v3
 │  ├─ params_store.py     model_upgrades_params.json 读写      │
 │  └─ pred_store.py       pred_*.json 预测文件读写 + 版本归档  │
 ├─────────────────────────────────────────────────────────────┤
-│  config/  配置层 (唯一入口)                                  │
-│  ├─ settings.py         路径/阈值/配比/开关 (环境变量覆盖)   │
-│  └─ calibration_loader.py  标定 JSON 统一加载                │
+│  config/  配置层 (路径与铁律常量)                            │
+│  └─ settings.py         路径/阈值/配比/开关 (环境变量覆盖)   │
+│     标定契约唯一注册表: scripts/calibration_cycle.py        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -112,7 +112,7 @@ app → presentation → engine → domain
               ↘ data → storage → config
 ```
 
-**engine 层绝不依赖 data/storage** — 预测逻辑纯函数化，输入 `Match + Odds + Stats`，输出 `Prediction`。
+**engine 层绝不依赖 data/storage** — 预测逻辑纯函数化；生产实际契约由 `engine.runtime_config.RuntimeConfig`（入参）与 `engine.prob_state.ProbState` + `pred_*.json` 动态 dict（输出）承载，`domain.models` 仅为历史领域参考契约。
 
 ---
 

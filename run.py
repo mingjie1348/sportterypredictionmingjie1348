@@ -95,8 +95,6 @@ def doctor(*, json_output=False, offline=False):
             ('v215_verify.py', '验证主入口'),
         )),
         (WORKSPACE, (
-            (os.path.join('predictions', 'model_upgrades_params.json'), '重训参数'),
-            (os.path.join('predictions', 'advanced_calibration.json'), '高级标定'),
             (os.path.join('predictions', 'memory_store.json'), '记忆库'),
         )),
     ):
@@ -157,19 +155,17 @@ def doctor(*, json_output=False, offline=False):
         except Exception as e:
             rec('FAIL', '重训参数解析', str(e)[:80])
 
-        # 校准参数契约: 4 份静态历史标定 + 2 份门控参数按结构校验,
-        # 新鲜度改由周期门控评估链路衡量, 不再以日历天数误报受控冻结参数。
+        # 校准参数契约: 清单唯一来源于 scripts.calibration_cycle.CALIBRATION_FILES,
+        # 4 份静态历史标定 + 2 份门控参数按结构校验; 新鲜度由周期门控评估链路衡量,
+        # 不再以日历天数误报受控冻结参数。
         try:
             from scripts.calibration_cycle import check_freshness
             fresh = check_freshness(WORKSPACE)
-            problems = [item for item in fresh['checks'] if item['status'] != 'ok']
-            if problems:
-                for item in problems:
-                    rec('WARN', f"校准参数 {item['file']}", item['detail'])
-            else:
-                rec('OK', '校准参数契约',
-                    f"{len(fresh['checks'])} 份标定文件完整 "
-                    f"(4 静态历史标定 + 2 门控参数)")
+            for item in fresh['checks']:
+                ok = item['status'] == 'ok'
+                detail = (f"{item['category']} 契约完整, 距时间戳 {item['days']} 天"
+                          if ok else item['detail'])
+                rec('OK' if ok else 'WARN', f"校准参数 {item['file']}", detail)
             cycle = fresh['cycle']
             rec('OK' if cycle['status'] == 'ok' else 'WARN',
                 '校准周期链路', cycle['detail'])

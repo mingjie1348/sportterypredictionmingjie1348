@@ -1,9 +1,15 @@
-"""domain.models — 全系统唯一数据契约（dataclass）
+"""domain.models — 领域参考契约（历史 dataclass 定义，非生产主链入口）
 
-铁律：
-  - MatchResult.home_score 为 Optional[int]，None 表示未获取到真实比分，
-    严禁默认 0-0（类型系统层面杜绝伪造）。
-  - 所有 dataclass 默认不可变（frozen=True），避免预测流程中被意外篡改。
+边界声明（P0 契约明确化）：
+  - 生产预测主链的实际契约由 engine.runtime_config.RuntimeConfig、
+    engine.prob_state.ProbState 与 pred_*.json 动态 dict 承载；
+    本模块不参与生产读写，仅作为不可变领域值模型的历史参考与类型基准。
+  - 与现行产物的已知差异（Prediction 缺 prob_state/swot/data_quality/
+    stars_caliber，Match/Odds 未覆盖 CRS/TTG/HAFU 字段）属历史漂移，
+    后续演进以 RuntimeConfig / ProbState 为准，不以本模块反向约束生产。
+  - 铁律仍由生产侧执行：MatchResult.home_score 为 Optional[int]，None 表示
+    未获取到真实比分，严禁默认 0-0（verification/core.py 等校验）。
+  - 所有 dataclass 默认不可变（frozen=True），避免被意外篡改。
 """
 from __future__ import annotations
 
@@ -62,7 +68,7 @@ class Prediction:
     total_goals_main: str                   # 如 "3球"
     half_full_main: str                     # 如 "胜胜"
     confidence: str                         # 星级字符串
-    primary_bet: dict                       # 概率最高主推方向
+    primary_bet: dict                       # 主推方向明细 dict（历史语义，非单一方向枚举）
     engine_version: str
     market: Market = Market.HAD
 

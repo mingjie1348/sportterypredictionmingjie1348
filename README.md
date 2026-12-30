@@ -99,8 +99,8 @@ python scripts/storage_migrate.py --apply --yes --write    # 双重确认后执�
 | `engine/` | 预测算法分层：`predict`、`math`、`stats`、`scenario`、`matrix`、`markets`、`form`、`odds`、`fusion`、`fusion_pipeline`、`hhad_pipeline`、`lambda_model`、`lambda_adjust`、`lambda_pipeline`、`odds_pipeline`、`odds_change`、`odds_calibration`、`score_predictions`、`score_calibration`、`calibration`、`advanced_calibration`、`confidence`、`confidence_calc`、`cross_market`、`data_extract`、`quality`、`intent`、`formatting`、`history_features`、`result_builder`、`bma_weights`、`thresholds`、`prob_state` |
 | `data/` | 数据源封装与反馈：`sporttery`、`fetch500`、`nowscore`、`leisu`、`base`、`feedback`、`pred_log`、`hhad_log`、`offline_replay`、`fetch_diag` |
 | `presentation/` | 数据格式化层：`formatters`、`result_builder`（兼容壳，逻辑在 `engine/result_builder.py`） |
-| `config/` | 配置与标定加载：`settings`、`calibration_loader` |
-| `domain/` | 领域模型与规则：`models`、`enums`、`rules` |
+| `config/` | 路径与铁律常量：`settings`（标定契约唯一注册表见 `scripts/calibration_cycle.py::CALIBRATION_FILES`） |
+| `domain/` | 领域枚举与规则：`enums`、`rules`；`models` 为历史参考契约，生产实际契约为 `RuntimeConfig`/`ProbState` |
 | `tests/` | pytest 回归网：契约测试 + golden snapshot + 分层守卫（`python -m pytest tests -q`） |
 | `scripts/pipeline.py` / `scripts/commands.py` | 自动流水线编排器与内部动作白名单（参数校验、argv 命令构建） |
 | `src/` | 生产队名映射唯一数据源（`config.TEAM_NAME_MAP`，供 `team_names.py` / `v215_e2e.py` 消费） |

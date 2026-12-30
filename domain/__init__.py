@@ -1,6 +1,7 @@
-"""domain — 领域模型层
+"""domain — 领域枚举、规则与历史参考契约层
 
-全系统唯一数据契约，预测/验证/校准共用。
+生产预测主链实际契约为 engine.runtime_config.RuntimeConfig 与
+engine.prob_state.ProbState；models.py 为不参与生产读写的参考契约。
 """
 from .enums import (
     ConfidenceLevel,

@@ -1,4 +1,7 @@
-"""engine.runtime_config — 类型化运行时配置
+"""engine.runtime_config — 类型化运行时配置（生产预测主链实际契约之一）
+
+生产链路的入参契约由本模块与 engine.prob_state.ProbState 承载；
+domain.models 为不参与生产读写的历史领域参考契约。
 
 runtime 从裸 dict 收敛为 frozen dataclass, 在主链路入口做一次契约校验:
   - 回调必须可调用, 常量表必须是 Mapping, DC_LAMBDA_BLEND 在 [0,1]

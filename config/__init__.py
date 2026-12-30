@@ -1,15 +1,8 @@
-"""config — 配置层（唯一入口）
+"""config — 路径与铁律常量配置层。
 
-集中管理路径、铁律常量、标定文件加载。
+标定文件的唯一契约注册表见 scripts.calibration_cycle.CALIBRATION_FILES
+（含类别、必需顶层键与值类型），本模块不再重复声明清单或加载器。
 """
-from .calibration_loader import (
-    CALIBRATION_FILES,
-    load_all_calibrations,
-    load_calibration,
-)
 from .settings import SETTINGS, Settings
 
-__all__ = [
-    "Settings", "SETTINGS",
-    "load_calibration", "load_all_calibrations", "CALIBRATION_FILES",
-]
+__all__ = ["Settings", "SETTINGS"]

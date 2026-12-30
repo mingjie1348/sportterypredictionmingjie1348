@@ -1,4 +1,7 @@
-"""engine.prob_state — 统一概率状态对象 (P1)
+"""engine.prob_state — 统一概率状态对象 (P1, 生产预测主链实际契约之一)
+
+生产链路的状态契约由本模块与 engine.runtime_config.RuntimeConfig 承载；
+domain.models 为不参与生产读写的历史领域参考契约。
 
 设计原则 (硬约束):
   1. 只写不读: 任何概率/赔率/方向计算都不得读取本对象; 它只记录决策当时的状态快照。
