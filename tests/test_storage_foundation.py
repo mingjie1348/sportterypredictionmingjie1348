@@ -365,7 +365,7 @@ def test_portal_hafu_prediction_and_verification_in_payload(tmp_path):
 
 
 def test_build_site_responsive_assets(tmp_path):
-    """站点应输出手机端自适应样式与逐场卡片化明细, 且保留桌面 16 列表格。"""
+    """站点应输出手机端自适应样式与逐场卡片化明细, 且保留桌面 17 列表格。"""
     from scripts.build_site import render_index, write_assets
 
     write_assets(tmp_path)
@@ -379,9 +379,10 @@ def test_build_site_responsive_assets(tmp_path):
         assert token in css, token
     for token in ('<tbody class="match-body">', 'class="m-head"',
                   'data-label="', "'it-strong'", "'it-fade'",
-                  '半全场', 'hf-row', 'c-hafu', 'hfPred', 'hfResult', '半全场命中率'):
+                  '半全场', 'hf-row', 'c-hafu', 'hfPred', 'hfResult', '半全场命中率',
+                  'tgResult', 'tgBucket', 'c-tg', 'c-tg-v', '总进球命中率', '17 列'):
         assert token in js, token
-    for token in ('.c-hafu', '.hf-row', 'repeat(6'):
+    for token in ('.c-hafu', '.c-tg-v', '.hf-row', 'repeat(6', 'repeat(7'):
         assert token in css, token
 
     payload = {
@@ -429,3 +430,71 @@ def test_p01_connection_modes_and_immutable(tmp_path):
     with pytest.raises(sqlite3.OperationalError):
         arc.execute('CREATE TABLE nope (x INTEGER)')
     arc.close()
+
+
+def test_ou_field_validation_helpers():
+    """总进球/盘口入库校验: 八档白名单 / 期望范围 / 初赔盘口异常剔除。"""
+    from storage import store
+
+    assert store._valid_tg_main('3球(23.5%)') == '3球(23.5%)'
+    assert store._valid_tg_main('7+球(4.1%)') == '7+球(4.1%)'
+    assert store._valid_tg_main(' 0球(2.0%) ') == '0球(2.0%)'
+    for bad in ('', None, '大', '8球(1.0%)', '3', '<script>', '大球(50%)'):
+        assert store._valid_tg_main(bad) == ''
+
+    assert store._valid_ou('大') == '大'
+    assert store._valid_ou(' 小 ') == '小'
+    assert store._valid_ou('') == ''
+    assert store._valid_ou(None) == ''
+    assert store._valid_ou('大球') == ''
+    assert store._valid_ou('<script>') == ''
+
+    assert store._valid_total_expected(2.75) == 2.8
+    assert store._valid_total_expected(0) is None
+    assert store._valid_total_expected(99) is None
+    assert store._valid_total_expected('bad') is None
+
+    initial = {'dx_init': '-2.75', 'dx_now': '3.25', 'ouzhi_init': '2.10',
+               'bad': 'x'}
+    clean = store._sanitize_initial(initial)
+    assert clean['dx_init'] == '-2.75' and clean['dx_now'] == '3.25'
+    assert clean['ouzhi_init'] == '2.10'
+
+    for bad in (0, 0.1, 30, 'abc', float('inf'), None):
+        out = store._sanitize_initial({'dx_init': bad, 'dx_now': 2.5})
+        assert 'dx_init' not in out and out['dx_now'] == 2.5
+    assert store._sanitize_initial('not-a-dict') is None
+
+
+def test_build_site_tg_selector_and_validation(tmp_path):
+    """页面总进球选择项需有 0~7+ 白名单、必填规则、错误提示与提交前/交互校验。"""
+    from scripts.build_site import render_index, write_assets
+
+    write_assets(tmp_path)
+    js = (tmp_path / 'assets' / 'app.js').read_text(encoding='utf-8')
+    css = (tmp_path / 'assets' / 'style.css').read_text(encoding='utf-8')
+    assert css.count('{') == css.count('}')
+    for token in ("TG_BUCKETS=['0','1','2','3','4','5','6','7+']",
+                  'TG_REQUIRED', 'function validateTgValue',
+                  'function checkTg', 'function showTgError', 'function filterTg',
+                  'function tgResult', 'function tgBucket',
+                  "['input','change']", 'aria-invalid', 'if(!checkTg())return false',
+                  'function validTg', 'Math.abs(n)<0.25||Math.abs(n)>15',
+                  "return el?tgBucket(el.value):''", 'tgBucket(m.tgMain)===tg',
+                  '总进球 \'+esc(validTg(m.tgMain))', '总进球取值不合法'):
+        assert token in js, token
+
+    payload = {
+        'siteName': '测试中心', 'generatedAt': '2026-12-23 00:00 UTC',
+        'batches': [], 'backtest': {'available': False},
+        'analytics': {'available': False},
+        'db': {'name': 'portal.db', 'schema_version': 8, 'tables': {}},
+    }
+    render_index(tmp_path, payload)
+    doc = (tmp_path / 'index.html').read_text(encoding='utf-8')
+    assert '<select id="tg" aria-label="总进球筛选" aria-describedby="tg-error">' in doc
+    assert '<option value="">全部总进球</option>' in doc
+    for b in ('0', '1', '2', '3', '4', '5', '6', '7+'):
+        assert '<option value="%s球">%s球</option>' % (b, b) in doc
+    assert 'id="tg-error" role="alert" aria-live="assertive" hidden' in doc
+    assert '.form-error[hidden]{display:none}' in css

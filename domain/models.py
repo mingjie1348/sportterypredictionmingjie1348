@@ -136,6 +136,7 @@ class Prediction:
         hhad = data.get('HHAD') or {}
         score = data.get('score') or {}
         goals = data.get('goals') or {}
+        total_goals = data.get('total_goals') or {}
         half_full = data.get('half_full') or {}
         had_raw, hhad_raw = had.get('p'), hhad.get('p')
         had_vec = parse_pct_triple(had_raw) if isinstance(had_raw, str) else None
@@ -152,7 +153,9 @@ class Prediction:
             hhad=Direction(HHAD_DIRS[hhad_idx]) if hhad_idx is not None else None,
             hhad_probs=probs_for(hhad_vec, HHAD_DIRS),
             score_top3=_parse_score_top3(score.get('top3')),
-            total_goals_main=goals.get('over_under') or goals.get('total_expected'),
+            # 总进球主推必须是 8 档玩法主推 (如 "3球(22.3%)"), 不得误取大小球方向或期望值
+            total_goals_main=(total_goals.get('main')
+                              or goals.get('total_goals_main') or ''),
             half_full_main=half_full.get('main'),
             confidence=had.get('conf'),
             primary_bet=dict(data.get('primary') or {}),

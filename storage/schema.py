@@ -99,6 +99,12 @@ _HAFU_STATEMENTS = (
     'ALTER TABLE matches ADD COLUMN hf_ht_ratio_source TEXT',
 )
 
+# v8: 总进球 (TTG) 主推档位列 (来自 pred_*.json results[key].total_goals.main),
+# 替代仅表示盘口二元方向的 ou 列作为页面主展示与筛选口径
+_TG_MAIN_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN tg_main TEXT',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -108,6 +114,7 @@ PORTAL_MIGRATIONS = (
     Migration(version=5, name='portal_hhad_star', statements=_HHAD_STAR_STATEMENTS),
     Migration(version=6, name='portal_verify_single_source', statements=_VERIFY_DEDUP_STATEMENTS),
     Migration(version=7, name='portal_hafu', statements=_HAFU_STATEMENTS),
+    Migration(version=8, name='portal_tg_main', statements=_TG_MAIN_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
@@ -117,7 +124,8 @@ PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
                             + list(_ANALYTICS_STATEMENTS) + list(_SIGNAL_STATEMENTS)
                             + list(_HHAD_STAR_STATEMENTS)
                             + list(_VERIFY_DEDUP_STATEMENTS)
-                            + list(_HAFU_STATEMENTS)) + ';\n')
+                            + list(_HAFU_STATEMENTS)
+                            + list(_TG_MAIN_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([

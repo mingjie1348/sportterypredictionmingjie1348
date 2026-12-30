@@ -49,6 +49,9 @@ def test_b7_prediction_projects_current_prediction_file():
         assert pred.hhad_probs[pred.hhad] == max(pred.hhad_probs.values())
         assert len(pred.score_top3) == 3
         assert isinstance(pred.evidence, tuple)
+        # 总进球主推应是 8 档玩法 (如 "3球(22.3%)"), 不是大小球方向或期望值
+        assert pred.total_goals_main == raw['total_goals']['main']
+        assert '球' in pred.total_goals_main
 
 
 def test_b7_prediction_handles_missing_or_invalid_fields():

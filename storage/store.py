@@ -22,6 +22,7 @@ verify_stats_snapshot.json (见 storage.schema.VERIFICATION_TABLE_ROLES)。
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 from collections import OrderedDict
@@ -93,6 +94,55 @@ def _num(value, digits=4):
         return None
 
 
+# 总进球 / 大小球字段校验口径 (与页面 select 白名单、展示校验保持一致)
+TG_BUCKETS = frozenset(('0', '1', '2', '3', '4', '5', '6', '7+'))
+OU_ALLOWED = frozenset(('大', '小'))
+TOTAL_EXPECTED_RANGE = (0.0, 15.0)
+GOAL_LINE_RANGE = (0.25, 15.0)
+
+
+def _valid_tg_main(value):
+    """总进球主推仅允许 0..7+ 八档文本 (如 '3球(23.5%)'); 非法归一为空。"""
+    s = _text(value, 32)
+    m = re.match(r'^(\d+\+?)球', s)
+    return s if m and m.group(1) in TG_BUCKETS else ''
+
+
+def _valid_ou(value):
+    """大小球倾向仅允许 大/小; 空值或非法值归一为 '未预测' (空串), 不入库。"""
+    s = _text(value, 16)
+    return s if s in OU_ALLOWED else ''
+
+
+def _valid_total_expected(value):
+    """总进球期望需为有限数值且落在合理区间, 否则返回 None。"""
+    n = _num(value, 1)
+    if n is None or not math.isfinite(n):
+        return None
+    lo, hi = TOTAL_EXPECTED_RANGE
+    return n if lo < n <= hi else None
+
+
+def _sanitize_initial(initial):
+    """清洗初赔 JSON: 剔除非法/越界大小球盘口, 防止异常值被保存。"""
+    if not isinstance(initial, dict):
+        return None
+    clean = dict(initial)
+    lo, hi = GOAL_LINE_RANGE
+    for key in ('dx_init', 'dx_now'):
+        if key not in clean:
+            continue
+        raw = clean[key]
+        try:
+            n = float(raw)
+        except (TypeError, ValueError):
+            clean.pop(key, None)
+            continue
+        if not math.isfinite(n) or not (lo <= abs(n) <= hi):
+            clean.pop(key, None)
+    return clean
+
+
 def _top3(value):
     if isinstance(value, (list, tuple)):
         return [str(x).split(':')[0] for x in value[:3]]
@@ -148,6 +198,7 @@ _VERIFY_DETAIL_FIELD_MAP = {
     'hadHit': 'had_hit', 'hhadHit': 'hhad_hit', 'scoreHit': 'score_hit',
     'rps': 'rps', 'primaryHit': 'primary_hit',
     'goalLine': 'goal_line', 'tg': 'total_goals',
+    'predTg': 'pred_tg', 'actualTg': 'actual_tg', 'tgHit': 'tg_hit',
     'hh': 'half_home', 'ah': 'half_away',
     'predHf': 'pred_hf', 'actualHf': 'actual_hf', 'hfHit': 'hf_hit',
 }
@@ -256,14 +307,17 @@ class PortalStore:
                 vh_cols = {r[1] for r in conn.execute('PRAGMA table_info(verify_history)')}
                 hafu_cols = {c: c in vh_cols for c in
                              ('half_home', 'half_away', 'pred_hf_combo', 'actual_hf', 'hf_hit')}
-                hafu_select = ', '.join(c for c, ok in hafu_cols.items() if ok)
+                tg_cols = {c: c in vh_cols for c in
+                           ('pred_tg_main', 'actual_tg', 'tg_hit')}
+                extra_select = ', '.join(
+                    c for c, ok in list(hafu_cols.items()) + list(tg_cols.items()) if ok)
                 vd = []
                 for r in conn.execute(
                         'SELECT pred_file, match_key, verify_date, match_date, '
                         'had_result, hhad_result, home_score, away_score, had_hit, '
                         'hhad_hit, score_hit, rps_score, '
                         'primary_hit, goal_line, total_goals'
-                        + (', ' + hafu_select if hafu_select else '') +
+                        + (', ' + extra_select if extra_select else '') +
                         ' FROM verify_history '
                         "WHERE pred_file IS NOT NULL AND pred_file != '无'"):
                     vd.append({
@@ -277,6 +331,12 @@ class PortalStore:
                         'rps': _num(r['rps_score'], 4),
                         'primaryHit': _num(r['primary_hit'], 0),
                         'goalLine': _text(r['goal_line'], 12), 'tg': _num(r['total_goals'], 0),
+                        'predTg': (_text(r['pred_tg_main'], 16)
+                                   if tg_cols['pred_tg_main'] else ''),
+                        'actualTg': (_text(r['actual_tg'], 8)
+                                     if tg_cols['actual_tg'] else ''),
+                        'tgHit': (_num(r['tg_hit'], 0)
+                                  if tg_cols['tg_hit'] else None),
                         'hh': _num(r['half_home'], 0) if hafu_cols['half_home'] else None,
                         'ah': _num(r['half_away'], 0) if hafu_cols['half_away'] else None,
                         'predHf': (_text(r['pred_hf_combo'], 8)
@@ -368,10 +428,11 @@ class PortalStore:
                 if mdate:
                     dates.add(mdate)
                 n_for_batch += 1
-                initial = res.get('initial') if isinstance(res.get('initial'), dict) else None
+                initial = _sanitize_initial(res.get('initial'))
                 intent = (res.get('bookmaker_intent')
                           if isinstance(res.get('bookmaker_intent'), dict) else None)
                 hf = res.get('half_full') if isinstance(res.get('half_full'), dict) else {}
+                tg = res.get('total_goals') if isinstance(res.get('total_goals'), dict) else {}
                 match_rows.append((
                     m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
                     _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
@@ -382,7 +443,7 @@ class PortalStore:
                     _text(hhad.get('p'), 24), _text(hhad.get('conf'), 12),
                     json.dumps(_top3(score.get('top3')), ensure_ascii=False),
                     _text(score.get('wdl'), 24), _text(score.get('main_dir'), 8),
-                    _num(goals.get('total_expected'), 1), _text(goals.get('over_under'), 16),
+                    _valid_total_expected(goals.get('total_expected')), _valid_ou(goals.get('over_under')),
                     _num(res.get('model_agreement'), 3), _num(res.get('difficulty'), 1),
                     _text(dq.get('quality'), 8),
                     json.dumps(initial, ensure_ascii=False) if initial else None,
@@ -392,6 +453,7 @@ class PortalStore:
                     1 if hf.get('market_used') else 0,
                     1 if hf.get('transition_used') else 0,
                     _text(hf.get('ht_ratio_source'), 24),
+                    _valid_tg_main(tg.get('main')),
                 ))
             mdates = sorted(dates)
             batch_rows.append((
@@ -407,8 +469,8 @@ class PortalStore:
             'match_date,had_dir,had_odds,had_p,conf,hhad_dir,hhad_handicap,hhad_p,hhad_conf,'
             'top3,wdl,main_dir,total_expected,ou,agreement,difficulty,dq,'
             'initial,intent,market_gl_source,'
-            'hf_main,hf_top3,hf_market_used,hf_transition_used,hf_ht_ratio_source) '
-            'VALUES(' + ','.join(['?'] * 31) + ')', match_rows)
+            'hf_main,hf_top3,hf_market_used,hf_transition_used,hf_ht_ratio_source,'
+            'tg_main) VALUES(' + ','.join(['?'] * 32) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_v2(self, conn):
@@ -540,6 +602,9 @@ class PortalStore:
                             'scoreHit': v['score_hit'], 'rps': v['rps'],
                             'primaryHit': v['primary_hit'],
                             'goalLine': v['goal_line'], 'tg': v['total_goals'],
+                            'predTg': v.get('pred_tg') or '',
+                            'actualTg': v.get('actual_tg') or '',
+                            'tgHit': v.get('tg_hit'),
                             'vd': v['verify_date'],
                             'hh': v.get('half_home'), 'ah': v.get('half_away'),
                             'hfPred': v.get('pred_hf') or '',
@@ -562,6 +627,7 @@ class PortalStore:
                         'top3': top3, 'wdl': m['wdl'],
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
                         'ou': m['ou'],
+                        'tgMain': (m['tg_main'] if 'tg_main' in cols else None),
                         'agreement': m['agreement'], 'difficulty': m['difficulty'],
                         'dq': m['dq'],
                         'initial': _json_or_none(m['initial'] if 'initial' in cols else None),
@@ -589,6 +655,7 @@ class PortalStore:
                     'verified': len(vms), 'total': len(ms),
                     'hadRate': _rate('hadHit'), 'hhadRate': _rate('hhadHit'),
                     'scoreRate': _rate('scoreHit'), 'hfRate': _rate('hfHit'),
+                    'tgRate': _rate('tgHit'),
                     'avgRps': round(sum(rpss) / len(rpss), 4) if rpss else None,
                     'hits': sum(1 for v in vms if (v.get('hadHit') or 0) >= 1),
                 }

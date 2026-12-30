@@ -92,6 +92,9 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
         'home_recent': f"{home_stats.get('avg_gf',0):.1f}/{home_stats.get('avg_ga',0):.1f}" if home_stats else "N/A",
         'away_recent': f"{away_stats.get('avg_gf',0):.1f}/{away_stats.get('avg_ga',0):.1f}" if away_stats else "N/A",
         'total_expected': total_expected,
+        # 总进球玩法 (0..7+ 八档) 为权威输出; over_under 仅保留盘口二元参考标注
+        'total_goals_main': total_goals_pred.get('main'),
+        'total_goals_top3': total_goals_pred.get('top3'),
         'over_under': over_under,
         # 口径显式化: 总进球方向 = 期望口径(λ合计 vs 盘口线), 与比分的概率口径不同
         'over_under_basis': 'expected_vs_line',

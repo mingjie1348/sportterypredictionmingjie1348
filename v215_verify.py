@@ -1745,7 +1745,10 @@ def _verify_single_match(key, result_raw, predictions, verified_matches):
             'pred_hf_combo': '',
             'actual_hf': '',
             'pred_tg_main': '',
-            'actual_tg': '',
+            # 无预测文件时仍按真实总进球回填档位 (tg_hit 保持 None, 不计入命中分母)
+            'actual_tg': ('' if result.get('total_goals') is None
+                          else ('7+' if result['total_goals'] >= 7
+                                else str(result['total_goals']))),
             'had_odds': result['had_odds'],
             'source': result.get('source', 'sporttery'),
             'match_date': result.get('match_date'),

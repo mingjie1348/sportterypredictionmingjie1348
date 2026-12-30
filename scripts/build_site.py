@@ -147,6 +147,9 @@ button.btn:hover{border-color:var(--brand);color:var(--brand)}
 button.btn:disabled{opacity:.45;cursor:default}
 button.btn.ghost{background:transparent}
 .hint{font-size:var(--fs-xs);color:var(--sub);margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+select[aria-invalid=true]{border-color:var(--up);box-shadow:0 0 0 3px var(--up-soft)}
+.form-error{background:var(--up-soft);border:1px solid var(--up);color:var(--up);border-radius:var(--radius-md);padding:8px var(--space-3);font-size:var(--fs-xs);font-weight:600;margin:calc(-1 * var(--space-2)) 0 var(--space-3)}
+.form-error[hidden]{display:none}
 .caliber{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-md);margin-bottom:var(--space-4);font-size:var(--fs-2xs);color:var(--sub)}
 .caliber summary{cursor:pointer;padding:8px var(--space-3);font-weight:700;color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:6px}
 .caliber summary::-webkit-details-marker{display:none}
@@ -169,7 +172,7 @@ button.btn.ghost{background:transparent}
 .status.wait{background:var(--surface-3);color:var(--sub)}
 .bcard-meta{width:100%;font-size:var(--fs-2xs);color:var(--muted);display:flex;gap:var(--space-3);flex-wrap:wrap}
 .bcard-meta span+span:before{content:"· ";color:var(--muted)}
-.bt-strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.bt-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
 .bt-strip .cell{background:var(--surface);padding:var(--space-2) var(--space-4)}
 .bt-strip .cell .v{font-size:var(--fs-md);font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums}
 .bt-strip .cell .v.blue{color:var(--brand)}.bt-strip .cell .v.red{color:var(--up)}
@@ -194,7 +197,7 @@ tbody tr.verified-row td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 .c-no{color:var(--sub);font-weight:700}
 .c-home{font-weight:700;color:var(--ink)}
 .c-odds{font-weight:700;color:var(--ink)}
-.c-top3,.c-ou{color:var(--ink-2)}
+.c-top3,.c-tg{color:var(--ink-2)}
 .dir{font-weight:800}
 .dir.win{color:var(--up)}.dir.lose{color:var(--down)}.dir.draw{color:var(--warn)}
 .stars{color:var(--warn);font-size:var(--fs-xs);letter-spacing:.5px;white-space:nowrap}
@@ -396,8 +399,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   .bcard table .m-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;padding:var(--space-1) 0;font-size:0}
   .bcard table .m-row td{grid-column:span 3;display:flex;vertical-align:top;align-items:baseline;justify-content:space-between;gap:var(--space-2);padding:6px var(--space-3);border-bottom:1px dashed var(--line-2);white-space:normal;text-align:right;font-size:var(--fs-xs);overflow-wrap:anywhere}
   .bcard table .m-row td:nth-child(-n+4){display:none}
-  .bcard table .m-row td.c-top3,.bcard table .m-row td.c-ou,.bcard table .m-row td.c-real,
-  .bcard table .m-row td.c-hafu,.bcard table .m-row td.c-hafu-v{grid-column:span 6}
+  .bcard table .m-row td.c-top3,.bcard table .m-row td.c-tg,.bcard table .m-row td.c-real,
+  .bcard table .m-row td.c-hafu,.bcard table .m-row td.c-hafu-v,
+  .bcard table .m-row td.c-tg-v{grid-column:span 6}
   .bcard table .m-row td.c-had,.bcard table .m-row td.c-hhad,.bcard table .m-row td.c-score{grid-column:span 2;justify-content:center;gap:4px;padding:6px 4px}
   .bcard table .m-row td::before{content:attr(data-label);margin-right:auto;flex:none;font-size:var(--fs-2xs);color:var(--muted);font-weight:600;white-space:nowrap;text-align:left}
   .bcard table .m-row td.c-had::before,.bcard table .m-row td.c-hhad::before,.bcard table .m-row td.c-score::before{display:none}
@@ -441,12 +445,23 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
   function pct(v){if(v==null||v==='')return null;var n=Number(v);if(!isFinite(n))return null;return Math.max(0,Math.min(100,n))}
-  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','大小球','半全场',
-            '实际赛果','HAD','HHAD','比分','半全场'];
+  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','总进球','半全场',
+            '实际赛果','HAD','HHAD','比分','半全场','总进球'];
   var CLS=['c-no','c-league','c-vs','c-dir','c-odds','c-conf','c-prob','c-handicap',
-           'c-top3','c-ou','c-hafu','c-real','c-had','c-hhad','c-score','c-hafu-v'];
+           'c-top3','c-tg','c-hafu','c-real','c-had','c-hhad','c-score','c-hafu-v','c-tg-v'];
   function sigNum(v,d){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return String(Number(n.toFixed(d==null?2:d)))}
-  function goalLine(v){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return sigNum(Math.abs(n),2)}
+  function goalLine(v){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n)||Math.abs(n)<0.25||Math.abs(n)>15)return '-';return sigNum(Math.abs(n),2)}
+  var TG_BUCKETS=['0','1','2','3','4','5','6','7+'];
+  function validTg(v){var s=String(v==null?'':v).trim();var m=s.match(/^(\d+\+?)球/);return (m&&TG_BUCKETS.indexOf(m[1])>=0)?s:''}
+  function tgBucket(v){var s=validTg(v);return s?s.match(/^(\d+\+?)球/)[1]:''}
+  function tgResult(v){
+    var act=v.actualTg||'';
+    if(!act)return '<span class="na">—</span>';
+    var hit=v.tgHit==null?'na':(v.tgHit>=1?'hit':'miss');
+    return '<span class="mark '+hit+'">'+(v.tgHit==null?'—':(v.tgHit>=1?'✓':'✗'))+'</span> '+
+      '<b class="tg-act">'+esc(act)+'球</b>'+
+      (v.predTg?'<span class="mini">推 '+esc(v.predTg)+'</span>':'');
+  }
   function hcap(v){if(v==null)return '-';var n=Number(v);if(!isFinite(n))return '-';if(n===0)return '平手';return n<0?'主让'+sigNum(-n,2):'主受让'+sigNum(n,2)}
   function intentRow(m){
     var ini=(m.initial&&typeof m.initial==='object')?m.initial:null;
@@ -460,7 +475,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
       if(ini.yazhi_init!=null||ini.yazhi_now!=null)
         parts.push('<span class="sig-item"><span class="sig-k">亚盘</span><b>'+esc(hcap(ini.yazhi_init))+'</b><span class="arrow">→</span><b>'+esc(hcap(ini.yazhi_now))+'</b></span>');
       if(ini.dx_init!=null||ini.dx_now!=null)
-        parts.push('<span class="sig-item"><span class="sig-k">大小球</span><b>'+esc(goalLine(ini.dx_init))+'</b><span class="arrow">→</span><b>'+esc(goalLine(ini.dx_now))+'</b></span>');
+        parts.push('<span class="sig-item"><span class="sig-k">大小球盘口</span><b>'+esc(goalLine(ini.dx_init))+'</b><span class="arrow">→</span><b>'+esc(goalLine(ini.dx_now))+'</b></span>');
       if(parts.length)
         blocks.push('<div class="sig-block"><span class="sig-title">初赔</span>'+parts.join('')+(m.marketGlSource?'<span class="mini">'+esc(m.marketGlSource)+'</span>':'')+'</div>');
     }
@@ -476,7 +491,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         ((mv==null||!isFinite(mv))?'':'<span class="sig-move '+(mv<0?'neg':(mv>0?'pos':''))+'">'+(mv>0?'+':'')+num(mv,1)+'%</span>')+
         (it.note?'<span class="sig-note">'+esc(it.note)+'</span>':'')+'</div>');
     }
-    return '<tr class="sig-row"><td colspan="16"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
+    return '<tr class="sig-row"><td colspan="17"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>'
   }
   function hfPred(m){
     if(!m.hfMain)return '<span class="na">—</span>';
@@ -512,17 +527,17 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
       if(v.hfHit!=null)parts2.push('<span class="sig-item"><span class="sig-k">命中</span><span class="mark '+(v.hfHit>=1?'hit':'miss')+'">'+(v.hfHit>=1?'✓':'✗')+'</span></span>');
       blocks.push('<div class="sig-block"><span class="sig-title">半全场赛果</span>'+parts2.join('')+'</div>');
     }
-    return blocks.length?'<tr class="sig-row hf-row"><td colspan="16"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>':''
+    return blocks.length?'<tr class="sig-row hf-row"><td colspan="17"><div class="sig-wrap">'+blocks.join('')+'</div></td></tr>':''
   }
   function matchRows(list,batchId){
     var head='<thead><tr class="th-group"><th colspan="10" class="grp-pred" scope="colgroup">预测结果</th>'+
-      '<th colspan="6" class="grp-verify" scope="colgroup">回测验证</th></tr><tr>'+
+      '<th colspan="7" class="grp-verify" scope="colgroup">回测验证</th></tr><tr>'+
       COLS.map(function(c,i){return '<th scope="col"'+(i>=10?' class="bt-col"':'')+'>'+c+'</th>'}).join('')+'</tr></thead>';
     function td(i,content,label){return '<td class="'+CLS[i]+'" data-label="'+(label||COLS[i])+'">'+content+'</td>'}
     var body=list.map(function(m){
       var v=m.verify||{};
       var real=(v.hs!=null&&v.as!=null)?'<span class="score-real">'+num(v.hs,0)+' : '+num(v.as,0)+'</span> <span class="mini">'+esc(v.hadResult||'')+'</span>':'<span class="na">—</span>';
-      var mhead='<tr class="m-head"><td colspan="16">'+
+      var mhead='<tr class="m-head"><td colspan="17">'+
         '<div class="m-head-top"><span class="m-no">'+esc(m.no)+'</span><span class="m-lg">'+esc(m.league)+'</span>'+
         (m.verify?'<span class="m-vtag">已验证</span>':'')+'</div>'+
         '<div class="m-vs"><b>'+esc(m.home)+'</b> vs '+esc(m.away)+'</div>'+
@@ -531,6 +546,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         '<span class="pill">信心 '+stars(m.conf)+'</span>'+
         (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+'</span>':'')+
         (m.hhadConf?'<span class="pill">让球信心 '+stars(m.hhadConf)+'</span>':'')+
+        (validTg(m.tgMain)?'<span class="pill">总进球 '+esc(validTg(m.tgMain))+'</span>':'')+
         (m.hfMain?'<span class="pill">半全场 '+esc(m.hfMain)+'</span>':'')+'</div></td></tr>';
       var row='<tr class="m-row'+(m.verify?' verified-row':'')+'">'+
         td(0,esc(m.no))+td(1,esc(m.league))+td(2,'<b class="c-home">'+esc(m.home)+'</b> vs '+esc(m.away))+
@@ -538,16 +554,18 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         td(4,esc(m.hadOdds==null?'-':m.hadOdds))+td(5,stars(m.conf))+
         td(6,'<span class="mini">'+esc(m.hadP||'-')+'</span>')+
         td(7,esc(m.hhadDir||'-')+(m.hhadHandicap!=null?' <span class="mini">'+num(m.hhadHandicap,1)+'</span>':''))+
-        td(8,esc((m.top3||[]).join(' / ')||'-'))+td(9,esc(m.ou||'-')+(m.totalExpected!=null?' <span class="mini">'+num(m.totalExpected,1)+'</span>':''))+
+        td(8,esc((m.top3||[]).join(' / ')||'-'))+
+        td(9,esc(validTg(m.tgMain)||'—')+(m.totalExpected!=null&&m.totalExpected>0&&m.totalExpected<=15?' <span class="mini">'+num(m.totalExpected,1)+'</span>':''))+
         td(10,hfPred(m))+
         td(11,real,'实际赛果')+
         td(12,'<span class="mark '+(v.hadHit==null?'na':(v.hadHit>=1?'hit':'miss'))+'">'+(v.hadHit==null?'—':(v.hadHit>=1?'✓':'✗'))+'</span>')+
         td(13,'<span class="mark '+(v.hhadHit==null?'na':(v.hhadHit>=1?'hit':'miss'))+'">'+(v.hhadHit==null?'—':(v.hhadHit>=1?'✓':'✗'))+'</span>')+
         td(14,'<span class="mark '+(v.scoreHit==null?'na':(v.scoreHit>=1?'hit':'miss'))+'">'+(v.scoreHit==null?'—':(v.scoreHit>=1?'✓':'✗'))+'</span>')+
-        td(15,hfResult(v),'半全场结果')+'</tr>';
+        td(15,hfResult(v),'半全场结果')+
+        td(16,tgResult(v),'总进球结果')+'</tr>';
       return '<tbody class="match-body">'+mhead+row+hafuRow(m)+intentRow(m)+'</tbody>'
     }).join('');
-    return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 16 列</caption>'+
+    return '<table><caption class="sr-only">'+esc(batchId||'批次')+' 的逐场预测结果与回测验证明细, 共 '+list.length+' 场, 17 列</caption>'+
       head+body+'</table>'
   }
   function btStrip(bt){
@@ -560,15 +578,27 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
       cell(num(bt.hhadRate)+'%','red','HHAD命中率',bt.hhadRate)+
       cell(num(bt.scoreRate)+'%','red','比分命中率',bt.scoreRate)+
       cell(num(bt.hfRate)+'%','red','半全场命中率',bt.hfRate)+
+      cell(num(bt.tgRate)+'%','red','总进球命中率',bt.tgRate)+
       cell(num(bt.avgRps,3),'blue','平均RPS',Math.max(0,100-(bt.avgRps||0)*160))+'</div>'
+  }
+  function currentTg(){
+    var el=document.getElementById('tg');
+    return el?tgBucket(el.value):'';
+  }
+  function filterTg(list){
+    var tg=currentTg();
+    if(!tg)return list||[];
+    return (list||[]).filter(function(m){return tgBucket(m.tgMain)===tg});
   }
   function renderCard(b){
     var s=b.stats||{},bt=b.backtest||{},done=bt.verified>0;
+    var shown=filterTg(b.matches||[]),filtered=shown.length!==(b.matches||[]).length;
     var head='<div class="bcard-head"><div class="bcard-title">'+
       '<span class="bcard-date">'+esc(b.matchDate||b.id)+'</span>'+
       '<span class="bcard-id">批次 '+esc(b.id)+'</span>'+
       (b.id===LATEST_ID?'<span class="pill newest">最新一期</span>':'')+
       '<span class="pill">'+s.count+' 场</span>'+
+      (filtered?'<span class="pill">总进球筛选后 '+shown.length+' 场</span>':'')+
       '<span class="pill">'+s.leagues+' 联赛</span>'+
       (s.singles?'<span class="pill">'+s.singles+' 单关</span>':'')+
       '<span class="status '+(done?'done':'wait')+'">'+(done?'已回测 '+bt.verified+' 场':'待验证')+'</span></div>'+
@@ -577,18 +607,19 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
       (done?'<span>命中 '+bt.hits+' 场</span>':'')+'</div></div>';
     return '<article class="bcard">'+head+btStrip(bt)+
       '<div class="tbl-wrap" tabindex="0" role="region" aria-label="'+esc(b.id)+' 逐场预测与回测明细, 可横向滚动">'+
-      matchRows(b.matches||[],b.id)+'</div></article>'
+      matchRows(shown,b.id)+'</div></article>'
   }
   function currentList(){
     var qEl=document.getElementById('q'),lEl=document.getElementById('league'),
         sEl=document.getElementById('status'),oEl=document.getElementById('order');
     var q=(qEl.value||'').trim().toLowerCase();
-    var league=lEl.value,st=sEl.value,order=oEl.value;
-    var active=Boolean(q||league||st||order!=='newest');
+    var league=lEl.value,st=sEl.value,order=oEl.value,tg=currentTg();
+    var active=Boolean(q||league||st||tg||order!=='newest');
     var btn=document.getElementById('reset');
     if(btn)btn.disabled=!active;
     var arr=batches.filter(function(b){
       if(league&&!(b.matches||[]).some(function(m){return m.league===league}))return false;
+      if(tg&&!filterTg(b.matches||[]).length)return false;
       if(st==='done'&&!(b.backtest&&b.backtest.verified>0))return false;
       if(st==='wait'&&(b.backtest&&b.backtest.verified>0))return false;
       if(!q)return true;
@@ -615,6 +646,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
     return arr
   }
   function apply(reset,appendOnly){
+    if(!checkTg())return false;
     if(reset)shownCount=PAGE;
     var arr=currentList(),box=document.getElementById('batches');
     if(!arr.length){box.innerHTML='<div class="empty">没有匹配的批次，可调整筛选条件或清空筛选</div>'}
@@ -626,8 +658,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
     else{box.innerHTML=arr.slice(0,shownCount).map(renderCard).join('')}
     var more=document.getElementById('more');
     if(more){more.style.display=shownCount<arr.length?'block':'none';more.textContent='加载更多 ('+Math.min(PAGE,arr.length-shownCount)+' / 剩余 '+(arr.length-shownCount)+')'}
-    var cnt=arr.slice(0,shownCount).reduce(function(n,b){return n+((b.stats&&b.stats.count)||0)},0);
+    var cnt=arr.slice(0,shownCount).reduce(function(n,b){return n+filterTg(b.matches||[]).length},0);
     document.getElementById('shown').textContent='显示 '+Math.min(shownCount,arr.length)+' / '+arr.length+' 个批次 · '+cnt+' 场'
+    return true
   }
   function trendSvg(trend){
     var W=960,H=250,L=44,R=48,T=26,B=38,pw=W-L-R,ph=H-T-B;
@@ -813,10 +846,10 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   /* 字段口径: 全站只渲染一次, 不在每张批次卡片重复 */
   var caliberBox=document.getElementById('caliber-body');
   if(caliberBox)caliberBox.innerHTML=
-    '<span>每场含 <b>胜平负 / 让球 / 比分 / 大小球 / 半全场</b> 预测</span>'+
+    '<span>每场含 <b>胜平负 / 让球 / 比分 / 总进球(0~7+) / 半全场</b> 预测；总进球主推仅允许 <b>0球~6球 / 7+球</b>，越界显示 <b>—</b></span>'+
     '<span>信心口径: <b>HAD 为 SWOT 融合后 (post_swot), 让球为融合前 (pre_swot)</b></span>'+
-    '<span>信号行: <b>初赔(欧赔/亚盘/大小球) → 即时 · 庄家意图档位</b></span>'+
-    '<span>回测列: <b>实际赛果 · HAD/HHAD/比分/半全场命中</b>, 半全场含半场/全场比分</span>';
+    '<span>信号行: <b>初赔(欧赔/亚盘/大小球盘口) → 即时 · 庄家意图档位</b></span>'+
+    '<span>回测列: <b>实际赛果 · HAD/HHAD/比分/半全场/总进球命中</b>, 总进球按 0~7+ 档位判定</span>';
 
   /* 主题切换 */
   var root=document.documentElement,tbtn=document.getElementById('theme');
@@ -844,6 +877,28 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   window.addEventListener('scroll',onScroll,{passive:true});onScroll();
   if(totop)totop.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'})});
 
+  /* 总进球选择项校验: 0~7+ 八档白名单 + 必填规则 + 非法值拦截与回滚 */
+  var TG_VALUES=[''].concat(TG_BUCKETS.map(function(b){return b+'球'})),
+      TG_ERROR='总进球取值不合法，仅允许：全部总进球 / 0球 / 1球 / 2球 / 3球 / 4球 / 5球 / 6球 / 7+球；已恢复为上一个有效值。',
+      TG_REQUIRED='总进球为必填项，请选择：全部总进球 / 0球 / 1球 / 2球 / 3球 / 4球 / 5球 / 6球 / 7+球。';
+  var tgEl=document.getElementById('tg'),tgErr=document.getElementById('tg-error'),lastValidTg='';
+  function validateTgValue(v,required){
+    if(v==null)return {ok:false,reason:TG_REQUIRED};
+    var s=String(v).trim();
+    if(s==='')return required?{ok:false,reason:TG_REQUIRED}:{ok:true,value:''};
+    return TG_VALUES.indexOf(s)>=0&&validTg(s)?{ok:true,value:s}:{ok:false,reason:TG_ERROR};
+  }
+  function showTgError(msg){
+    if(!tgErr)return;
+    if(msg){tgErr.textContent=msg;tgErr.hidden=false;if(tgEl)tgEl.setAttribute('aria-invalid','true')}
+    else{tgErr.textContent='';tgErr.hidden=true;if(tgEl)tgEl.removeAttribute('aria-invalid')}
+  }
+  function checkTg(){
+    if(!tgEl)return true;
+    var got=validateTgValue(tgEl.value,false);
+    if(!got.ok){tgEl.value=lastValidTg;showTgError(got.reason);return false}
+    lastValidTg=got.value;showTgError('');return true;
+  }
   var leagues={};
   batches.forEach(function(b){(b.matches||[]).forEach(function(m){if(m.league)leagues[m.league]=1})});
   var sel=document.getElementById('league');
@@ -852,9 +907,15 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   sel.addEventListener('change',function(){apply(true)});
   document.getElementById('status').addEventListener('change',function(){apply(true)});
   document.getElementById('order').addEventListener('change',function(){apply(true)});
+  if(tgEl){
+    ['input','change'].forEach(function(ev){
+      tgEl.addEventListener(ev,function(){if(checkTg())apply(true)});
+    });
+  }
   document.getElementById('reset').addEventListener('click',function(){
     document.getElementById('q').value='';sel.value='';
     document.getElementById('status').value='';document.getElementById('order').value='newest';
+    if(tgEl){tgEl.value='';lastValidTg='';showTgError('')}
     apply(true);
   });
   document.getElementById('more').addEventListener('click',function(){shownCount+=PAGE;apply(false,true)});
@@ -910,6 +971,8 @@ def render_index(out_dir, payload):
     rate_text = f'{had_rate:.1f}%' if had_rate else '-'
     brier_text = f'{avg_brier:.3f}' if avg_brier is not None else '-'
     engine_text = html.escape(str(analytics.get('engine') or 'duckdb'))
+    tg_options = ''.join('<option value="%s球">%s球</option>' % (b, b)
+                         for b in ('0', '1', '2', '3', '4', '5', '6', '7+'))
 
     doc = f'''<!DOCTYPE html>
 <html lang="zh-CN" data-theme="light">
@@ -964,7 +1027,7 @@ def render_index(out_dir, payload):
   <div class="kpis">
     <div class="kpi"><div class="k">预测批次</div><div class="v">{len(payload['batches'])}</div><div class="hint-k">每批次含全量预测与回测</div></div>
     <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
-    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 大小球</div></div>
+    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 总进球</div></div>
     <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
     <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分命中</div></div>
     <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{brier_text}</b></div></div>
@@ -976,6 +1039,7 @@ def render_index(out_dir, payload):
     <div class="tb-group"><span class="tb-label">筛选</span>
       <select id="league" aria-label="联赛筛选"><option value="">全部联赛</option></select>
       <select id="status" aria-label="回测状态"><option value="">全部状态</option><option value="done">仅已回测</option><option value="wait">仅待验证</option></select>
+      <select id="tg" aria-label="总进球筛选" aria-describedby="tg-error"><option value="">全部总进球</option>{tg_options}</select>
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
     <div class="tb-group"><span class="tb-label">排序</span>
@@ -984,6 +1048,7 @@ def render_index(out_dir, payload):
     </div>
     <span class="hint" id="shown" role="status" aria-live="polite"></span>
   </div>
+  <div class="form-error" id="tg-error" role="alert" aria-live="assertive" hidden></div>
   <details class="caliber" id="caliber">
     <summary>字段与口径说明</summary>
     <div class="caliber-body" id="caliber-body"></div>
