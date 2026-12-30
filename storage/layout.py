@@ -8,7 +8,8 @@ scripts.portal_db、各 data.* 模块里的硬编码。
   - PRIMARY_DB   : portal.db —— 项目正式主库 (门户/回测/验证的统一权威库)
   - SECONDARY    : 各业务域原始库 (regression / pred_snapshots / ...)
   - PORTAL_SOURCES: 已入库的结构化纯文本源, CI 无 .db 时据此现场重建主库
-  - STATE_FILES  : 运行时反复重写、不入库的状态/标定 JSON
+  - STATE_FILENAMES : 运行时反复重写、不入库的状态/标定 JSON
+                       (6 份标定参数从 scripts.calibration_cycle.CALIBRATION_FILES 派生)
 
 约定:
   - 只声明"模式/职责", 不逐日期列举产物;
@@ -21,6 +22,9 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List
+
+# 契约化标定参数的文件名唯一来源（纯标准库模块，无循环依赖）
+from scripts.calibration_cycle import CALIBRATION_FILES as _CALIBRATION_CONTRACT
 
 CODE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,17 +59,29 @@ PORTAL_SOURCE_FILENAMES: Dict[str, str] = {
     'discovered_batches': 'discovered_batches.json',
 }
 
+# 6 份契约化标定参数由唯一注册表派生 (逻辑键 = 文件名 stem, 兼容旧键名)
+_CALIBRATION_STATE_FILES: Dict[str, str] = {
+    Path(fname).stem: fname for fname, *_rest in _CALIBRATION_CONTRACT
+}
+
 # 运行时状态/标定文件 (每次运行重写, 不入库)
 STATE_FILENAMES: Dict[str, str] = {
     'storage_health': 'storage_health.json',
     'drift_state': 'drift_state.json',
     'skill_state': 'skill_state.json',
     'memory_store': 'memory_store.json',
-    'model_calibration': 'model_calibration.json',
-    'model_upgrades_params': 'model_upgrades_params.json',
     'team_alias': 'team_alias.json',
     'team_names_db': 'team_names_db.json',
     'trap_stats': 'trap_stats.json',
+    # 校准周期与反馈闭环产物
+    'calibration_cycle': 'calibration_cycle.json',
+    'model_calibration_candidate': 'model_calibration.candidate.json',
+    'model_calibration_validation': 'model_calibration.validation.json',
+    'calibration_ablation': 'calibration_ablation.json',
+    'league_calibration_snapshot': 'league_calibration_snapshot.json',
+    # V2 影子模型运行时工件 (不接生产)
+    'v2_runtime': 'v2/runtime.json',
+    **_CALIBRATION_STATE_FILES,
 }
 
 
