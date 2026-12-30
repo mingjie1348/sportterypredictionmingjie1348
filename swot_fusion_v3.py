@@ -567,7 +567,7 @@ def fuse_swot_into_predictions(pred_file):
                 allow_flip=_allow_flip, market_fav=_market_fav)
             # ===== Ultra 13.16 (2026-08-16): 市场优先护栏 — SWOT写回不得推翻四策主推 =====
             # 45场官方核对实证: 与热门分歧且模型领先<15pp时命中仅20%(同场热门40%)。
-            # 四策可能把主推拉回热门(偏离门槛/禁平), 而融合P的argmax仍在原方向;
+            # 四策可能把主推拉回热门(偏离门槛/低置信让位), 而融合P的argmax仍在原方向;
             # SWOT写回时按P argmax重推dir会把主推重新翻离热门, 复活"低门槛偏离"失败模式。
             # 规则: SWOT迁移后的argmax方向 ≠ 当前主推dir 时:
             #   market_first启用 且 该方向≠热门 → 整体弃用(保留原P与dir), 标注拦截

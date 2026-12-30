@@ -248,8 +248,6 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         state.set_had_probs('model_pre_anchor', fused_probs)
 
     # Ultra 13.16: 市场优先四策
-    _draw_override = False
-    _draw_override_reason = ""
     _market_first = {'enabled': False, 'lambda_model': None, 'policies': [],
                      'fav_dir': None, 'model_probs_pre': None}
     _mkt_anchor = None
@@ -272,7 +270,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _lam_base = 0.5 if _dq_s >= 75 else (0.4 if _dq_s >= 50 else 0.3)
         # P3: 市场锚λ自适应 — 按模型/锚分歧度(最大单方向差)调节:
         # 分歧<8pp 互相印证 → 模型+0.10; >20pp 强分歧=不确定信号 → 退向市场-0.15
-        # (与禁平/偏离门槛"回跟市场"哲学一致), 基础限幅[0.25,0.65]
+        # (与偏离门槛"回跟市场"哲学一致), 基础限幅[0.25,0.65]
         # 阈值单一来源: engine.thresholds (数值锁定 8/20)
         _div_pp = max(abs(a - b) for a, b in zip(_model_probs_pre, _mkt_anchor)) * 100
         if _div_pp < MARKET_ANCHOR_AGREE_PP:
@@ -302,19 +300,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             state.set_had_probs('market_anchor', _mkt_anchor)
             state.set_had_anchor(lambda_model=_lam_m, fav_dir=had_dirs[_fav_i])
 
-        # 改3: 主推禁平
-        if had_min_idx == 1:
-            _draw_top = p1_d
-            had_min_idx = _fav_i
-            _market_first['policies'].append(f"平局不作主推(P平{_draw_top:.0%}→跟热门)")
-            flags['draw_demoted'] = True
-            notes.append(
-                f"主推禁平: 融合argmax=平({_draw_top:.0%}), 主推改跟热门{had_dirs[_fav_i]}"
-                f" (45场实测平局主推0/4, v13.9覆盖6中1 — 平局价值由指南🎯直击/覆盖小注承担)")
-            # P1: 纯写入 — 规则覆盖记录 (不改方向)
-            if state is not None:
-                state.record_rule('had_draw_demoted', 1, _fav_i,
-                                  f"平局不作主推(P平{_draw_top:.0%}→跟热门)")
+        # 主推方向由市场锚后概率 argmax 决定, 不再人为禁平;
+        # 仅由下方偏离门槛/低置信让位做市场优先护栏 (含平局方向)。
 
         # 改2: 偏离门槛
         if had_min_idx != _fav_i:
@@ -346,24 +333,10 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 f"低置信让位: 校准命中{_p_cal:.0%}(≤2星档), 主推跟热门{had_dirs[_fav_i]} "
                 f"(≤2星实测33% vs ≥3星69%)")
 
-        # 平局价值窗标注
-        _draw_t_band = 0.35 if (is_cup_league_fn(league) if (league and is_cup_league_fn) else False) else 0.33
-        if _draw_t_band <= p1_d < _draw_t_band + 0.03:
-            notes.append(
-                f"平局价值窗: P平={p1_d:.0%}∈真价值带(实测平局率39%), 建议指南🎯直击小注, 不占主推")
-
         if len(_market_first['policies']) > 1:
             print(f"  [市场优先] λ={_lam_m} 策略: {'; '.join(_market_first['policies'][1:])}")
     else:
         had_min_idx = fused_probs.index(max(fused_probs))
-        if had_min_idx == 1:
-            _alt_i = 0 if p1_w >= p1_l else 2
-            had_min_idx = _alt_i
-            _market_first['policies'].append(f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
-            flags['draw_demoted'] = True
-            if state is not None:
-                state.record_rule('had_draw_demoted_no_anchor', 1, _alt_i,
-                                  f"平局不作主推(无锚→次高{had_dirs[_alt_i]})")
 
     if model_calib:
         fused_probs, model_notes = apply_model_calibration(
@@ -436,7 +409,6 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         'shadow_scores': shadow_scores,
         'shadow_lam_h': shadow_lam_h, 'shadow_lam_a': shadow_lam_a,
         'cup_leg_penalty_info': cup_leg_penalty_info,
-        '_draw_override': _draw_override, '_draw_override_reason': _draw_override_reason,
         '_market_first': _market_first, '_adv_notes': _adv_notes,
         '_league_for_cal': _league_for_cal, '_draw_odds_for_cal': _draw_odds_for_cal,
         'league': league, 'notes': notes, 'flags': flags,

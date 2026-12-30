@@ -1353,3 +1353,56 @@ def test_hhad_pipeline_odds_follows_final_had_dir():
     out_fav = run_hhad_pipeline(fav, state=None)
     assert out_fav['had_dir'] == '胜'
     assert out_fav['odds'] == 2.22
+
+
+def test_had_draw_ban_retired_but_deviation_gate_kept(monkeypatch):
+    """主推禁平已退役: 概率 argmax=平 且模型领先市场≥15pp 时允许推平; 偏离不足仍回跟热门。"""
+    import engine.fusion_pipeline as fp
+
+    monkeypatch.setattr(fp, 'post_fusion_draw_calibration', lambda p, *_a, **_k: p)
+    monkeypatch.setattr(fp, 'apply_advanced_calibration', lambda p, *_a, **_k: (p, []))
+    monkeypatch.setattr(fp, 'apply_odds_change_analysis_calibration',
+                        lambda p, *_a, **_k: (p, [], None))
+
+    def _ctx():
+        return {
+            'sp': {'league': '英超'}, 'had': {'h': 2.40, 'd': 3.20, 'a': 2.90}, 'hhad': None,
+            'ow': 2.40, 'od': 3.20, 'ol': 2.90,
+            'scores': {'poisson_wdl': [30, 35, 35]},
+            'lam_h': 1.2, 'lam_a': 1.0,
+            'p1_w': 0.30, 'p1_d': 0.35, 'p1_l': 0.35,
+            'home_form_cache': [0.5], 'away_form_cache': [0.5],
+            'home_stats': {}, 'away_stats': {},
+            '_hist_elo_h': None, '_hist_elo_a': None,
+            'handicap': None, 'market_goal_line': 2.5, 'match_num': '周六001',
+            '_xg_home': None, '_xg_away': None, '_ppda_stab_factor': 0.0,
+            'home_name': '主队', 'away_name': '客队', 'had_min_idx': 0,
+        }
+
+    def _run(anchor, pre):
+        monkeypatch.setattr(fp, 'shin_method', lambda _odds: anchor)
+        monkeypatch.setattr(fp, 'ensemble_fuse', lambda *_a, **_k: (list(pre), 1.0))
+        out = fp.run_fusion_pipeline(
+            _ctx(), query_draw_bias_fn=lambda: 0.0,
+            is_cup_league_fn=lambda _league: False)
+        return out
+
+    # 1) 市场锚 fav=胜, 模型平局显著领先 → 允许平局主推 (无禁平策略)
+    strong = _run([0.40, 0.25, 0.35], [0.10, 0.85, 0.05])
+    assert strong['had_min_idx'] == 1
+    assert not any('平局不作主推' in str(p)
+                   for p in strong['_market_first']['policies'])
+    assert 'draw_demoted' not in strong['flags']
+
+    # 2) 模型平局领先不足 15pp → 仍由偏离门槛回跟热门
+    weak = _run([0.34, 0.33, 0.33], [0.25, 0.40, 0.35])
+    assert weak['had_min_idx'] == 0
+    assert weak['flags'].get('deviation_gated') is True
+
+    # 3) 无市场锚时概率 argmax=平 不再被强制改次高
+    monkeypatch.setattr(fp, 'shin_method', lambda _odds: None)
+    no_anchor = fp.run_fusion_pipeline(
+        _ctx(), query_draw_bias_fn=lambda: 0.0,
+        is_cup_league_fn=lambda _league: False)
+    assert no_anchor['had_min_idx'] == 1
+    assert 'draw_demoted' not in no_anchor['flags']

@@ -472,9 +472,6 @@ def reconstruct_from_result(match_num, result):
         # (规则只改方向不改概率, 覆盖前方向 = final argmax)
         pa_dir = had.get('prob_argmax_dir') or st._d['had'].get('final_argmax_dir')
         di = _DIRS.index(had['dir']) if had.get('dir') in _DIRS else None
-        if flags.get('draw_demoted'):
-            st.record_rule('had_draw_demoted', 1, di,
-                           next((x for x in policies if '平局不作主推' in x), None))
         if flags.get('deviation_gated'):
             bi = _DIRS.index(pa_dir) if pa_dir in _DIRS else None
             st.record_rule('had_deviation_gated', bi, di,

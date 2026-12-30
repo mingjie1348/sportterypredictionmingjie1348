@@ -153,7 +153,6 @@ def predict_match(match_num, data, *, runtime):
     lam_recalibrated = _fp['lam_recalibrated']; lam_calib_note = _fp['lam_calib_note']
     lam_h_orig = _fp['lam_h_orig']; lam_a_orig = _fp['lam_a_orig']
     cup_leg_penalty_info = _fp['cup_leg_penalty_info']
-    _draw_override = _fp['_draw_override']; _draw_override_reason = _fp['_draw_override_reason']
     _market_first = _fp['_market_first']; _adv_notes = _fp['_adv_notes']
     _league_for_cal = _fp['_league_for_cal']; _draw_odds_for_cal = _fp['_draw_odds_for_cal']
     league = _fp['league']
@@ -337,7 +336,7 @@ def predict_match(match_num, data, *, runtime):
         'consistency_note': consistency_note, '_adv_notes': _adv_notes,
         'v611_notes': v611_notes, '_oca_hhad_notes': _oca_hhad_notes, 'v611_flags': v611_flags,
         '_xg_data': _xg_data, '_xg_is_proxy': _xg_is_proxy,
-        '_draw_override': _draw_override, '_market_first': _market_first,
+        '_market_first': _market_first,
         'bookmaker_intent': bookmaker_intent, 'cup_leg_penalty_info': cup_leg_penalty_info,
         'historical_feedback': historical_feedback,
         'prob_state': state,

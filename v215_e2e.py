@@ -4247,11 +4247,10 @@ def main():
                 _had_conf_text = format_stars(stars_to_score(had_info.get('conf'))) or '星级缺失'
                 _hr = had_info.get('conf_hit_rate')
                 _hr_s = f" 校准命中≈{_hr:.0f}%" if _hr is not None else ""
-                _do_tag = " [平局覆盖]" if had_info.get('draw_override') else ""
                 # P1-4: odds=None/0 → 显示"以盘口为准", 不再出现"胜@0"
                 _od = had_info.get('odds')
                 _od_s = f"@{_od}" if _od else "(赔率以盘口为准)"
-                summary_lines.append(f"    HAD:  {had_info['dir']}{_od_s} {_had_conf_text}{_hr_s}{_do_tag} P={had_info['p']}")
+                summary_lines.append(f"    HAD:  {had_info['dir']}{_od_s} {_had_conf_text}{_hr_s} P={had_info['p']}")
             else:
                 summary_lines.append(f"    HAD:  未开盘 (仅参考HHAD)")
             _hhr = hhad_info.get('conf_hit_rate')

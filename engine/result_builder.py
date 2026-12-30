@@ -55,7 +55,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     v611_flags = ctx['v611_flags']
     # 特殊
     _xg_data = ctx['_xg_data']; _xg_is_proxy = ctx.get('_xg_is_proxy', False)
-    _draw_override = ctx['_draw_override']; _market_first = ctx['_market_first']
+    _market_first = ctx['_market_first']
     bookmaker_intent = ctx['bookmaker_intent']; cup_leg_penalty_info = ctx['cup_leg_penalty_info']
     historical_feedback = ctx['historical_feedback']
 
@@ -220,7 +220,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         _policy_items = [x for x in ((_market_first or {}).get('policies') or [])
                          if x and not str(x).startswith('市场锚')]
         _dir_reason = ('；'.join(str(x) for x in _policy_items)
-                       or '主推方向与概率argmax不一致(禁平/跟热门规则)')
+                       or '主推方向与概率argmax不一致(市场优先规则)')
     elif not had_open:
         _dir_reason = None
 
@@ -263,9 +263,10 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'draw_odds': (round(float(had['d']), 2)
                           if had_open and had.get('d') is not None else None),
             'had_open': had_open,
-            'draw_override': _draw_override,
+            # 历史 schema 兼容: 主推禁平规则已退役, 恒 False
+            'draw_override': False,
             'market_first': _market_first if had_open else None,
-            # 口径显式化: dir 可能因"禁平跟热门"与 p 的 argmax 不同, 这里写明原因
+            # 口径显式化: dir 可能因偏离门槛/低置信让位与 p 的 argmax 不同, 这里写明原因
             'prob_argmax_dir': _prob_argmax_dir if had_open else None,
             'prob_argmax_prob': round(_prob_vec[_prob_argmax_i] * 100, 1) if had_open else None,
             'dir_matches_prob_argmax': _dir_matches if had_open else None,
