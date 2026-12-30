@@ -5,6 +5,7 @@
 
 位于 engine 层，避免 engine 反向依赖 presentation。
 """
+from engine.formatting import format_wdl_pct
 from engine.math import pool_margin, shin_method
 from engine.cross_market import compute_cross_market_value
 from engine.xg import classify_xg_source, xg_source_label
@@ -258,7 +259,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             'odds': odds,
             'conf': had_conf if had_open else None,
             'conf_hit_rate': round(had_hit_rate * 100, 1) if had_open else None,
-            'p': f"{p1_w:.0%}/{p1_d:.0%}/{p1_l:.0%}" if had_open else '未开盘',
+            'p': format_wdl_pct((p1_w, p1_d, p1_l)) if had_open else '未开盘',
             'draw_odds': (round(float(had['d']), 2)
                           if had_open and had.get('d') is not None else None),
             'had_open': had_open,
@@ -277,8 +278,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
             # 盘口缺失 → HHAD 显式跳过: conf/p 用缺失展示, 不输出 0 价值
             'conf': hhad_conf if _hhad_ok_out else None,
             'conf_hit_rate': round(hhad_hit_rate * 100, 1) if hhad_hit_rate is not None else None,
-            'p': (f"{hhad_final_probs[0]:.0%}/{hhad_final_probs[1]:.0%}/{hhad_final_probs[2]:.0%}"
-                  if _hhad_ok_out else '未开盘'),
+            'p': format_wdl_pct(hhad_final_probs) if _hhad_ok_out else '未开盘',
             'poisson': hhad_wdl_str,
             # 让平覆盖 A/B: 旧纯 argmax 方向与是否触发 (只供落库对照, 不改展示)
             'argmax_dir': ctx.get('hhad_argmax_dir'),

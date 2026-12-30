@@ -54,3 +54,49 @@ def format_odds_display(value):
         return '赔率缺失'
     raw = value.strip() if isinstance(value, str) else str(value)
     return f'@{raw}'
+
+
+def format_wdl_pct(probs, *, expected=3):
+    """三向概率格式化为整数百分制字符串, 最大余数法保证总和恒为 100%。
+
+    三项独立四舍五入会产出 99%/101% 等舍入偏差; 先归一化再按小数余数
+    降序补齐剩余整数百分点 (平局按原序稳定分配), 单项偏差 ≤1pp。
+    非法、缺失或非有限输入返回 None (遵循 RULE-014 禁止 0 占位)。
+    """
+    if probs is None:
+        return None
+    try:
+        vals = [float(x) for x in probs]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if len(vals) != expected or any(not isfinite(v) or v < 0 for v in vals):
+        return None
+    total = sum(vals)
+    if total <= 0:
+        return None
+    scaled = [v * 100.0 / total for v in vals]
+    base = [int(v) for v in scaled]  # 非负输入下 int 即 floor
+    order = sorted(range(expected), key=lambda i: (-(scaled[i] - base[i]), i))
+    for i in order[:100 - sum(base)]:
+        base[i] += 1
+    return '/'.join(f'{v}%' for v in base)
+
+
+def parse_wdl_pct(p_str, *, expected=3):
+    """解析 '32%/29%/38%' → 归一化概率列表; 非法返回 None。
+
+    兼容历史产物的 98%–102% 舍入偏差, 保证下游计算基于概率和 1。
+    """
+    if not p_str or not isinstance(p_str, str):
+        return None
+    parts = p_str.split('/')
+    if len(parts) != expected:
+        return None
+    try:
+        vals = [float(x.strip().rstrip('%')) for x in parts]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if any(not isfinite(v) or v <= 0 for v in vals):
+        return None
+    total = sum(vals)
+    return [v / total for v in vals]

@@ -171,6 +171,35 @@ def test_format_stars_rejects_overflowing_integer():
     assert format_stars(10 ** 10000) is None
 
 
+@pytest.mark.parametrize(('probs', 'text'), [
+    ((0.73, 0.18, 0.09), '73%/18%/9%'),
+    ((1 / 3, 1 / 3, 1 / 3), '34%/33%/33%'),
+    ((0.40, 0.30, 0.30), '40%/30%/30%'),
+    ((0.505, 0.245, 0.250), '51%/24%/25%'),
+    ((1.0, 0.0, 0.0), '100%/0%/0%'),
+    ((0.40, 0.30), None),
+    (None, None), (float('nan'), None),
+])
+def test_format_wdl_pct_uses_largest_remainder_and_sums_to_100(probs, text):
+    from engine.formatting import format_wdl_pct
+
+    out = format_wdl_pct(probs)
+    assert out == text
+    if out is not None:
+        assert sum(int(x.rstrip('%')) for x in out.split('/')) == 100
+
+
+def test_parse_wdl_pct_normalizes_legacy_rounding_drift():
+    import swot_fusion_v3 as swot
+    from engine.formatting import parse_wdl_pct
+
+    vals = parse_wdl_pct('42%/27%/32%')
+    assert abs(sum(vals) - 1.0) < 1e-12
+    assert swot._parse_wdl_str('42%/27%/32%') == vals
+    assert swot._fmt_wdl([0.42 / 101, 0.27 / 101, 0.32 / 101]) == '41%/27%/32%'
+    assert parse_wdl_pct('未开盘') is None
+
+
 def test_leg_confidence_separates_star_markets_from_probability_markets():
     assert format_leg_confidence('HAD', '★★★½', 80.0) == '★★★½'
     assert format_leg_confidence('HHAD', None, 80.0) == '星级缺失'

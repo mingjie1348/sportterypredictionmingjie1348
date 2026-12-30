@@ -198,7 +198,7 @@
     "odds": 1.61,
     "conf": "★★½",
     "conf_hit_rate": 50.1,
-    "p": "34%/23%/44%",
+    "p": "34%/23%/43%",
     "draw_odds": 4.35,
     "had_open": true,
     "draw_override": false,
@@ -896,7 +896,7 @@
     "odds": 1.85,
     "conf": "★★½",
     "conf_hit_rate": 55.2,
-    "p": "24%/29%/46%",
+    "p": "24%/29%/47%",
     "draw_odds": 3.28,
     "had_open": true,
     "draw_override": false,
@@ -925,7 +925,7 @@
     "odds": null,
     "conf": "★★★★½",
     "conf_hit_rate": 53.2,
-    "p": "53%/20%/26%",
+    "p": "54%/20%/26%",
     "poisson": "53.2/20.4/26.4"
    },
    "data_quality": {
@@ -1250,7 +1250,7 @@
     "prob_adjust": {
      "delta": 0.015,
      "old_p": "26%/26%/48%",
-     "new_p": "24%/29%/46%",
+     "new_p": "24%/29%/47%",
      "old_dir": "负",
      "new_dir": "负",
      "flipped": false
@@ -1671,7 +1671,7 @@
     "odds": 1.32,
     "conf": "★★★",
     "conf_hit_rate": 48.4,
-    "p": "12%/19%/70%",
+    "p": "12%/19%/69%",
     "draw_odds": 4.4,
     "had_open": true,
     "draw_override": false,
@@ -2013,7 +2013,7 @@
     "prob_adjust": {
      "delta": 0.035,
      "old_p": "8%/19%/73%",
-     "new_p": "12%/19%/70%",
+     "new_p": "12%/19%/69%",
      "old_dir": "负",
      "new_dir": "负",
      "flipped": false
@@ -2367,7 +2367,7 @@
     "odds": 1.31,
     "conf": "★★★",
     "conf_hit_rate": 47.3,
-    "p": "79%/20%/2%",
+    "p": "78%/20%/2%",
     "draw_odds": 4.35,
     "had_open": true,
     "draw_override": false,
@@ -2396,7 +2396,7 @@
     "odds": null,
     "conf": "★½",
     "conf_hit_rate": 44.4,
-    "p": "67%/19%/13%",
+    "p": "68%/19%/13%",
     "poisson": "67.2/19.3/13.4"
    },
    "data_quality": {
@@ -2680,8 +2680,8 @@
     "model_dir_orig": "胜",
     "prob_adjust": {
      "delta": 0.07,
-     "old_p": "72%/20%/9%",
-     "new_p": "79%/20%/2%",
+     "old_p": "71%/20%/9%",
+     "new_p": "78%/20%/2%",
      "old_dir": "胜",
      "new_dir": "胜",
      "flipped": false
@@ -3094,7 +3094,7 @@
     "odds": 1.26,
     "conf": "★★★★",
     "conf_hit_rate": 48.4,
-    "p": "80%/17%/2%",
+    "p": "81%/17%/2%",
     "draw_odds": 4.7,
     "had_open": true,
     "draw_override": false,
@@ -3451,8 +3451,8 @@
     "model_dir_orig": "胜",
     "prob_adjust": {
      "delta": 0.07,
-     "old_p": "73%/17%/9%",
-     "new_p": "80%/17%/2%",
+     "old_p": "74%/17%/9%",
+     "new_p": "81%/17%/2%",
      "old_dir": "胜",
      "new_dir": "胜",
      "flipped": false
@@ -3856,7 +3856,7 @@
     "odds": null,
     "conf": "★★★★",
     "conf_hit_rate": 51.2,
-    "p": "32%/23%/44%",
+    "p": "32%/23%/45%",
     "poisson": "32.1/23.4/44.5"
    },
    "data_quality": {

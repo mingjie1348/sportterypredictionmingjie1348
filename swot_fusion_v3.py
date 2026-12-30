@@ -12,7 +12,7 @@ from datetime import datetime
 
 from engine.confidence import calibrate_hit_rate
 from engine.cross_market import refresh_cross_market_after_swot
-from engine.formatting import format_stars, stars_to_score
+from engine.formatting import format_stars, format_wdl_pct, stars_to_score
 from storage.json_store import atomic_write_json
 
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
@@ -253,16 +253,17 @@ def _shorten(text, max_len=25):
 # ============================================================
 
 def _parse_wdl_str(p_str):
-    """解析 '32%/29%/38%' → [0.32, 0.29, 0.38], 失败返回None"""
+    """解析 '32%/29%/38%' → 归一化 [0.32, 0.29, 0.38], 失败返回None"""
     if not p_str or not isinstance(p_str, str):
         return None
     m = re.findall(r'([\d.]+)\s*%', p_str)
     if len(m) != 3:
         return None
-    vals = [float(x) / 100 for x in m]
+    vals = [float(x) for x in m]
     if any(v <= 0 for v in vals):
         return None
-    return vals
+    total = sum(vals)
+    return [v / total for v in vals]
 
 
 def apply_swot_prob_shift(wdl, home_score, away_score, allow_flip=True, market_fav=None):
@@ -346,7 +347,8 @@ def apply_swot_prob_shift(wdl, home_score, away_score, allow_flip=True, market_f
 
 
 def _fmt_wdl(wdl):
-    return f"{wdl[0]*100:.0f}%/{wdl[1]*100:.0f}%/{wdl[2]*100:.0f}%"
+    """最大余数法输出整数百分制三向概率, 恒和为 100%。"""
+    return format_wdl_pct(wdl)
 
 
 def _wdl_dir(wdl):
