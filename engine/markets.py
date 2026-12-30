@@ -10,6 +10,7 @@ import re
 from .math import negbin_pmf, poisson, shin_method
 from .matrix import LEAGUE_HT_RATIO, LEAGUE_R_N, LEAGUE_R_PARAM, LEAGUE_RHO_PARAM, compute_dc_matrix
 from .stats import dynamic_dc_rho
+from .accuracy_improvements import apply_ttg_tail_gate
 
 
 def _blend_crs_market(probs, crs_market, weight=0.5):
@@ -531,7 +532,9 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
             _shift_big_share((_h_rate + _a_rate) / 2.0, 0.25)
 
     sorted_goals = sorted(goals_probs.items(), key=lambda x: x[1], reverse=True)
-    top1 = sorted_goals[0]
+    # 改进3: 4/5/7+ 尾部候选门控 (只改主推档位, 不改概率分布与 P(y) 质量)
+    main_key, tail_gate = apply_ttg_tail_gate(goals_probs, total_lam)
+    top1 = (main_key, goals_probs[main_key])
 
     # 展示层双选 (dual@1.0 回测标定): 前二概率差 <1.0pp 时并列展示两个进球数。
     # 只影响展示字段, 不改变 probs / main / 任何赔率与概率计算。
@@ -556,4 +559,6 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
         'fusion_weight': round(f_model, 3),
         'market_used': bool(market_map),
         'team_profile_used': bool(ttg_team),
+        'tail_gate_applied': tail_gate['applied'],
+        'tail_gate_reason': tail_gate.get('reason'),
     }

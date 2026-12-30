@@ -16,6 +16,10 @@ from engine.advanced_calibration import apply_advanced_calibration, apply_model_
 from engine.odds_change import apply_odds_change_analysis_calibration
 from engine.markets import compute_scores
 from engine.thresholds import MARKET_ANCHOR_AGREE_PP, MARKET_ANCHOR_STRONG_PP
+from engine.accuracy_improvements import (
+    ANCHOR_MODEL_WEIGHT_CAP, cap_extreme_probabilities, apply_draw_channel,
+    draw_channel_exempt, anchor_deviation_significant,
+)
 from engine.bma_weights import dirichlet_ci_from_sources
 from engine.history_features import compute_rest_days, compute_form_score, compute_h2h
 
@@ -279,7 +283,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             _lam_m = _lam_base - 0.15
         else:
             _lam_m = _lam_base
-        _lam_m = round(max(0.25, min(0.65, _lam_m)), 2)
+        # 改进6: 以市场锚为基线, 模型权重上限收敛至 0.45 (实测模型与锚方向一致率 97.11%)
+        _lam_m = round(max(0.25, min(ANCHOR_MODEL_WEIGHT_CAP, _lam_m)), 2)
         _market_first['lambda_model'] = _lam_m
         _market_first['lambda_base'] = _lam_base
         _market_first['divergence_pp'] = round(_div_pp, 1)
@@ -289,7 +294,6 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _s = p1_w + p1_d + p1_l
         p1_w, p1_d, p1_l = p1_w / _s, p1_d / _s, p1_l / _s
         fused_probs = [p1_w, p1_d, p1_l]
-        had_min_idx = fused_probs.index(max(fused_probs))
         _fav_i = _mkt_anchor.index(max(_mkt_anchor))
         _market_first['fav_dir'] = had_dirs[_fav_i]
         _market_first['policies'].append(
@@ -300,29 +304,49 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
             state.set_had_probs('market_anchor', _mkt_anchor)
             state.set_had_anchor(lambda_model=_lam_m, fav_dir=had_dirs[_fav_i])
 
-        # 主推方向由市场锚后概率 argmax 决定, 不再人为禁平;
-        # 仅由下方偏离门槛/低置信让位做市场优先护栏 (含平局方向)。
+        # 改进2/1: 对称概率封顶 + 平局通道 (仅 HAD 三项齐备时生效)
+        if _triple_ok(had):
+            fused_probs, _cap_on = cap_extreme_probabilities(fused_probs, had)
+            if _cap_on:
+                p1_w, p1_d, p1_l = fused_probs
+                flags['extreme_prob_capped'] = True
+                _market_first['policies'].append('极端概率封顶≤68%')
+                notes.append('高置信收口: 主客极端概率对称封顶≤68%(客队强队≤65%), 溢出回补平局')
+            fused_probs, _draw_on, _draw_reason = apply_draw_channel(fused_probs, had)
+            if _draw_on:
+                p1_w, p1_d, p1_l = fused_probs
+                flags['draw_channel'] = True
+                _market_first['policies'].append(_draw_reason)
+                notes.append(_draw_reason)
+        had_min_idx = fused_probs.index(max(fused_probs))
 
-        # 改2: 偏离门槛
-        if had_min_idx != _fav_i:
+        # 平局通道豁免: p_d>=30% 且平赔支撑时, 不再被偏离门槛/低置信让位强行回跟热门
+        _draw_exempt = draw_channel_exempt(fused_probs, had)
+        if _draw_exempt:
+            _market_first['policies'].append('平局通道豁免回跟护栏')
+
+        # 改2: 偏离门槛 (改进6: 统计显著性多维门槛)
+        if had_min_idx != _fav_i and not _draw_exempt:
             _model_pick_i = had_min_idx
             _edge = _model_probs_pre[_model_pick_i] - _mkt_anchor[_model_pick_i]
-            if _edge < 0.15:
+            _sig_ok = anchor_deviation_significant(
+                _edge, model_agreement, _dq_s, _model_probs_pre[_model_pick_i])
+            if not _sig_ok:
                 had_min_idx = _fav_i
-                _market_first['policies'].append(f"偏离不足{_edge * 100:.0f}pp<15pp→回跟热门")
+                _market_first['policies'].append(f"偏离不显著{_edge * 100:.0f}pp→回跟热门")
                 flags['deviation_gated'] = True
                 notes.append(
-                    f"偏离门槛: 模型{had_dirs[_model_pick_i]}领先市场隐含仅{_edge * 100:.0f}pp(<15pp), "
-                    f"主推回跟热门{had_dirs[_fav_i]} (分歧场实测模型命中仅20%, 同场热门40%)")
+                    f"偏离门槛: 模型{had_dirs[_model_pick_i]}领先市场隐含{_edge * 100:.0f}pp, "
+                    f"未达显著门槛(≥15pp且一致性≥0.60、dq≥70、主推概率≥35%), 回跟{had_dirs[_fav_i]}")
                 if state is not None:
                     state.record_rule('had_deviation_gated', _model_pick_i, _fav_i,
-                                      f"偏离不足{_edge * 100:.0f}pp<15pp→回跟热门")
+                                      f"偏离不显著{_edge * 100:.0f}pp→回跟热门")
 
         # 改4: 低置信让位
         _p_pick = fused_probs[had_min_idx]
         _p_cal = _p_pick * (0.66 if _p_pick >= 0.60 else 1.00 if _p_pick >= 0.50
                             else 1.15 if _p_pick >= 0.40 else 1.30)
-        if _p_cal < 0.28 and had_min_idx != _fav_i:
+        if _p_cal < 0.28 and had_min_idx != _fav_i and not _draw_exempt:
             if state is not None:
                 state.record_rule('had_lowconf_fallback', had_min_idx, _fav_i,
                                   f"低置信{_p_cal:.0%}→跟热门")
@@ -336,6 +360,17 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         if len(_market_first['policies']) > 1:
             print(f"  [市场优先] λ={_lam_m} 策略: {'; '.join(_market_first['policies'][1:])}")
     else:
+        if _triple_ok(had):
+            fused_probs, _cap_on = cap_extreme_probabilities(fused_probs, had)
+            if _cap_on:
+                p1_w, p1_d, p1_l = fused_probs
+                flags['extreme_prob_capped'] = True
+                notes.append('高置信收口: 主客极端概率对称封顶≤68%(客队强队≤65%), 溢出回补平局')
+            fused_probs, _draw_on, _draw_reason = apply_draw_channel(fused_probs, had)
+            if _draw_on:
+                p1_w, p1_d, p1_l = fused_probs
+                flags['draw_channel'] = True
+                notes.append(_draw_reason)
         had_min_idx = fused_probs.index(max(fused_probs))
 
     if model_calib:

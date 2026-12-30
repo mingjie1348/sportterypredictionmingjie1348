@@ -1,0 +1,1559 @@
+{
+  "dataset": {
+    "source": "predictions/regression.db::verify_history + predictions/pred_*.json",
+    "total_rows": 410,
+    "with_pred": 404,
+    "date_range": [
+      "2026-08-16",
+      "2026-12-29"
+    ],
+    "markets": [
+      "HAD",
+      "HHAD",
+      "比分Top3(历史口径)",
+      "比分Top1(当前页面口径)",
+      "总进球Top1",
+      "半全场Top1",
+      "主推(primary)",
+      "赔率胜率(pb)"
+    ],
+    "score_hit_caliber": "score_hit=Top3命中; _score_top1_hit=当前页面单组最高概率命中"
+  },
+  "overall_accuracy": {
+    "HAD": {
+      "market": "had_hit",
+      "n": 387,
+      "hits": 210,
+      "rate": 54.26,
+      "ci95": [
+        49.28,
+        59.16
+      ]
+    },
+    "HHAD": {
+      "market": "hhad_hit",
+      "n": 404,
+      "hits": 169,
+      "rate": 41.83,
+      "ci95": [
+        37.12,
+        46.7
+      ]
+    },
+    "比分Top3(历史口径)": {
+      "market": "score_hit",
+      "n": 404,
+      "hits": 112,
+      "rate": 27.72,
+      "ci95": [
+        23.58,
+        32.28
+      ]
+    },
+    "比分Top1(当前页面口径)": {
+      "market": "_score_top1_hit",
+      "n": 404,
+      "hits": 34,
+      "rate": 8.42,
+      "ci95": [
+        6.08,
+        11.53
+      ]
+    },
+    "总进球Top1": {
+      "market": "tg_hit",
+      "n": 404,
+      "hits": 94,
+      "rate": 23.27,
+      "ci95": [
+        19.41,
+        27.63
+      ]
+    },
+    "半全场Top1": {
+      "market": "hf_hit",
+      "n": 378,
+      "hits": 127,
+      "rate": 33.6,
+      "ci95": [
+        29.02,
+        38.5
+      ]
+    },
+    "主推(primary)": {
+      "market": "primary_hit",
+      "n": 404,
+      "hits": 235,
+      "rate": 58.17,
+      "ci95": [
+        53.3,
+        62.88
+      ]
+    },
+    "赔率胜率(pb)": {
+      "market": "pb_hit",
+      "n": 404,
+      "hits": 229,
+      "rate": 56.68,
+      "ci95": [
+        51.81,
+        61.43
+      ]
+    }
+  },
+  "probability_quality": {
+    "n": 387,
+    "model": {
+      "brier": 0.5829,
+      "rps": 0.2053,
+      "logloss": 0.9835,
+      "ece": {
+        "ece_pp": 4.16,
+        "bins": [
+          {
+            "bin": "[0.2,0.4)",
+            "n": 39,
+            "mean_conf": 37.65,
+            "accuracy": 46.15,
+            "gap_pp": -8.51
+          },
+          {
+            "bin": "[0.4,0.6)",
+            "n": 209,
+            "mean_conf": 49.05,
+            "accuracy": 47.85,
+            "gap_pp": 1.2
+          },
+          {
+            "bin": "[0.6,0.8)",
+            "n": 119,
+            "mean_conf": 69.49,
+            "accuracy": 62.18,
+            "gap_pp": 7.31
+          },
+          {
+            "bin": "[0.8,1.0)",
+            "n": 20,
+            "mean_conf": 82.13,
+            "accuracy": 90.0,
+            "gap_pp": -7.87
+          }
+        ]
+      }
+    },
+    "market_anchor": {
+      "n": 242,
+      "brier": 0.5771,
+      "rps": 0.2007,
+      "logloss": 0.9651,
+      "hit_rate": 55.37,
+      "ece": {
+        "ece_pp": 4.19,
+        "bins": [
+          {
+            "bin": "[0.2,0.4)",
+            "n": 17,
+            "mean_conf": 38.08,
+            "accuracy": 35.29,
+            "gap_pp": 2.79
+          },
+          {
+            "bin": "[0.4,0.6)",
+            "n": 122,
+            "mean_conf": 50.24,
+            "accuracy": 49.18,
+            "gap_pp": 1.06
+          },
+          {
+            "bin": "[0.6,0.8)",
+            "n": 80,
+            "mean_conf": 70.69,
+            "accuracy": 63.75,
+            "gap_pp": 6.94
+          },
+          {
+            "bin": "[0.8,1.0)",
+            "n": 23,
+            "mean_conf": 86.14,
+            "accuracy": 73.91,
+            "gap_pp": 12.23
+          }
+        ]
+      }
+    },
+    "market_dewatered_raw": {
+      "n": 257,
+      "brier": 0.5731,
+      "rps": 0.2001,
+      "logloss": 0.9611,
+      "hit_rate": 57.2
+    },
+    "uniform_baseline": {
+      "brier": 0.6667,
+      "rps": 0.2407,
+      "logloss": 1.0986
+    },
+    "majority_home_baseline": {
+      "brier": 1.1111,
+      "rps": 0.4444,
+      "hit_rate": 44.44
+    }
+  },
+  "market_comparison": {
+    "n": 242,
+    "model_argmax_rate": 54.55,
+    "market_argmax_rate": 55.37,
+    "delta_pp": -0.83,
+    "brier_delta": 0.0005,
+    "rps_delta": 0.0003,
+    "logloss_delta": -0.0001,
+    "mcnemar_b01_market_only": 3,
+    "mcnemar_b10_model_only": 1,
+    "direction_agreement": 97.11,
+    "vs_market_dewatered_raw": {
+      "n": 257,
+      "model_argmax_rate": 51.36,
+      "market_argmax_rate": 57.2,
+      "brier_delta": 0.0045,
+      "rps_delta": 0.0009
+    }
+  },
+  "consistency_alerts": {
+    "HHAD_final_vs_matrix": 75,
+    "half_full_FT_vs_HAD_dir": 9,
+    "HAD_dir_vs_prob_argmax": 8
+  },
+  "had_distribution": {
+    "predicted": {
+      "胜": 235,
+      "平": 0,
+      "负": 152
+    },
+    "actual": {
+      "胜": 172,
+      "平": 86,
+      "负": 129
+    },
+    "predicted_pct": {
+      "胜": 60.72,
+      "平": 0.0,
+      "负": 39.28
+    },
+    "actual_pct": {
+      "胜": 44.44,
+      "平": 22.22,
+      "负": 33.33
+    }
+  },
+  "had_confusion_matrix": {
+    "rows": "predicted(胜/平/负)",
+    "cols": "actual(胜/平/负)",
+    "values": [
+      [
+        131,
+        54,
+        50
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        41,
+        32,
+        79
+      ]
+    ]
+  },
+  "roi": {
+    "primary_bet_pct": -11.76,
+    "had_dir_by_pred_odds_pct": -12.35
+  },
+  "groups": {
+    "by_league": [
+      {
+        "group": "欧国联",
+        "n": 37,
+        "hits": 26,
+        "rate": 70.27,
+        "ci95": [
+          54.22,
+          82.51
+        ],
+        "avg_brier": 0.4509,
+        "roi_pct": 9.0
+      },
+      {
+        "group": "英超",
+        "n": 36,
+        "hits": 17,
+        "rate": 47.22,
+        "ci95": [
+          31.99,
+          62.99
+        ],
+        "avg_brier": 0.6791,
+        "roi_pct": -39.97
+      },
+      {
+        "group": "意甲",
+        "n": 34,
+        "hits": 20,
+        "rate": 58.82,
+        "ci95": [
+          42.22,
+          73.63
+        ],
+        "avg_brier": 0.538,
+        "roi_pct": -11.09
+      },
+      {
+        "group": "欧冠",
+        "n": 30,
+        "hits": 21,
+        "rate": 70.0,
+        "ci95": [
+          52.12,
+          83.34
+        ],
+        "avg_brier": 0.4846,
+        "roi_pct": 7.07
+      },
+      {
+        "group": "德甲",
+        "n": 27,
+        "hits": 20,
+        "rate": 74.07,
+        "ci95": [
+          55.32,
+          86.83
+        ],
+        "avg_brier": 0.4529,
+        "roi_pct": -4.04
+      },
+      {
+        "group": "西甲",
+        "n": 25,
+        "hits": 12,
+        "rate": 48.0,
+        "ci95": [
+          30.03,
+          66.5
+        ],
+        "avg_brier": 0.6156,
+        "roi_pct": -0.6
+      },
+      {
+        "group": "欧罗巴",
+        "n": 25,
+        "hits": 13,
+        "rate": 52.0,
+        "ci95": [
+          33.5,
+          69.97
+        ],
+        "avg_brier": 0.661,
+        "roi_pct": -30.92
+      },
+      {
+        "group": "英冠",
+        "n": 20,
+        "hits": 7,
+        "rate": 35.0,
+        "ci95": [
+          18.12,
+          56.71
+        ],
+        "avg_brier": 0.7075,
+        "roi_pct": -40.7
+      },
+      {
+        "group": "荷甲",
+        "n": 15,
+        "hits": 8,
+        "rate": 53.33,
+        "ci95": [
+          30.12,
+          75.19
+        ],
+        "avg_brier": 0.6401,
+        "roi_pct": -23.6
+      },
+      {
+        "group": "巴甲",
+        "n": 13,
+        "hits": 5,
+        "rate": 38.46,
+        "ci95": [
+          17.71,
+          64.48
+        ],
+        "avg_brier": 0.539,
+        "roi_pct": 8.85
+      },
+      {
+        "group": "澳超",
+        "n": 13,
+        "hits": 7,
+        "rate": 53.85,
+        "ci95": [
+          29.14,
+          76.79
+        ],
+        "avg_brier": 0.5613,
+        "roi_pct": 25.54
+      },
+      {
+        "group": "葡超",
+        "n": 12,
+        "hits": 8,
+        "rate": 66.67,
+        "ci95": [
+          39.06,
+          86.19
+        ],
+        "avg_brier": 0.4669,
+        "roi_pct": -10.92
+      },
+      {
+        "group": "瑞超",
+        "n": 10,
+        "hits": 5,
+        "rate": 50.0,
+        "ci95": [
+          23.66,
+          76.34
+        ],
+        "avg_brier": 0.7098,
+        "roi_pct": 14.2
+      },
+      {
+        "group": "挪超",
+        "n": 9,
+        "hits": 5,
+        "rate": 55.56,
+        "ci95": [
+          26.67,
+          81.12
+        ],
+        "avg_brier": 0.5482,
+        "roi_pct": 18.67
+      },
+      {
+        "group": "美职",
+        "n": 9,
+        "hits": 3,
+        "rate": 33.33,
+        "ci95": [
+          12.06,
+          64.58
+        ],
+        "avg_brier": 0.6495,
+        "roi_pct": -16.67
+      },
+      {
+        "group": "法甲",
+        "n": 9,
+        "hits": 3,
+        "rate": 33.33,
+        "ci95": [
+          12.06,
+          64.58
+        ],
+        "avg_brier": 0.8079,
+        "roi_pct": -44.0
+      },
+      {
+        "group": "日联赛杯",
+        "n": 8,
+        "hits": 5,
+        "rate": 62.5,
+        "ci95": [
+          30.57,
+          86.32
+        ],
+        "avg_brier": 0.5177,
+        "roi_pct": 17.75
+      },
+      {
+        "group": "国际赛",
+        "n": 6,
+        "hits": 2,
+        "rate": 33.33,
+        "ci95": [
+          9.68,
+          70.0
+        ],
+        "avg_brier": 0.7598,
+        "roi_pct": -55.5
+      },
+      {
+        "group": "荷乙",
+        "n": 6,
+        "hits": 5,
+        "rate": 83.33,
+        "ci95": [
+          43.65,
+          96.99
+        ],
+        "avg_brier": 0.4096,
+        "roi_pct": 31.83
+      },
+      {
+        "group": "日职",
+        "n": 5,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0,
+          43.45
+        ],
+        "avg_brier": 0.9812,
+        "roi_pct": -71.0
+      },
+      {
+        "group": "亚冠精英",
+        "n": 5,
+        "hits": 3,
+        "rate": 60.0,
+        "ci95": [
+          23.07,
+          88.24
+        ],
+        "avg_brier": 0.4776,
+        "roi_pct": -16.2
+      }
+    ],
+    "by_pred_dir": [
+      {
+        "group": "胜",
+        "n": 235,
+        "hits": 131,
+        "rate": 55.74,
+        "ci95": [
+          49.35,
+          61.95
+        ],
+        "avg_brier": 0.5685,
+        "roi_pct": -3.97
+      },
+      {
+        "group": "负",
+        "n": 152,
+        "hits": 79,
+        "rate": 51.97,
+        "ci95": [
+          44.08,
+          59.77
+        ],
+        "avg_brier": 0.6052,
+        "roi_pct": -20.76
+      }
+    ],
+    "by_actual_dir": [
+      {
+        "group": "胜",
+        "n": 172,
+        "hits": 134,
+        "rate": 77.91,
+        "ci95": [
+          71.14,
+          83.46
+        ],
+        "avg_brier": 0.4196,
+        "roi_pct": 11.52
+      },
+      {
+        "group": "负",
+        "n": 129,
+        "hits": 76,
+        "rate": 58.91,
+        "ci95": [
+          50.29,
+          67.03
+        ],
+        "avg_brier": 0.5689,
+        "roi_pct": -5.76
+      },
+      {
+        "group": "平",
+        "n": 86,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0,
+          4.28
+        ],
+        "avg_brier": 0.9304,
+        "roi_pct": -61.94
+      }
+    ],
+    "by_conf_star": [
+      {
+        "group": "≤2.5★",
+        "n": 194,
+        "hits": 107,
+        "rate": 55.15,
+        "ci95": [
+          48.12,
+          61.99
+        ],
+        "avg_brier": 0.5831,
+        "roi_pct": -6.88
+      },
+      {
+        "group": "3~3.5★",
+        "n": 161,
+        "hits": 87,
+        "rate": 54.04,
+        "ci95": [
+          46.33,
+          61.55
+        ],
+        "avg_brier": 0.575,
+        "roi_pct": -15.05
+      },
+      {
+        "group": "4★",
+        "n": 28,
+        "hits": 16,
+        "rate": 57.14,
+        "ci95": [
+          39.07,
+          73.49
+        ],
+        "avg_brier": 0.5435,
+        "roi_pct": -8.25
+      },
+      {
+        "group": "≥4.5★",
+        "n": 4,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0,
+          48.99
+        ],
+        "avg_brier": 1.1624,
+        "roi_pct": -24.75
+      }
+    ],
+    "by_odds": [
+      {
+        "group": "1.50~1.99",
+        "n": 161,
+        "hits": 86,
+        "rate": 53.42,
+        "ci95": [
+          45.72,
+          60.95
+        ],
+        "avg_brier": 0.5997,
+        "roi_pct": -10.55
+      },
+      {
+        "group": "<1.50",
+        "n": 133,
+        "hits": 89,
+        "rate": 66.92,
+        "ci95": [
+          58.54,
+          74.34
+        ],
+        "avg_brier": 0.495,
+        "roi_pct": -13.44
+      },
+      {
+        "group": "2.00~2.99",
+        "n": 92,
+        "hits": 35,
+        "rate": 38.04,
+        "ci95": [
+          28.79,
+          48.25
+        ],
+        "avg_brier": 0.6794,
+        "roi_pct": -8.58
+      }
+    ],
+    "by_difficulty": [
+      {
+        "group": "≥60",
+        "n": 253,
+        "hits": 153,
+        "rate": 60.47,
+        "ci95": [
+          54.34,
+          66.3
+        ],
+        "avg_brier": 0.5421,
+        "roi_pct": -8.09
+      },
+      {
+        "group": "40~59",
+        "n": 114,
+        "hits": 48,
+        "rate": 42.11,
+        "ci95": [
+          33.44,
+          51.28
+        ],
+        "avg_brier": 0.6612,
+        "roi_pct": -18.09
+      },
+      {
+        "group": "<40",
+        "n": 20,
+        "hits": 9,
+        "rate": 45.0,
+        "ci95": [
+          25.82,
+          65.79
+        ],
+        "avg_brier": 0.6526,
+        "roi_pct": 1.05
+      }
+    ],
+    "by_model_agreement": [
+      {
+        "group": "高(≥0.8)",
+        "n": 252,
+        "hits": 145,
+        "rate": 57.54,
+        "ci95": [
+          51.37,
+          63.48
+        ],
+        "avg_brier": 0.5517,
+        "roi_pct": -6.17
+      },
+      {
+        "group": "中(0.5~0.8)",
+        "n": 135,
+        "hits": 65,
+        "rate": 48.15,
+        "ci95": [
+          39.89,
+          56.51
+        ],
+        "avg_brier": 0.6411,
+        "roi_pct": -18.76
+      }
+    ],
+    "by_month": [
+      {
+        "group": "2026-11",
+        "n": 294,
+        "hits": 166,
+        "rate": 56.46,
+        "ci95": [
+          50.75,
+          62.01
+        ],
+        "avg_brier": 0.5652,
+        "roi_pct": -6.89
+      },
+      {
+        "group": "2026-12",
+        "n": 66,
+        "hits": 34,
+        "rate": 51.52,
+        "ci95": [
+          39.71,
+          63.15
+        ],
+        "avg_brier": 0.5997,
+        "roi_pct": -18.21
+      },
+      {
+        "group": "2026-08",
+        "n": 27,
+        "hits": 10,
+        "rate": 37.04,
+        "ci95": [
+          21.53,
+          55.77
+        ],
+        "avg_brier": 0.7343,
+        "roi_pct": -31.81
+      }
+    ],
+    "by_tg_pred_bucket": [
+      {
+        "group": "3",
+        "n": 240,
+        "hits": 57,
+        "rate": 23.75,
+        "ci95": [
+          18.81,
+          29.52
+        ],
+        "avg_brier": 0.542,
+        "roi_pct": -5.2
+      },
+      {
+        "group": "2",
+        "n": 160,
+        "hits": 37,
+        "rate": 23.12,
+        "ci95": [
+          17.27,
+          30.24
+        ],
+        "avg_brier": 0.6457,
+        "roi_pct": -21.16
+      },
+      {
+        "group": "4",
+        "n": 3,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0,
+          56.15
+        ],
+        "avg_brier": 0.2156,
+        "roi_pct": -6.0
+      },
+      {
+        "group": "7+",
+        "n": 1,
+        "hits": 0,
+        "rate": 0.0,
+        "ci95": [
+          0,
+          79.35
+        ],
+        "roi_pct": -100.0
+      }
+    ],
+    "by_hhad_pred_dir": [
+      {
+        "group": "负",
+        "n": 192,
+        "hits": 88,
+        "rate": 45.83,
+        "ci95": [
+          38.94,
+          52.89
+        ],
+        "avg_brier": 0.5602,
+        "roi_pct": 3.24
+      },
+      {
+        "group": "胜",
+        "n": 171,
+        "hits": 73,
+        "rate": 42.69,
+        "ci95": [
+          35.52,
+          50.18
+        ],
+        "avg_brier": 0.5856,
+        "roi_pct": -22.98
+      },
+      {
+        "group": "平",
+        "n": 41,
+        "hits": 8,
+        "rate": 19.51,
+        "ci95": [
+          10.23,
+          34.01
+        ],
+        "avg_brier": 0.6735,
+        "roi_pct": -35.24
+      }
+    ]
+  },
+  "bias_patterns": {
+    "draw_underestimate": {
+      "predicted_draw_n": 0,
+      "predicted_draw_pct": 0.0,
+      "actual_draw_n": 86,
+      "actual_draw_pct": 22.22,
+      "gap_pp": -22.22,
+      "draw_pred_hit_rate": null,
+      "actual_draw_caught": 0
+    },
+    "high_confidence": {
+      "n": 32,
+      "hit_rate": 50.0,
+      "avg_brier": 0.6209
+    },
+    "low_odds_favorites": {
+      "n": 163,
+      "hit_rate": 66.87
+    },
+    "high_odds_upsets": {
+      "n": 0,
+      "hit_rate": null
+    },
+    "score_prob_concentration": {
+      "top1_hit_rate": 8.42,
+      "top3_hit_rate": 27.72,
+      "top1_prob_mean": 11.75,
+      "top1_dist": {
+        "1-1": 188,
+        "2-0": 63,
+        "2-1": 36,
+        "0-2": 36,
+        "1-0": 31,
+        "1-2": 25,
+        "0-1": 13,
+        "3-0": 8,
+        "0-3": 3,
+        "3-1": 1
+      }
+    },
+    "tg_pred_dist": {
+      "3": 240,
+      "2": 160,
+      "4": 3,
+      "7+": 1
+    },
+    "tg_actual_dist": {
+      "3": 100,
+      "2": 87,
+      "4": 73,
+      "5": 49,
+      "1": 49,
+      "0": 19,
+      "7+": 19,
+      "6": 14
+    }
+  },
+  "notable_samples": {
+    "worst_logloss": [
+      {
+        "date": "2026-11-05",
+        "key": "周四012",
+        "league": "欧罗巴",
+        "match": "勒沃库森 vs 马赛",
+        "score": "0-1",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "81%/17%/2%",
+        "conf": "★★★½",
+        "odds": 1.16,
+        "market_probs": null,
+        "brier": 1.6454,
+        "logloss": 3.912,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-05",
+        "key": "周四006",
+        "league": "欧罗巴",
+        "match": "AC米兰 vs 费伦茨",
+        "score": "0-2",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "74%/20%/6%",
+        "conf": "★★½",
+        "odds": 1.16,
+        "market_probs": null,
+        "brier": 1.4712,
+        "logloss": 2.8134,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-03",
+        "key": "周一004",
+        "league": "意甲",
+        "match": "亚特兰大 vs 帕尔马",
+        "score": "0-3",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "70%/24%/7%",
+        "conf": "★★★½",
+        "odds": 1.37,
+        "market_probs": null,
+        "brier": 1.403,
+        "logloss": 2.6692,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-08-16",
+        "key": "周日007",
+        "league": "瑞超",
+        "match": "佐加顿斯 vs 索尔纳",
+        "score": "1-3",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "71%/22%/7%",
+        "conf": "★★★",
+        "odds": 1.39,
+        "market_probs": null,
+        "brier": 1.4174,
+        "logloss": 2.6593,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-13",
+        "key": "周五010",
+        "league": "国际赛",
+        "match": "阿根廷 vs 乌拉圭",
+        "score": "1-2",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "70%/23%/8%",
+        "conf": "★★★",
+        "odds": 1.37,
+        "market_probs": [
+          0.709767,
+          0.204483,
+          0.085749
+        ],
+        "brier": 1.3801,
+        "logloss": 2.5357,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-20",
+        "key": "周五008",
+        "league": "西甲",
+        "match": "毕尔巴鄂 vs 西班牙人",
+        "score": "0-1",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "70%/23%/8%",
+        "conf": "★★½",
+        "odds": 1.28,
+        "market_probs": [
+          0.76485,
+          0.158718,
+          0.076433
+        ],
+        "brier": 1.3801,
+        "logloss": 2.5357,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-26",
+        "key": "周四004",
+        "league": "欧罗巴",
+        "match": "比尔森 vs 本菲卡",
+        "score": "4-0",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "9%/19%/73%",
+        "conf": "★★★★",
+        "odds": 1.29,
+        "market_probs": [
+          0.097126,
+          0.144507,
+          0.758367
+        ],
+        "brier": 1.3875,
+        "logloss": 2.4179,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-05",
+        "key": "周四008",
+        "league": "欧罗巴",
+        "match": "桑德兰 vs 萨迪纳摩",
+        "score": "0-2",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "73%/19%/9%",
+        "conf": "★★★½",
+        "odds": 1.24,
+        "market_probs": null,
+        "brier": 1.3875,
+        "logloss": 2.4179,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-20",
+        "key": "周五002",
+        "league": "日职",
+        "match": "柏太阳神 vs 千叶市原",
+        "score": "0-1",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "72%/19%/9%",
+        "conf": "★★★",
+        "odds": 1.35,
+        "market_probs": [
+          0.721321,
+          0.166646,
+          0.112034
+        ],
+        "brier": 1.3826,
+        "logloss": 2.4079,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-22",
+        "key": "周日017",
+        "league": "法甲",
+        "match": "马赛 vs 勒芒",
+        "score": "2-3",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "73%/18%/9%",
+        "conf": "★★★½",
+        "odds": 1.25,
+        "market_probs": [
+          0.785075,
+          0.140299,
+          0.074627
+        ],
+        "brier": 1.3934,
+        "logloss": 2.4079,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-25",
+        "key": "周三010",
+        "league": "欧冠",
+        "match": "里尔 vs 拜仁",
+        "score": "2-1",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "9%/20%/71%",
+        "conf": "★★★★",
+        "odds": 1.38,
+        "market_probs": [
+          0.117838,
+          0.178114,
+          0.704048
+        ],
+        "brier": 1.3722,
+        "logloss": 2.4079,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-08-16",
+        "key": "周日006",
+        "league": "瑞超",
+        "match": "代格福什 vs 哥德堡",
+        "score": "3-0",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "10%/31%/60%",
+        "conf": "★★★★½",
+        "odds": 2.13,
+        "market_probs": null,
+        "brier": 1.2589,
+        "logloss": 2.3125,
+        "had_hit": 0,
+        "primary_hit": 1
+      }
+    ],
+    "high_confidence_misses": [
+      {
+        "date": "2026-11-26",
+        "key": "周四004",
+        "league": "欧罗巴",
+        "match": "比尔森 vs 本菲卡",
+        "score": "4-0",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "9%/19%/73%",
+        "conf": "★★★★",
+        "odds": 1.29,
+        "market_probs": [
+          0.097126,
+          0.144507,
+          0.758367
+        ],
+        "brier": 1.3875,
+        "logloss": 2.4179,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-25",
+        "key": "周三010",
+        "league": "欧冠",
+        "match": "里尔 vs 拜仁",
+        "score": "2-1",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "9%/20%/71%",
+        "conf": "★★★★",
+        "odds": 1.38,
+        "market_probs": [
+          0.117838,
+          0.178114,
+          0.704048
+        ],
+        "brier": 1.3722,
+        "logloss": 2.4079,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-28",
+        "key": "周六009",
+        "league": "德甲",
+        "match": "汉堡 vs 拜仁",
+        "score": "0-0",
+        "actual_had": "平",
+        "pred_had": "负",
+        "pred_probs": "9%/14%/77%",
+        "conf": "★★★★",
+        "odds": 1.16,
+        "market_probs": [
+          0.048523,
+          0.099759,
+          0.851718
+        ],
+        "brier": 1.3406,
+        "logloss": 1.9661,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-08-16",
+        "key": "周日009",
+        "league": "荷甲",
+        "match": "费耶诺德 vs 前进之鹰",
+        "score": "2-2",
+        "actual_had": "平",
+        "pred_had": "胜",
+        "pred_probs": "80%/17%/3%",
+        "conf": "★★★★",
+        "odds": 1.26,
+        "market_probs": null,
+        "brier": 1.3298,
+        "logloss": 1.772,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-08",
+        "key": "周日018",
+        "league": "瑞超",
+        "match": "索尔纳 vs 赫根",
+        "score": "3-2",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "10%/22%/68%",
+        "conf": "★★★★½",
+        "odds": 1.44,
+        "market_probs": null,
+        "brier": 1.3208,
+        "logloss": 2.3026,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-07",
+        "key": "周六023",
+        "league": "英超",
+        "match": "诺丁汉 vs 曼城",
+        "score": "3-1",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "10%/26%/64%",
+        "conf": "★★★★½",
+        "odds": 1.45,
+        "market_probs": null,
+        "brier": 1.2872,
+        "logloss": 2.3026,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-21",
+        "key": "周六005",
+        "league": "英超",
+        "match": "曼城 vs 富勒姆",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "胜",
+        "pred_probs": "78%/19%/3%",
+        "conf": "★★★★",
+        "odds": 1.2,
+        "market_probs": [
+          0.820856,
+          0.118805,
+          0.060339
+        ],
+        "brier": 1.2654,
+        "logloss": 1.6607,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-08-16",
+        "key": "周日006",
+        "league": "瑞超",
+        "match": "代格福什 vs 哥德堡",
+        "score": "3-0",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "10%/31%/60%",
+        "conf": "★★★★½",
+        "odds": 2.13,
+        "market_probs": null,
+        "brier": 1.2589,
+        "logloss": 2.3125,
+        "had_hit": 0,
+        "primary_hit": 1
+      },
+      {
+        "date": "2026-11-08",
+        "key": "周日020",
+        "league": "法甲",
+        "match": "勒芒 vs 摩纳哥",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "负",
+        "pred_probs": "15%/19%/66%",
+        "conf": "★★★★",
+        "odds": 1.42,
+        "market_probs": null,
+        "brier": 1.1142,
+        "logloss": 1.6607,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-05",
+        "key": "周四007",
+        "league": "欧协联",
+        "match": "特拉布宗 vs 弗赖堡",
+        "score": "0-1",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "53%/25%/22%",
+        "conf": "★★★★",
+        "odds": 2.17,
+        "market_probs": null,
+        "brier": 0.9518,
+        "logloss": 1.5141,
+        "had_hit": 0,
+        "primary_hit": 1
+      },
+      {
+        "date": "2026-11-20",
+        "key": "周四004",
+        "league": "美职",
+        "match": "西雅图 vs 盐湖城",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "胜",
+        "pred_probs": "52%/25%/22%",
+        "conf": "★★★★",
+        "odds": 1.8,
+        "market_probs": null,
+        "brier": 0.884,
+        "logloss": 1.3762,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "date": "2026-11-07",
+        "key": "周六025",
+        "league": "西甲",
+        "match": "奥萨苏纳 vs 毕尔巴鄂",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "负",
+        "pred_probs": "13%/28%/59%",
+        "conf": "★★★★",
+        "odds": 1.8,
+        "market_probs": null,
+        "brier": 0.8834,
+        "logloss": 1.273,
+        "had_hit": 0,
+        "primary_hit": 0
+      }
+    ],
+    "model_vs_market_divergence_top": [
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 1,
+        "model_hit": 0,
+        "date": "2026-11-21",
+        "key": "周六015",
+        "league": "英超",
+        "match": "考文垂 vs 水晶宫",
+        "score": "3-2",
+        "actual_had": "胜",
+        "pred_had": "胜",
+        "pred_probs": "33%/29%/38%",
+        "conf": "★½",
+        "odds": 2.42,
+        "market_probs": [
+          0.369414,
+          0.261171,
+          0.369414
+        ],
+        "brier": 0.6774,
+        "logloss": 1.1087,
+        "had_hit": 1,
+        "primary_hit": 0
+      },
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 1,
+        "model_hit": 0,
+        "date": "2026-11-28",
+        "key": "周六007",
+        "league": "德甲",
+        "match": "帕德博恩 vs 沙尔克04",
+        "score": "8-1",
+        "actual_had": "胜",
+        "pred_had": "胜",
+        "pred_probs": "33%/28%/39%",
+        "conf": "★★",
+        "odds": 2.38,
+        "market_probs": [
+          0.376572,
+          0.259762,
+          0.363665
+        ],
+        "brier": 0.6794,
+        "logloss": 1.1087,
+        "had_hit": 1,
+        "primary_hit": 0
+      },
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 1,
+        "model_hit": 0,
+        "date": "2026-11-24",
+        "key": "周一005",
+        "league": "英超",
+        "match": "布伦特 vs 埃弗顿",
+        "score": "4-0",
+        "actual_had": "胜",
+        "pred_had": "负",
+        "pred_probs": "30%/29%/40%",
+        "conf": "★★½",
+        "odds": 2.22,
+        "market_probs": [
+          0.409195,
+          0.266221,
+          0.324584
+        ],
+        "brier": 0.7348,
+        "logloss": 1.1939,
+        "had_hit": 0,
+        "primary_hit": 0
+      },
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 0,
+        "model_hit": 0,
+        "date": "2026-12-10",
+        "key": "周四007",
+        "league": "欧罗巴",
+        "match": "里昂 vs 圣吉联合",
+        "score": "2-2",
+        "actual_had": "平",
+        "pred_had": "胜",
+        "pred_probs": "34%/30%/36%",
+        "conf": "½",
+        "odds": 2.35,
+        "market_probs": [
+          0.382443,
+          0.294412,
+          0.323145
+        ],
+        "brier": 0.7352,
+        "logloss": 1.204,
+        "had_hit": 0,
+        "primary_hit": 1
+      },
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 0,
+        "model_hit": 0,
+        "date": "2026-11-13",
+        "key": "周四002",
+        "league": "欧国联",
+        "match": "亚美尼亚 vs 塞浦路斯",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "胜",
+        "pred_probs": "34%/28%/38%",
+        "conf": "★",
+        "odds": 2.2,
+        "market_probs": [
+          0.413576,
+          0.270585,
+          0.315839
+        ],
+        "brier": 0.7784,
+        "logloss": 1.273,
+        "had_hit": 0,
+        "primary_hit": 1
+      },
+      {
+        "market_argmax": "负",
+        "model_argmax": "胜",
+        "market_hit": 0,
+        "model_hit": 0,
+        "date": "2026-11-15",
+        "key": "周日003",
+        "league": "日联赛杯",
+        "match": "大阪樱花 vs 浦和红钻",
+        "score": "1-1",
+        "actual_had": "平",
+        "pred_had": "负",
+        "pred_probs": "38%/25%/37%",
+        "conf": "★★",
+        "odds": 2.25,
+        "market_probs": [
+          0.36419,
+          0.232643,
+          0.403167
+        ],
+        "brier": 0.8438,
+        "logloss": 1.3863,
+        "had_hit": 0,
+        "primary_hit": 1
+      },
+      {
+        "market_argmax": "胜",
+        "model_argmax": "负",
+        "market_hit": 0,
+        "model_hit": 1,
+        "date": "2026-11-19",
+        "key": "周四002",
+        "league": "巴甲",
+        "match": "圣保罗 vs 弗鲁米嫩",
+        "score": "0-1",
+        "actual_had": "负",
+        "pred_had": "胜",
+        "pred_probs": "30%/33%/37%",
+        "conf": "★½",
+        "odds": 2.5,
+        "market_probs": [
+          0.355247,
+          0.309193,
+          0.33556
+        ],
+        "brier": 0.5958,
+        "logloss": 0.9943,
+        "had_hit": 0,
+        "primary_hit": 1
+      }
+    ],
+    "divergence_count": 7
+  }
+}

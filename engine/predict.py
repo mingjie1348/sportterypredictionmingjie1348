@@ -26,6 +26,7 @@ from engine.prob_state import ProbState
 from engine.runtime_config import RuntimeConfig
 from engine.market_data import build_market_features
 from engine.markets import apply_crs_market
+from engine.accuracy_improvements import diversify_score_top1
 
 
 def predict_match(match_num, data, *, runtime):
@@ -150,6 +151,8 @@ def predict_match(match_num, data, *, runtime):
     scores, _crs_used = apply_crs_market(scores, _crs_market)
     if _crs_used:
         print("  [CRS] 竞彩比分盘已融合 (仅 CRS 输出)")
+    # 改进4: 比分 Top1 去集中 (只改展示列表, 不动 all_probs / 共享矩阵)
+    scores, _score_div = diversify_score_top1(scores)
     lam_recalibrated = _fp['lam_recalibrated']; lam_calib_note = _fp['lam_calib_note']
     lam_h_orig = _fp['lam_h_orig']; lam_a_orig = _fp['lam_a_orig']
     cup_leg_penalty_info = _fp['cup_leg_penalty_info']

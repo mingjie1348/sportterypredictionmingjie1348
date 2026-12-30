@@ -11,6 +11,10 @@ star_snapshots; SWOT 融合只会改写预测文件里的 HAD.conf (原值存 co
 from engine.formatting import format_stars, normalize_odds
 from engine.fusion import match_difficulty_score
 from engine.thresholds import STRONG_DISAGREEMENT_PP
+from engine.accuracy_improvements import (
+    AWAY_FAV_P_MIN, AWAY_FAV_ODDS_MAX, AWAY_FAV_STAR_CAP,
+    league_risk_cap, draw_difficulty_discount,
+)
 
 
 def calibrate_hit_rate(p):
@@ -206,9 +210,10 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     else:
         consistency_note = "HHAD未开盘"
 
-    # Ultra 3.0: 比赛可预测性评分
+    # Ultra 3.0: 比赛可预测性评分 (改进5: 高平局概率场下调难度分, 反映平局侵蚀可预测性)
     difficulty = match_difficulty_score(had_probs, poisson_wdl, dq.get('score'),
                                         model_agreement, notes=notes)
+    difficulty = draw_difficulty_discount(difficulty, had_probs)
 
     # Ultra 6.0: 历史规律反馈
     historical_feedback = None
@@ -372,6 +377,18 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
     elif _hhad_pmax is not None and _hhad_pmax < 0.40:
         hhad_conf_score = _hhad_step(cap=2.0)
         notes.append(f"[HHAD门槛] 最大概率{_hhad_pmax:.1%}<40%(实测命中28.6%), 置信度封顶★★")
+
+    # 改进2: 客队强队低赔高置信封顶 4.0★ (实测 0.7-0.8 档命中仅 57.4%, 客队强队翻车集中)
+    if (had_dir == '负' and had_probs[2] >= AWAY_FAV_P_MIN
+            and odds and 1.0 < odds < AWAY_FAV_ODDS_MAX
+            and had_conf_score > AWAY_FAV_STAR_CAP):
+        had_conf_score = AWAY_FAV_STAR_CAP
+        notes.append(f"[高置信收口] 客队强队负概率{had_probs[2]:.1%}+赔率{odds:.2f}, 星级封顶★★★★")
+
+    # 改进5: 联赛分层风险封顶 (英超/英冠/法甲/日职等负ROI聚集区)
+    had_conf_score, _lg_cap_on = league_risk_cap(_league_name, had_conf_score)
+    if _lg_cap_on:
+        notes.append(f"[联赛分层] {_league_name}为历史负ROI聚集区, 星级风险封顶{format_stars(had_conf_score)}")
 
     had_conf = format_stars(had_conf_score)
     hhad_conf = format_stars(hhad_conf_score) if hhad_conf_score is not None else None

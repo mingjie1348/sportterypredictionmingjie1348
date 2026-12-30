@@ -286,6 +286,8 @@ class ProbState:
             'fusion_weight': _r(total_goals_pred.get('fusion_weight'), 3),
             # P2: 总进球完整档位概率 (只写, 供预测快照/回测落库)
             'probs': _probs_map(probs),
+            # 改进3: 尾部门控标记 (只写审计快照)
+            'tail_gate_applied': bool(total_goals_pred.get('tail_gate_applied', False)),
         }
 
     def set_half_full(self, half_full):

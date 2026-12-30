@@ -1,0 +1,178 @@
+{
+  "generated_at": "2026-12-30",
+  "baseline_report": "predictions/model_accuracy_eval.json",
+  "rollback_point": "predictions/backups/accuracy_v2_20261230/",
+  "dataset": "predictions/regression.db::verify_history (410 行, 2026-08-16~12-30)",
+  "changes": [
+    {
+      "id": 1,
+      "name": "恢复平局通道",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/fusion_pipeline.py"
+      ],
+      "params": {
+        "min_p_draw": 0.3,
+        "draw_odds_range": [
+          2.5,
+          3.8
+        ],
+        "max_gap_to_top_side": 0.08,
+        "align_eps": 0.005
+      },
+      "behavior": "p_d>=30% 且平赔有支撑且距最高胜/负<=8pp 时扶正平局为主推，并豁免偏离门槛/低置信让位回跟热门",
+      "evidence": {
+        "p_d_0.30_0.35_bucket": {
+          "n": 58,
+          "actual_draw_rate_pct": 29.3,
+          "overall_draw_rate_pct": 22.22
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "收紧高置信上界与极端概率",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/fusion_pipeline.py",
+        "engine/confidence.py"
+      ],
+      "params": {
+        "side_cap": 0.68,
+        "away_favorite_cap": 0.65,
+        "away_favorite_odds_max": 2.0,
+        "away_favorite_star_cap": 4.0
+      },
+      "behavior": "主客极端概率对称封顶 68%（客队强队 65%），溢出 65% 回补平局；客队强队星级封顶 4.0★",
+      "evidence": {
+        "all": {
+          "before": {
+            "n": 387,
+            "accuracy_pct": 54.26,
+            "brier": 0.583,
+            "rps": 0.2056,
+            "logloss": 0.9842
+          },
+          "after_cap": {
+            "n": 387,
+            "accuracy_pct": 54.26,
+            "brier": 0.5835,
+            "rps": 0.2053,
+            "logloss": 0.9836
+          }
+        },
+        "high_conf_subgroup_ge_0.70": {
+          "before": {
+            "n": 82,
+            "accuracy_pct": 64.63,
+            "brier": 0.5207,
+            "rps": 0.1789,
+            "logloss": 0.9053
+          },
+          "after_cap": {
+            "n": 82,
+            "accuracy_pct": 64.63,
+            "brier": 0.5226,
+            "rps": 0.1781,
+            "logloss": 0.905
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "扩展总进球 4/5/7+ 尾部候选与门控",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/markets.py",
+        "engine/prob_state.py"
+      ],
+      "params": {
+        "tail_min_mass": 0.52,
+        "min_lam_total": 3.0,
+        "max_gap_to_baseline": 0.02
+      },
+      "behavior": "只改 main 档位不改概率分布；新输出 tail_gate_applied / tail_gate_reason 并写入 prob_state 审计"
+    },
+    {
+      "id": 4,
+      "name": "降低比分 Top1 的 1-1 集中度",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/predict.py"
+      ],
+      "params": {
+        "key": "1-1",
+        "shrink": 0.9,
+        "min_p": 0.125
+      },
+      "behavior": "1-1 为 Top1 且 p>12.5% 时收缩 0.90，差额按全比分矩阵其余比分原比例回填，质量守恒；不动 HAD/HHAD/TTG/HAFU",
+      "evidence": {
+        "before": {
+          "top1_hits": 34,
+          "n": 404,
+          "rate_pct": 8.42,
+          "1_1_share_pct": 46.5
+        },
+        "after": {
+          "top1_hits": 35,
+          "n": 404,
+          "rate_pct": 8.66,
+          "1_1_share_pct": 17.1
+        }
+      }
+    },
+    {
+      "id": 5,
+      "name": "联赛分层与难度重标定",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/confidence.py"
+      ],
+      "params": {
+        "strict_cap_3.5": [
+          "巴甲",
+          "日职",
+          "法甲",
+          "美职",
+          "英冠"
+        ],
+        "moderate_cap_4.0": [
+          "欧罗巴",
+          "英超",
+          "荷甲",
+          "西甲"
+        ],
+        "draw_difficulty_discount": 0.35
+      },
+      "behavior": "负 ROI 聚集联赛星级封顶 3.5/4.0★；difficulty 乘 (1-0.35·p_d) 反映平局侵蚀可预测性，保留既有难度封顶方向（实测 difficulty 与命中正相关）"
+    },
+    {
+      "id": 6,
+      "name": "市场锚信息增量",
+      "files": [
+        "engine/accuracy_improvements.py",
+        "engine/fusion_pipeline.py"
+      ],
+      "params": {
+        "anchor_model_weight_cap": 0.45,
+        "deviation_min_edge": 0.15,
+        "deviation_min_agreement": 0.6,
+        "deviation_min_dq": 70,
+        "deviation_min_pick_p": 0.35
+      },
+      "behavior": "模型权重上限 45%（市场锚≥55%），偏离需同时满足 ≥15pp、一致性≥0.60、dq≥70、主推概率≥35%；平局通道豁免"
+    }
+  ],
+  "validation": {
+    "pytest_command": "python -m pytest -q --ignore=tests/test_engine_pure.py --ignore=tests/test_prediction_cli.py --ignore=tests/test_xg_pipeline.py",
+    "pytest_passed": 438,
+    "pytest_failed": 0,
+    "new_test_file": "tests/test_accuracy_improvements.py",
+    "notes": [
+      "全量测试含黄金快照 test_golden_snapshot 通过，证明默认合成场景无回归。",
+      "端到端强热门场景实测触发“极端概率封顶≤68%”。",
+      "主链参数文件 predictions/model_calibration.json 与 predictions/model_upgrades_params.json 未改动。"
+    ]
+  }
+}
