@@ -337,6 +337,7 @@ def test_portal_hafu_prediction_and_verification_in_payload(tmp_path):
                              'match_date': '2026-12-23'}},
         'results': {'周二001': {
             'HAD': {'dir': '胜', 'odds': 1.60, 'p': '60%/23%/17%', 'conf': '★★★'},
+            'score': {'top3': '1-1:11.2 2-1:15.4 0-1:10.7'},
             'half_full': {'main': '胜胜(42.8%)', 'top3': '胜胜:42.8 平胜:19.4 平平:14.1',
                           'recalibrated': False, 'market_used': True,
                           'transition_used': False, 'ht_ratio_source': 'team'},
@@ -354,6 +355,8 @@ def test_portal_hafu_prediction_and_verification_in_payload(tmp_path):
     p = s.portal.read_payload()
     assert p['db']['schema_version'] == str(schema.PORTAL_SCHEMA_VERSION)
     m = p['batches'][0]['matches'][0]
+    assert m['scoreMain'] == '2-1' and m['scoreProb'] == 15.4
+    assert 'top3' not in m
     assert m['hfMain'] == '胜胜(42.8%)'
     assert m['hfTop3'] == '胜胜:42.8 平胜:19.4 平平:14.1'
     assert m['hfMarketUsed'] is True and m['hfTransitionUsed'] is False
@@ -380,9 +383,12 @@ def test_build_site_responsive_assets(tmp_path):
     for token in ('<tbody class="match-body">', 'class="m-head"',
                   'data-label="', "'it-strong'", "'it-fade'",
                   '半全场', 'hf-row', 'c-hafu', 'hfPred', 'hfResult', '半全场命中率',
-                  'tgResult', 'tgBucket', 'c-tg', 'c-tg-v', '总进球命中率', '17 列'):
+                  'tgResult', 'tgBucket', 'c-tg', 'c-tg-v', '总进球命中率', '17 列',
+                  'scorePred', 'scorePill', 'scoreProb', '推荐比分', 'c-smain'):
         assert token in js, token
-    for token in ('.c-hafu', '.c-tg-v', '.hf-row', 'repeat(6', 'repeat(7'):
+    assert 'm.top3' not in js
+    for token in ('.c-hafu', '.c-tg-v', '.hf-row', '.c-smain', '.score-prob',
+                  'repeat(6', 'repeat(7'):
         assert token in css, token
 
     payload = {
@@ -498,3 +504,26 @@ def test_build_site_tg_selector_and_validation(tmp_path):
         assert '<option value="%s球">%s球</option>' % (b, b) in doc
     assert 'id="tg-error" role="alert" aria-live="assertive" hidden' in doc
     assert '.form-error[hidden]{display:none}' in css
+
+
+def test_score_top1_extraction_and_display(tmp_path):
+    """比分仅展示推荐概率最高的 1 组及对应概率, 不输出其他比分选项。"""
+    from storage import store
+    from scripts.build_site import write_assets
+
+    assert store._top1_score('1-1:11.2 1-2:11.1 0-1:10.7') == ('1-1', 11.2)
+    assert store._top1_score('1-1:9.0 2-1:15.4 0-0:8.1') == ('2-1', 15.4)
+    assert store._top1_score('2-0:12.36 1-0:12.34') == ('2-0', 12.4)
+    for bad in ('', None, 'abc', '1-1:0', '1-1:-3', '1-1:101', '1-1:xx'):
+        assert store._top1_score(bad) == (None, None)
+
+    write_assets(tmp_path)
+    js = (tmp_path / 'assets' / 'app.js').read_text(encoding='utf-8')
+    css = (tmp_path / 'assets' / 'style.css').read_text(encoding='utf-8')
+    for token in ('function scoreProb', 'function scorePred', 'function scorePill',
+                  "'推荐比分'", "td(8,scorePred(m),'推荐比分')",
+                  'scorePill(m)+', 'score-main', 'score-prob',
+                  '推荐概率最高的 1 组及对应概率'):
+        assert token in js, token
+    assert 'm.top3' not in js
+    assert '.score-prob' in css and '.c-smain' in css

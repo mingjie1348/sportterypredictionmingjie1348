@@ -197,7 +197,9 @@ tbody tr.verified-row td:first-child{box-shadow:inset 3px 0 0 var(--up)}
 .c-no{color:var(--sub);font-weight:700}
 .c-home{font-weight:700;color:var(--ink)}
 .c-odds{font-weight:700;color:var(--ink)}
-.c-top3,.c-tg{color:var(--ink-2)}
+.c-smain,.c-tg{color:var(--ink-2)}
+.score-main{font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}
+.score-prob{display:inline-block;margin-left:4px;padding:1px 5px;border-radius:var(--radius-sm);background:var(--brand-soft);color:var(--brand);font-weight:700;font-size:var(--fs-2xs);font-variant-numeric:tabular-nums;white-space:nowrap}
 .dir{font-weight:800}
 .dir.win{color:var(--up)}.dir.lose{color:var(--down)}.dir.draw{color:var(--warn)}
 .stars{color:var(--warn);font-size:var(--fs-xs);letter-spacing:.5px;white-space:nowrap}
@@ -399,7 +401,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   .bcard table .m-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;padding:var(--space-1) 0;font-size:0}
   .bcard table .m-row td{grid-column:span 3;display:flex;vertical-align:top;align-items:baseline;justify-content:space-between;gap:var(--space-2);padding:6px var(--space-3);border-bottom:1px dashed var(--line-2);white-space:normal;text-align:right;font-size:var(--fs-xs);overflow-wrap:anywhere}
   .bcard table .m-row td:nth-child(-n+4){display:none}
-  .bcard table .m-row td.c-top3,.bcard table .m-row td.c-tg,.bcard table .m-row td.c-real,
+  .bcard table .m-row td.c-smain,.bcard table .m-row td.c-tg,.bcard table .m-row td.c-real,
   .bcard table .m-row td.c-hafu,.bcard table .m-row td.c-hafu-v,
   .bcard table .m-row td.c-tg-v{grid-column:span 6}
   .bcard table .m-row td.c-had,.bcard table .m-row td.c-hhad,.bcard table .m-row td.c-score{grid-column:span 2;justify-content:center;gap:4px;padding:6px 4px}
@@ -445,10 +447,25 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   function fmtN(n){return (n||0).toLocaleString('zh-CN')}
   function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
   function pct(v){if(v==null||v==='')return null;var n=Number(v);if(!isFinite(n))return null;return Math.max(0,Math.min(100,n))}
-  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','比分TOP3','总进球','半全场',
+  function scoreProb(v){
+    if(v==null||v==='')return '';
+    var n=Number(v);
+    if(!isFinite(n)||n<=0||n>100)return '';
+    return n.toFixed(1)+'%';
+  }
+  function scorePred(m){
+    var s=(m.scoreMain||'').trim(),p=scoreProb(m.scoreProb);
+    if(!s||!/^\d+-\d+$/.test(s))return '<span class="na">—</span>';
+    return '<b class="score-main">'+esc(s)+'</b>'+(p?' <span class="score-prob">'+esc(p)+'</span>':'');
+  }
+  function scorePill(m){
+    var s=(m.scoreMain||'').trim(),p=scoreProb(m.scoreProb);
+    return (s&&/^\d+-\d+$/.test(s))?'<span class="pill">比分 '+esc(s)+(p?' <b>'+esc(p)+'</b>':'')+'</span>':'';
+  }
+  var COLS=['编号','联赛','对阵','胜平负','赔率','信心','概率','让球','推荐比分','总进球','半全场',
             '实际赛果','HAD','HHAD','比分','半全场','总进球'];
   var CLS=['c-no','c-league','c-vs','c-dir','c-odds','c-conf','c-prob','c-handicap',
-           'c-top3','c-tg','c-hafu','c-real','c-had','c-hhad','c-score','c-hafu-v','c-tg-v'];
+           'c-smain','c-tg','c-hafu','c-real','c-had','c-hhad','c-score','c-hafu-v','c-tg-v'];
   function sigNum(v,d){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n))return '-';return String(Number(n.toFixed(d==null?2:d)))}
   function goalLine(v){if(v==null||v==='')return '-';var n=Number(v);if(!isFinite(n)||Math.abs(n)<0.25||Math.abs(n)>15)return '-';return sigNum(Math.abs(n),2)}
   var TG_BUCKETS=['0','1','2','3','4','5','6','7+'];
@@ -546,6 +563,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         '<span class="pill">信心 '+stars(m.conf)+'</span>'+
         (m.hhadDir?'<span class="pill">'+esc(m.hhadDir)+'</span>':'')+
         (m.hhadConf?'<span class="pill">让球信心 '+stars(m.hhadConf)+'</span>':'')+
+        scorePill(m)+
         (validTg(m.tgMain)?'<span class="pill">总进球 '+esc(validTg(m.tgMain))+'</span>':'')+
         (m.hfMain?'<span class="pill">半全场 '+esc(m.hfMain)+'</span>':'')+'</div></td></tr>';
       var row='<tr class="m-row'+(m.verify?' verified-row':'')+'">'+
@@ -554,7 +572,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
         td(4,esc(m.hadOdds==null?'-':m.hadOdds))+td(5,stars(m.conf))+
         td(6,'<span class="mini">'+esc(m.hadP||'-')+'</span>')+
         td(7,esc(m.hhadDir||'-')+(m.hhadHandicap!=null?' <span class="mini">'+num(m.hhadHandicap,1)+'</span>':''))+
-        td(8,esc((m.top3||[]).join(' / ')||'-'))+
+        td(8,scorePred(m),'推荐比分')+
         td(9,esc(validTg(m.tgMain)||'—')+(m.totalExpected!=null&&m.totalExpected>0&&m.totalExpected<=15?' <span class="mini">'+num(m.totalExpected,1)+'</span>':''))+
         td(10,hfPred(m))+
         td(11,real,'实际赛果')+
@@ -846,7 +864,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   /* 字段口径: 全站只渲染一次, 不在每张批次卡片重复 */
   var caliberBox=document.getElementById('caliber-body');
   if(caliberBox)caliberBox.innerHTML=
-    '<span>每场含 <b>胜平负 / 让球 / 比分 / 总进球(0~7+) / 半全场</b> 预测；总进球主推仅允许 <b>0球~6球 / 7+球</b>，越界显示 <b>—</b></span>'+
+    '<span>每场含 <b>胜平负 / 让球 / 比分 / 总进球(0~7+) / 半全场</b> 预测；比分仅展示 <b>推荐概率最高的 1 组及对应概率</b>（如 1-1 · 11.2%），总进球主推仅允许 <b>0球~6球 / 7+球</b>，越界显示 <b>—</b></span>'+
     '<span>信心口径: <b>HAD 为 SWOT 融合后 (post_swot), 让球为融合前 (pre_swot)</b></span>'+
     '<span>信号行: <b>初赔(欧赔/亚盘/大小球盘口) → 即时 · 庄家意图档位</b></span>'+
     '<span>回测列: <b>实际赛果 · HAD/HHAD/比分/半全场/总进球命中</b>, 总进球按 0~7+ 档位判定</span>';

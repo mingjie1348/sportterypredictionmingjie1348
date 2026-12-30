@@ -105,6 +105,12 @@ _TG_MAIN_STATEMENTS = (
     'ALTER TABLE matches ADD COLUMN tg_main TEXT',
 )
 
+# v9: 比分只展示推荐概率最高的 1 组及其概率 (来自 score.top3 最高概率项)
+_SCORE_TOP1_STATEMENTS = (
+    'ALTER TABLE matches ADD COLUMN score_main TEXT',
+    'ALTER TABLE matches ADD COLUMN score_prob REAL',
+)
+
 # 版本化迁移 (连续版本号; 校验和由 Migration.checksum 计算)
 PORTAL_MIGRATIONS = (
     Migration(version=1, name='portal_core', statements=_CREATE_STATEMENTS),
@@ -115,6 +121,7 @@ PORTAL_MIGRATIONS = (
     Migration(version=6, name='portal_verify_single_source', statements=_VERIFY_DEDUP_STATEMENTS),
     Migration(version=7, name='portal_hafu', statements=_HAFU_STATEMENTS),
     Migration(version=8, name='portal_tg_main', statements=_TG_MAIN_STATEMENTS),
+    Migration(version=9, name='portal_score_top1', statements=_SCORE_TOP1_STATEMENTS),
 )
 
 PORTAL_SCHEMA_VERSION = max(m.version for m in PORTAL_MIGRATIONS)
@@ -125,7 +132,8 @@ PORTAL_SCHEMA = (';\n'.join(list(_CREATE_STATEMENTS) + list(_INDEX_STATEMENTS)
                             + list(_HHAD_STAR_STATEMENTS)
                             + list(_VERIFY_DEDUP_STATEMENTS)
                             + list(_HAFU_STATEMENTS)
-                            + list(_TG_MAIN_STATEMENTS)) + ';\n')
+                            + list(_TG_MAIN_STATEMENTS)
+                            + list(_SCORE_TOP1_STATEMENTS)) + ';\n')
 
 # 有序表名 → 中文描述 (门户数据库档案区的数据来源)
 PORTAL_TABLES = OrderedDict([

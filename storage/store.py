@@ -152,6 +152,29 @@ def _top3(value):
     return [seg.split(':')[0] for seg in s.split() if seg][:3]
 
 
+def _top1_score(value):
+    """从 score.top3 ('1-1:11.2 1-2:11.1 0-1:10.7') 提取推荐概率最高的 1 组比分及概率。
+
+    概率为百分比数值 (0, 100], 保留 1 位小数; 无合法项时返回 (None, None)。
+    """
+    s = _text(value, 120)
+    if not s:
+        return None, None
+    best = None
+    for seg in s.split():
+        m = re.fullmatch(r'(\d+-\d+):(\d+(?:\.\d+)?)', seg)
+        if not m:
+            continue
+        score, prob = m.group(1), float(m.group(2))
+        if not math.isfinite(prob) or not (0 < prob <= 100):
+            continue
+        if best is None or prob > best[1]:
+            best = (score, prob)
+    if best is None:
+        return None, None
+    return best[0], round(best[1], 1)
+
+
 def _json_or_none(value):
     if not value:
         return None
@@ -433,6 +456,7 @@ class PortalStore:
                           if isinstance(res.get('bookmaker_intent'), dict) else None)
                 hf = res.get('half_full') if isinstance(res.get('half_full'), dict) else {}
                 tg = res.get('total_goals') if isinstance(res.get('total_goals'), dict) else {}
+                score_main, score_prob = _top1_score(score.get('top3'))
                 match_rows.append((
                     m.group(1), _text(key, 24), league, _text(info.get('home'), 40),
                     _text(info.get('away'), 40), _text(info.get('match_time'), 12), mdate,
@@ -454,6 +478,7 @@ class PortalStore:
                     1 if hf.get('transition_used') else 0,
                     _text(hf.get('ht_ratio_source'), 24),
                     _valid_tg_main(tg.get('main')),
+                    score_main, score_prob,
                 ))
             mdates = sorted(dates)
             batch_rows.append((
@@ -470,7 +495,7 @@ class PortalStore:
             'top3,wdl,main_dir,total_expected,ou,agreement,difficulty,dq,'
             'initial,intent,market_gl_source,'
             'hf_main,hf_top3,hf_market_used,hf_transition_used,hf_ht_ratio_source,'
-            'tg_main) VALUES(' + ','.join(['?'] * 32) + ')', match_rows)
+            'tg_main,score_main,score_prob) VALUES(' + ','.join(['?'] * 34) + ')', match_rows)
         return len(batch_rows), len(match_rows)
 
     def _ingest_v2(self, conn):
@@ -611,10 +636,6 @@ class PortalStore:
                             'hfActual': v.get('actual_hf') or '',
                             'hfHit': v.get('hf_hit'),
                         }
-                    try:
-                        top3 = json.loads(m['top3']) if m['top3'] else []
-                    except (ValueError, TypeError):
-                        top3 = []
                     cols = m.keys()
                     ms.append({
                         'no': m['no'], 'league': m['league'], 'home': m['home'],
@@ -624,7 +645,9 @@ class PortalStore:
                         'hhadDir': m['hhad_dir'], 'hhadHandicap': m['hhad_handicap'],
                         'hhadP': m['hhad_p'],
                         'hhadConf': (m['hhad_conf'] if 'hhad_conf' in cols else None),
-                        'top3': top3, 'wdl': m['wdl'],
+                        'scoreMain': (m['score_main'] if 'score_main' in cols else None),
+                        'scoreProb': (m['score_prob'] if 'score_prob' in cols else None),
+                        'wdl': m['wdl'],
                         'mainDir': m['main_dir'], 'totalExpected': m['total_expected'],
                         'ou': m['ou'],
                         'tgMain': (m['tg_main'] if 'tg_main' in cols else None),
