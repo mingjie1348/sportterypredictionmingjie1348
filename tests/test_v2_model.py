@@ -18,7 +18,7 @@ def _sample(i, market='HAD'):
         match_id=i, match_key=str(i), date=date, league='L', home='H', away='A',
         market=market, odds=(2.0, 3.0, 4.0), market_probs=tuple(p),
         target=target, goal_line=None, features=feats, feature_asof=None,
-        snapshot_seq=1, snapshot_time=None,
+        snapshot_seq=1, snapshot_at=None,
     )
 
 

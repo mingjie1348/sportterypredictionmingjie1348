@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from domain.rules import MIN_SAMPLES
+from domain.rules import DATA_SOURCE_ORDER, MIN_SAMPLES
 from storage.layout import get_layout
 
 
@@ -25,8 +25,8 @@ class Settings:
         default_factory=lambda: os.environ.get("SPORTTERY_WORKSPACE", ".")
     )
 
-    # 数据源优先级（仅标识，排序由 domain.rules 控制）
-    source_priority: tuple = ("sporttery", "nowscore", "500.com", "leisu")
+    # 数据源优先级（从 domain.rules.DATA_SOURCE_PRIORITY 派生，仅标识顺序）
+    source_priority: tuple = DATA_SOURCE_ORDER
 
     # 校准器最小样本量
     min_samples: dict = field(default_factory=lambda: dict(MIN_SAMPLES))

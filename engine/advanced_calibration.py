@@ -34,9 +34,30 @@ def wilson_ci(k, n, z=_CALIB_CI_Z):
     return max(0.0, center - half), min(1.0, center + half)
 
 
+def calib_schema_version(model_calib):
+    """校准参数 schema 版本（统一生产 legacy.v1 与门控 gated.v2 口径）。
+
+    - gated.v2: 含 gates.total_samples 与完整桶门控字段（recalibrate_model.py 产出）
+    - legacy.v1: 历史静态表，桶仅含 bias_pp/correction_factor，无门控字段
+    - unknown: 无法识别
+    """
+    if not isinstance(model_calib, dict):
+        return 'unknown'
+    gates = model_calib.get('gates') or {}
+    if isinstance(gates, dict) and gates.get('total_samples') is not None:
+        return 'gated.v2'
+    if isinstance(model_calib.get('probability_correction'), dict):
+        return 'legacy.v1'
+    return 'unknown'
+
+
 def calib_total_samples(model_calib):
-    """生成该文件时的有效样本总量; 缺失返回 None (不估算)。"""
-    if not model_calib:
+    """生成该文件时的有效样本总量; 缺失返回 None (不估算)。
+
+    统一口径: gates.total_samples → drift_recalibration.samples_total → None。
+    legacy.v1 静态表未记录样本量，返回 None 并在门控中全桶停用。
+    """
+    if not isinstance(model_calib, dict):
         return None
     n = (model_calib.get('gates') or {}).get('total_samples')
     if n is None:
@@ -47,11 +68,13 @@ def calib_total_samples(model_calib):
         return None
 
 
-def calib_gate(entry, total_samples):
+def calib_gate(entry, total_samples, *, schema_version=None):
     """校准因子应用门槛。返回 (是否应用, 停用原因)。
 
     缺失字段一律视为不满足 (缺失不估算); 原因文本仅用于诊断输出。
     """
+    if schema_version == 'legacy.v1':
+        return False, 'legacy.v1 历史标定表缺门控字段, 全桶停用'
     if not entry:
         return False, '该桶无条目'
     if total_samples is None:
@@ -90,7 +113,10 @@ def apply_model_calibration(probs, selected_idx, model_calib):
 
     entry = mc[bin_label]
     bias_pp = entry.get('bias_pp')
-    apply_ok, gate_reason = calib_gate(entry, calib_total_samples(model_calib))
+    apply_ok, gate_reason = calib_gate(
+        entry, calib_total_samples(model_calib),
+        schema_version=calib_schema_version(model_calib),
+    )
     if not apply_ok:
         state = '停用' if entry.get('applied') is True else '未应用'
         return list(probs), [f'模型校准{state}({bin_label}): {gate_reason}']

@@ -102,7 +102,7 @@ def test_predict_with_xg(sp_normal):
     assert result["v611_flags"].get("xg_opponent_adjusted") is True
     assert result["goals"]["xg_source"] == "real"
     assert result["goals"]["using_xg"] is True
-    assert any("[xG] λ使用真实xG" in item for item in result["ev"])
+    assert any("[xG] λ使用真实xG" in item for item in result["evidence"])
 
 
 def test_predict_proxy_xg_is_labeled_as_proxy(sp_normal):
@@ -121,8 +121,8 @@ def test_predict_proxy_xg_is_labeled_as_proxy(sp_normal):
     assert result["goals"]["xg_source"] == "shots_proxy"
     assert result["goals"]["using_xg"] is False
     assert any("λ使用proxy占位符(射门代理，非真实Understat)" in item
-               for item in result["ev"])
-    assert not any("使用xG替代进球" in item for item in result["ev"])
+               for item in result["evidence"])
+    assert not any("使用xG替代进球" in item for item in result["evidence"])
     assert "proxy占位符(射门代理，非真实Understat)" in result["goals"]["key_insight"]
 
 

@@ -14,7 +14,7 @@ from prediction_v2.model import ModelConfig, fit_model
 from prediction_v2.realtime import MarketRuntime
 from storage.json_store import atomic_write_json
 
-ARTIFACT_VERSION = 'prediction_v2.runtime.v1'
+ARTIFACT_VERSION = 'prediction_v2.runtime.v1'  # 影子模型工件契约版本（非引擎版本）
 
 
 def train_artifacts(dataset, backtest_report, out_dir, *, training_before,

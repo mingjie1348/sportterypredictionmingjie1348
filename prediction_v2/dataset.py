@@ -17,7 +17,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 
+from domain.directions import WIN_FLAGS, score_to_had_index, score_to_hhad_index
 from engine.math import shin_method
+from prediction_v2.sample import BaseMarketSample
 
 FEATURE_NAMES = (
     'market_shin_h', 'market_shin_d', 'market_shin_a',
@@ -28,27 +30,18 @@ FEATURE_NAMES = (
     'form_home', 'form_away', 'rest_home', 'rest_away',
     'xg_for_diff', 'xg_against_diff', 'roll_games_home', 'roll_games_away',
 )
-DIRS = ('H', 'D', 'A')
-HHAD_DIRS = ('让胜', '让平', '让负')
+DIRS = WIN_FLAGS
 
 
 @dataclass(frozen=True)
-class MarketSample:
+class MarketSample(BaseMarketSample):
     match_id: int
-    match_key: str
-    date: str
-    league: str
-    home: str
-    away: str
-    market: str
-    odds: tuple[float, float, float]
-    market_probs: tuple[float, float, float]
     target: int
-    goal_line: float | None
-    features: tuple[float | None, ...]
-    feature_asof: str | None
-    snapshot_seq: int
-    snapshot_time: str | None
+
+    @property
+    def snapshot_time(self) -> str | None:
+        """兼容历史字段名；规范字段名为 snapshot_at。"""
+        return self.snapshot_at
 
 
 @dataclass(frozen=True)
@@ -68,16 +61,11 @@ def parse_goal_line(raw):
 
 
 def had_target(home_score, away_score):
-    if home_score is None or away_score is None:
-        return None
-    return 0 if home_score > away_score else (2 if home_score < away_score else 1)
+    return score_to_had_index(home_score, away_score)
 
 
 def hhad_target(home_score, away_score, goal_line):
-    if home_score is None or away_score is None or goal_line is None:
-        return None
-    adjusted = (home_score - away_score) + goal_line
-    return 0 if adjusted > 0 else (2 if adjusted < 0 else 1)
+    return score_to_hhad_index(home_score, away_score, goal_line)
 
 
 def _index_rows(conn, sql):
@@ -319,7 +307,7 @@ def build_dataset(db_path, markets=('HAD', 'HHAD'), *, strict_xg_asof=False,
                 home=row['home_team'], away=row['away_team'], market=market,
                 odds=odds, market_probs=shin, target=target, goal_line=gl,
                 features=feats, feature_asof=asof,
-                snapshot_seq=row['seq'], snapshot_time=row['update_time'],
+                snapshot_seq=row['seq'], snapshot_at=row['update_time'],
             ))
     finally:
         conn.close()

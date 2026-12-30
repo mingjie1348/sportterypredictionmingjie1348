@@ -23,7 +23,7 @@ def _samples(n=300):
             league='L', home='H', away='A', market='HAD', odds=(2.0, 3.0, 4.0),
             market_probs=market, target=target, goal_line=None,
             features=tuple(None for _ in FEATURE_NAMES), feature_asof=None,
-            snapshot_seq=1, snapshot_time=None,
+            snapshot_seq=1, snapshot_at=None,
         ))
     return tuple(rows)
 

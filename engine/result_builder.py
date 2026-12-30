@@ -341,7 +341,7 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
         },
         'market_gl_source': market_gl_source,
         'initial_gl': None if initial_goal_line is None else round(initial_goal_line, 2),
-        'ev': evidence[:4] + [consistency_note] + ([lam_calib_note] if lam_recalibrated else []) + _adv_notes + v611_notes + _oca_hhad_notes
+        'evidence': evidence[:4] + [consistency_note] + ([lam_calib_note] if lam_recalibrated else []) + _adv_notes + v611_notes + _oca_hhad_notes
               + _xg_evidence,
         'initial': build_initial_summary_fn(init_ouzhi, init_yazhi, init_daxiao) if build_initial_summary_fn else {},
         'cross_market': cross_market,

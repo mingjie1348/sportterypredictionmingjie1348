@@ -14,6 +14,9 @@ webapp/store.py、config/settings.py 与各 data.* 模块里的数据访问, 收
   PortalStore  portal.db 仓储 (正式主库: 快照导出 / 建库灌数 / 读 payload)
 
 设计约束: 纯标准库, 无第三方依赖; 不修改任何既有原语模块的公开签名。
+
+验证表职责: regression.db 为权威, portal.db 的 verify_detail/verify_stats 为
+只读派生副本 (见 storage.schema.VERIFICATION_TABLE_ROLES), 仅由本门面同步。
 """
 from __future__ import annotations
 

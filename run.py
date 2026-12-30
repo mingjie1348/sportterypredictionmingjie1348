@@ -163,8 +163,10 @@ def doctor(*, json_output=False, offline=False):
             fresh = check_freshness(WORKSPACE)
             for item in fresh['checks']:
                 ok = item['status'] == 'ok'
+                schema_tag = (f", schema={item['config_schema']}"
+                              if item.get('config_schema') else '')
                 detail = (f"{item['category']} 契约完整, 距时间戳 {item['days']} 天"
-                          if ok else item['detail'])
+                          f"{schema_tag}" if ok else item['detail'])
                 rec('OK' if ok else 'WARN', f"校准参数 {item['file']}", detail)
             cycle = fresh['cycle']
             rec('OK' if cycle['status'] == 'ok' else 'WARN',

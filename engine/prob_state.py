@@ -17,10 +17,11 @@ import json
 import math
 import re
 
+from domain.directions import HAD_DIRS, HHAD_DIRS
 from engine.formatting import normalize_pct_triple
 
-_DIRS = ('胜', '平', '负')
-_HHAD_DIRS = ('让胜', '让平', '让负')
+_DIRS = HAD_DIRS
+_HHAD_DIRS = HHAD_DIRS
 
 _STAGE_MODEL = 'model_pre_anchor'
 _STAGE_ANCHOR = 'market_anchor'
@@ -85,7 +86,7 @@ def _probs_map(raw, top_n=None):
 class ProbState:
     """单场比赛的统一概率状态容器 (只写不读)。"""
 
-    VERSION = 'p1'
+    VERSION = 'p1'  # 概率状态契约版本（非引擎版本 ENGINE_VERSION）
 
     def __init__(self, match_num=None):
         self._d = {

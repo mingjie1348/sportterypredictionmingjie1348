@@ -7,9 +7,11 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import minimize_scalar
 
+from domain.rules import MIN_IMPROVEMENT_LOGLOSS_GAIN, MIN_IMPROVEMENT_RPS_GAIN
+
 WEIGHT_GRID = (0.0, 0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0)
-MIN_HISTORICAL_LOGOSS_GAIN = 0.002
-MIN_HISTORICAL_RPS_GAIN = 0.001
+MIN_HISTORICAL_LOGOSS_GAIN = MIN_IMPROVEMENT_LOGLOSS_GAIN
+MIN_HISTORICAL_RPS_GAIN = MIN_IMPROVEMENT_RPS_GAIN
 
 
 @dataclass(frozen=True)

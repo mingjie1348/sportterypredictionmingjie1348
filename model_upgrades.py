@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-model_upgrades.py — 预测模型十项升级 (Ultra 12.0)
+model_upgrades.py — 预测模型升级工具集 (历史 Ultra 12.0 基线)
 ================================================
 按"命中率第一"原则对七步引擎的逐步升级, 纯标准库实现, 全部可开关可回退。
 数据依赖: data/lake/databases/ (Parquet 湖仓, sporttery_history__* 冻结归档只读)
@@ -15,10 +15,12 @@ model_upgrades.py — 预测模型十项升级 (Ultra 12.0)
   4  h2h_beta_shrink       对赛战绩: 小样本贝塔-二项收缩
   5  dc_ratio_fit          λ 估计: 完整 Dixon-Coles 攻防强度 (比值法IPF+时间衰减)
   6  bp_matrix             比分矩阵: 独立泊松→二元泊松 (共同冲击λ3)
-  7  learned_fusion        已停用 (P1-3): 静态权重 OOS 未通过，保留动态 compute_fuse_weights
   8  hhad_from_matrix      HHAD 与比分同源: 从统一矩阵求和, 消除多口径漂移
   9  DrawWindowModel       平局窗口: 硬阈值30%→logistic 概率化
   10 ConfidenceCalibrator  置信度: Δ→星级排序代理→ECE isotonic 校准
+
+退役项: 第 7 项 learned_fusion 已于 P1-3 停用 (静态权重 OOS 未通过,
+恒用动态 compute_fuse_weights); 开关字段保留在 UPGRADES 中仅为 schema 兼容。
 """
 
 import json
@@ -30,6 +32,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from domain.rules import MIN_SAMPLES
 from storage.json_store import atomic_write_json
 from verification.db_utils import latest_verified_history_filter
 
@@ -39,8 +42,7 @@ PARAMS_PATH = os.path.join(_WORKSPACE, 'predictions', 'model_upgrades_params.jso
 # P-A: DC 强度拟合全量赛果库 (8347场/61联赛, 只读)
 HISTORICAL_ODDS_DB = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
 
-# 学习类升级的最小样本量 (不足则回退原逻辑)
-MIN_SAMPLES = {'odds_cal': 150, 'draw_window': 40, 'conf_ece': 40, 'dc_fit': 120}
+# 学习类升级的最小样本量由 domain.rules.MIN_SAMPLES 单点定义 (不足则回退原逻辑)
 
 
 def _log(msg):

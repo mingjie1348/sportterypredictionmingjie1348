@@ -7,7 +7,8 @@
   - 正增益但 CI 跨 0 或样本不足 → 只记录, 不下结论
 
 gain 口径: 损失(A) - 损失(B), 正数表示新规则更好 (Brier/NLL 越低越好)。
-生产接线 (pipeline 调用 is_enabled) 需另行批准; 本模块只做判定。
+本模块仅供离线消融与历史 A/B 回放, 不接生产主链; RULES 中的退役规则
+(如 hhad_draw_coverage) 仅保留历史标签供消融对照, 不参与生产主推覆盖。
 """
 from __future__ import annotations
 
@@ -87,7 +88,7 @@ def load(path):
 
 
 def is_enabled(stats, name, default=True, min_n=FORWARD_MIN_N):
-    """生产侧查询入口 (尚未接线)。
+    """离线消融查询入口 (不接生产主链)。
 
     stats 缺失该规则 → 返回 default (保持现状), 不因缺数据停用。
     stats 存在 → 以门控结论为准。

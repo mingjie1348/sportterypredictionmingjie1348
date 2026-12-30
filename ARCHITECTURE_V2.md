@@ -114,6 +114,18 @@ app → presentation → engine → domain
 
 **engine 层绝不依赖 data/storage** — 预测逻辑纯函数化；生产实际契约由 `engine.runtime_config.RuntimeConfig`（入参）与 `engine.prob_state.ProbState` + `pred_*.json` 动态 dict（输出）承载，`domain.models` 仅为历史领域参考契约。
 
+### 版本标识分层（P2-8）
+
+| 标识 | 语义 | 位置 |
+|---|---|---|
+| `ENGINE_VERSION` | 生产引擎版本（如 `Ultra 13.16+opt`） | `v215_e2e.py`；标定 JSON 的 `version` 字段为生成时引擎版本 |
+| `config_schema` | 参数/工件契约版本（`static.v1` / `gated.v2` / `legacy.v1`） | `scripts/calibration_cycle.py::check_freshness()` |
+| `ProbState.VERSION` | 概率状态快照契约版本（`p1`） | `engine/prob_state.py` |
+| `ARTIFACT_VERSION` / `schema` | V2 影子模型工件与实时输入契约版本 | `prediction_v2/artifacts.py` / `realtime.py` |
+| `SCHEMA` / `FULL_CONTRACT_VERSION` | 周期探针报告与 Parquet 湖仓清单契约版本 | `scripts/calibration_cycle.py` / `storage/lake/full.py` |
+
+引擎版本与契约版本独立演进，不得用 `version` 字符串推断配置 schema。
+
 ---
 
 ## 四、核心数据契约（domain/models.py）

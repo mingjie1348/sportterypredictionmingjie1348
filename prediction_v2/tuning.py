@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from calibrate.bayesian import BayesianOptimizer, SearchDimension
+from domain.rules import MIN_IMPROVEMENT_LOGLOSS_GAIN, MIN_IMPROVEMENT_RPS_GAIN
 from prediction_v2.model import (
     ModelConfig,
     history_from_rows,
@@ -22,8 +23,8 @@ V2_SEARCH_SPACE = (
     SearchDimension('colsample_bytree', 0.55, 1.0),
     SearchDimension('reg_lambda', 0.1, 50.0, 'log'),
 )
-MIN_HOLDOUT_LOGOSS_GAIN = 0.002
-MIN_HOLDOUT_RPS_GAIN = 0.001
+MIN_HOLDOUT_LOGOSS_GAIN = MIN_IMPROVEMENT_LOGLOSS_GAIN
+MIN_HOLDOUT_RPS_GAIN = MIN_IMPROVEMENT_RPS_GAIN
 
 
 def _valid_date(value, name):

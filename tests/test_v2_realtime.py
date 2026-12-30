@@ -231,7 +231,7 @@ def _artifact_dataset():
                 league='L', home='A', away='B', market=market,
                 odds=(2.0, 3.0, 4.0), market_probs=tuple(probs), target=target,
                 goal_line=-1.0 if market == 'HHAD' else None, features=features,
-                feature_asof='2026-10-31', snapshot_seq=1, snapshot_time=None,
+                feature_asof='2026-10-31', snapshot_seq=1, snapshot_at=None,
             ))
     return Dataset(tuple(samples), {
         'snapshot_mode': 'closing', 'source': 'test.db',

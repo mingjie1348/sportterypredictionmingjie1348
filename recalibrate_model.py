@@ -16,6 +16,8 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from domain.directions import HAD_DIRS
+from domain.rules import MIN_IMPROVEMENT_BRIER_GAIN, MIN_IMPROVEMENT_RPS_GAIN
 from engine.advanced_calibration import (
     CONF_BINS,
     MIN_CALIB_BIAS_PP,
@@ -47,11 +49,10 @@ except Exception:
     pass
 
 RECENT_WEIGHT = 2.5
-HAD_DIRS = ('胜', '平', '负')
 HOLDOUT_FRACTION = 0.25
 MIN_HOLDOUT_SAMPLES = 200
-MIN_BRIER_GAIN = 0.002
-MIN_RPS_GAIN = 0.001
+MIN_BRIER_GAIN = MIN_IMPROVEMENT_BRIER_GAIN
+MIN_RPS_GAIN = MIN_IMPROVEMENT_RPS_GAIN
 MAX_LOG_LOSS_REGRESSION = 0.005
 MAX_HIT_RATE_DROP = 0.01
 BOOTSTRAP_SAMPLES = 1000

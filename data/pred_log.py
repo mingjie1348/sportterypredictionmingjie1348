@@ -54,6 +54,8 @@ import os
 import time
 from datetime import datetime
 
+from domain.directions import HAD_DIRS as _HAD_DIRS
+from domain.directions import HHAD_DIRS as _HHAD_DIRS
 from engine.formatting import stars_to_score
 from storage import sqlite as sqlite_store
 from storage.migrations import Migration, migrate
@@ -164,10 +166,6 @@ _UPSERT = (
     "history_match_id=COALESCE(excluded.history_match_id, pred_snapshots.history_match_id), "
     "star_inputs=excluded.star_inputs"
 )
-
-_HAD_DIRS = ('胜', '平', '负')
-_HHAD_DIRS = ('让胜', '让平', '让负')
-
 
 def db_path():
     """pred_snapshots.db 路径: SPORTTERY_WORKSPACE 优先, 否则项目根目录"""

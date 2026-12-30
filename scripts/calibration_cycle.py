@@ -18,6 +18,11 @@
 
 因此真正的告警只针对: 文件缺失/损坏、周期评估链路断链 (>14 天) 或执行失败。
 
+版本分层 (P2-8): 标定 JSON 里的 `version` 字段语义是"生成时的引擎版本"
+(如 Ultra 10.3 / 13.7), 不代表配置 schema; 参数契约版本由本模块输出的
+`config_schema` 独立表达 (static.v1 / gated.v2 / legacy.v1), 二者不得混用。
+探针输出的 `SCHEMA='calibration.cycle.v2'` 是本周期报告自身的契约版本。
+
   - check_freshness(): 只读, 供 run.py doctor 输出参数契约与周期链路状态;
   - --run: 默认每 7 天评估一次 recalibrate_model.py。该脚本自带时间留出 +
     分块 bootstrap 门控, 只有验证通过才原子晋升生产参数; 样本不足时保留
@@ -73,6 +78,11 @@ CONTRACT_TYPES = {
     'odds_change_analysis_calibration.json': {'total_had_sample': int,
                                               'draw_change': dict},
     'sporttery_pools_calibration.json': {'ttg': dict, 'hafu': dict, 'crs': dict},
+}
+# 允许共存的参数 schema 版本（与 engine.advanced_calibration.calib_schema_version 同口径）
+# legacy.v1 = 历史静态标定表；gated.v2 = 时间留出+bootstrap 门控晋升表（当前受控冻结）
+CALIBRATION_SCHEMAS = {
+    'model_calibration.json': ('legacy.v1', 'gated.v2'),
 }
 STATIC_STALE_INFO_DAYS = 90
 SUBPROCESS_TIMEOUT = 600
@@ -176,6 +186,25 @@ def check_cycle_health(workspace=None, *, now=None, stale_days=CYCLE_STALE_DAYS)
                        ' (门控未晋升属受控冻结, 非断链)')}
 
 
+def _calibration_schema(name, obj, category=None):
+    """识别参数契约版本 (与引擎版本 `version` 字段严格分离)。
+
+    model_calibration.json: legacy.v1 / gated.v2
+    其它标定: 按类别 static.v1 / gated.v2
+    """
+    if not isinstance(obj, dict):
+        return None
+    if name == 'model_calibration.json':
+        gates = obj.get('gates') or {}
+        return ('gated.v2' if isinstance(gates, dict)
+                and gates.get('total_samples') is not None else 'legacy.v1')
+    if category == 'static':
+        return 'static.v1'
+    if category == 'gated':
+        return 'gated.v2'
+    return None
+
+
 def check_freshness(workspace=None, *, now=None):
     """盘点 6 份校准参数契约与周期链路, 返回结构化结果 (只读)。"""
     ws = _workspace(workspace)
@@ -183,7 +212,8 @@ def check_freshness(workspace=None, *, now=None):
     checks = []
     for name, time_key, category, required in CALIBRATION_FILES:
         path = ws / 'predictions' / name
-        base = {'file': name, 'category': category, 'days': None, 'generated_at': None}
+        base = {'file': name, 'category': category, 'days': None,
+                'generated_at': None, 'config_schema': None}
         if not path.is_file():
             checks.append({**base, 'status': 'missing', 'detail': '文件缺失'})
             continue
@@ -191,6 +221,7 @@ def check_freshness(workspace=None, *, now=None):
         if err:
             checks.append({**base, 'status': 'corrupt', 'detail': err})
             continue
+        base['config_schema'] = _calibration_schema(name, obj, category)
         missing_keys = [k for k in required if k not in obj]
         if missing_keys:
             checks.append({**base, 'status': 'corrupt',

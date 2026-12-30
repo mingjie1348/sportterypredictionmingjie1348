@@ -407,13 +407,9 @@ def inject_memory_context():
 
     return context
 
-# ===== 推荐模式配置 (Pro 3.9/Ultra 1.0) =====
-# mode='prob':  命中率优先(默认), 纯概率排序, EV仅作参考
-# mode='ev':    EV优先, 主推期望值最高
-# mode='prob': 命中率第一优先, EV仅作展示参考 (用户铁律)
-# 用户明确: "推荐的命中率为第一优先而不是看EV! 足球不是抛硬币, 每场几乎都是独立!"
-# 足球每场独立, EV是重复投注概念, 对单场预测意义有限; 命中率(prob)才是方向判断依据
-RECOMMEND_MODE = 'prob'   # 命中率优先 (唯一支持模式; ev/hybrid 已移除 Ultra 11.33)
+# ===== 推荐模式配置 =====
+# 唯一支持模式: 命中率优先、纯概率排序; 期望值/投注收益体系已彻底退役。
+RECOMMEND_MODE = 'prob'
 
 # ===== SWOT 自动获取开关 (Ultra 6.5) =====
 # True: 预测完成后自动发现leisu情报卡片→获取SWOT→融合回预测文件

@@ -8,12 +8,27 @@
 
 portal.db 作为项目正式主库, 其建库与其它业务库一样走 storage.migrations.migrate,
 获得 schema_migrations 台账、checksum 指纹与 user_version 一致性保证。
+
+验证表职责边界（P1-7 契约声明，禁止双写漂移）：
+  - regression.db::verify_history / verify_stats = 验证权威（v215_verify.py 唯一写入）
+  - portal.db::verify_detail / verify_stats       = 门户只读派生副本
+    （由 storage.store 经 verify_details_snapshot.json / verify_stats_snapshot.json 灌入）
+  两套表主键粒度不同属设计：regression 按 (verify_date, match_key) 保留单日唯一
+  验证记录；portal 按 (pred_file, match_key) 支撑多批次同场卡片展示。
 """
 from __future__ import annotations
 
 from collections import OrderedDict
 
 from storage.migrations import Migration
+
+# 机器可读的验证表角色契约
+VERIFICATION_TABLE_ROLES: dict[str, str] = {
+    'regression.db.verify_history': 'authoritative',
+    'regression.db.verify_stats': 'authoritative',
+    'portal.db.verify_detail': 'derived_readonly',
+    'portal.db.verify_stats': 'derived_readonly',
+}
 
 # 迁移域标识 (migrate(domain=...))
 PORTAL_DOMAIN = 'portal'

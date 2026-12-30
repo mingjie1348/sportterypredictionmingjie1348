@@ -5,8 +5,10 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 
+from domain.directions import HHAD_DIRS
 from engine.math import shin_method
-from prediction_v2.dataset import FEATURE_NAMES, HHAD_DIRS
+from prediction_v2.dataset import FEATURE_NAMES
+from prediction_v2.sample import BaseMarketSample
 
 
 @dataclass(frozen=True)
@@ -132,20 +134,8 @@ class RealtimeInput:
 
 
 @dataclass(frozen=True)
-class RealtimeSample:
-    match_key: str
-    date: str
-    league: str
-    home: str
-    away: str
-    market: str
-    odds: tuple[float, float, float]
-    market_probs: tuple[float, float, float]
-    goal_line: float | None
-    features: tuple[float | None, ...]
-    feature_asof: str | None
-    snapshot_seq: int
-    snapshot_at: str
+class RealtimeSample(BaseMarketSample):
+    """实时样本与历史样本共享 BaseMarketSample 契约。"""
 
 
 @dataclass(frozen=True)
