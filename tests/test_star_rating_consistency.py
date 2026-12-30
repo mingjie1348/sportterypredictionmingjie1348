@@ -130,6 +130,39 @@ def test_p1_5_swot_guardrails_and_conf_old_stability():
     assert had2['conf'] == '★★★★'  # 顶档护栏 (dq<80) 封顶 4.0
 
 
+def test_p3_swot_guard_cap_uses_pre_star_and_never_downgrades_on_upgrade():
+    """P3: 封顶条件基于加星前分数, 消除「加星反降星」路径 (与 engine.confidence 对齐)"""
+    import swot_fusion_v3 as swot
+
+    # 3.5★ +0.5★ + 低赔1.35: 旧逻辑误判 4.0★ 触发热量陷阱→2.5★; 新逻辑按 3.5★ 判封顶 3.0★
+    had = {'conf': '★★★½', 'odds': 1.35}
+    notes, applied = swot.apply_swot_conf_adjust(had, '+0.5★')
+    assert applied is True
+    assert had['conf'] == '★★★'
+    assert had['conf_old'] == '★★★½'
+    assert notes == ['低赔热门热度封顶★★★']
+
+    # 3.0★ +1★ + 赔率1.70: 加星前 <3.5★, 不应触发任何低赔封顶
+    had = {'conf': '★★★', 'odds': 1.70}
+    notes, applied = swot.apply_swot_conf_adjust(had, '+1★')
+    assert applied is True
+    assert had['conf'] == '★★★★'
+    assert notes == []
+
+    # 4.0★ +1★ + 低赔1.60: 加星前已 ≥4.0★, 热量陷阱仍生效
+    had = {'conf': '★★★★', 'odds': 1.60}
+    notes, applied = swot.apply_swot_conf_adjust(had, '+1★')
+    assert applied is True
+    assert had['conf'] == '★★½'
+    assert notes == ['低赔热量陷阱封顶★★½']
+
+    # 无调整不触发护栏, 也不写 conf_old
+    had = {'conf': '★★★★', 'odds': 1.60}
+    notes, applied = swot.apply_swot_conf_adjust(had, '无调整')
+    assert (notes, applied) == ([], False)
+    assert 'conf_old' not in had
+
+
 def test_p1_6_health_checks_star_caliber_and_value_domain(tmp_path):
     """P1-6: 健康检查识别非法星级口径与越界值域"""
     import sqlite3

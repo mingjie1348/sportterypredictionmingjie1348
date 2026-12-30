@@ -5464,7 +5464,7 @@
    "HAD": {
     "dir": "负",
     "odds": 1.42,
-    "conf": "★★★★",
+    "conf": "★★★",
     "conf_hit_rate": 62.0,
     "p": "17%/21%/62%",
     "draw_odds": 4.0,
@@ -6230,7 +6230,16 @@
      "draw_pct": "25%",
      "away_win_pct": "30%"
     },
-    "sample_warning": null
+    "sample_warning": null,
+    "guard_replay": {
+     "at": "2026-12-30T11:26:45+08:00",
+     "conf_adjust": "+0.5★",
+     "conf_before": "★★★★",
+     "conf_after": "★★★",
+     "notes": [
+      "低赔热门热度封顶★★★"
+     ]
+    }
    }
   },
   "周二010": {
@@ -11706,5 +11715,6 @@
   "complete": true,
   "note": null
  },
- "swot_fused_at": "2026-12-29 17:09:00"
+ "swot_fused_at": "2026-12-29 17:09:00",
+ "swot_guard_replay_at": "2026-12-30T11:26:45+08:00"
 }

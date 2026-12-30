@@ -13,6 +13,7 @@ from datetime import datetime
 from engine.confidence import calibrate_hit_rate
 from engine.cross_market import refresh_cross_market_after_swot
 from engine.formatting import format_stars, stars_to_score
+from storage.json_store import atomic_write_json
 
 # Ultra-Opt: 通用路径 — 优先 SPORTTERY_WORKSPACE 环境变量, 缺省脚本所在目录
 # (旧版硬编码 '/workspace/predictions' 为Linux路径, Windows上找不到文件)
@@ -368,27 +369,40 @@ _SWOT_CONF_DELTA = {'+1★': 1.0, '+0.5★': 0.5, '-0.5★': -0.5, '无调整': 
 
 
 def apply_swot_conf_adjust(had, conf_adjust, result=None):
-    """SWOT 星级调整统一入口 (P1-5 护栏)
+    """SWOT 星级调整统一入口 (P1-5 护栏 + 加星反降星统一)
 
     - 仅接受词表化档位; 星级文本经 stars_to_score 严格解析 (支持 ½)
     - conf_old 只在首次融合时保存, 二次融合不覆盖原始 pre_swot 星级
-    - 与 engine.confidence 同向的低赔热度封顶与顶档 ★★★★½ 护栏
-      (模型-市场分歧护栏需模型概率, 由生产引擎在 pre_swot 阶段已执行)
+    - 深度因子热度护栏与 engine.confidence 同向: 封顶条件一律基于加星前
+      分数 (_pre_factor) 判定, 加码后统一受 _had_cap 约束, 避免「加星把分数
+      推过阈值反而触发更重封顶」(3.5★+0.5★+低赔<1.8→2.5★ 的反常路径)
+    - 顶档 ★★★★½ 护栏与模型-市场分歧护栏分别由本函数与生产引擎在
+      pre_swot 阶段执行
     """
     if conf_adjust not in _SWOT_CONF_DELTA or not isinstance(had, dict):
         return [], False
     conf_score = _conf_to_score(had.get('conf'))
     if conf_score is None:
         return [], False
+    delta = _SWOT_CONF_DELTA[conf_adjust]
+    if delta == 0.0:
+        return [], False
     notes = []
-    new_score = max(0.5, min(5.0, conf_score + _SWOT_CONF_DELTA[conf_adjust]))
     odds = had.get('odds')
-    if new_score >= 4.0 and odds and odds < 1.8:
-        new_score = min(new_score, 2.5)
+
+    # 深度因子热度护栏 —— 统一「基于加星前分数判定封顶」(与 engine/confidence 对齐)
+    _pre_factor = conf_score
+    _had_cap = 5.0
+    # ① 热量陷阱 (≥4.0★ + 赔率<1.8 → 封顶 ★★½); 条件为 ② 的子集且封顶更严
+    if _pre_factor >= 4.0 and odds and odds < 1.8:
+        _had_cap = 2.5
         notes.append('低赔热量陷阱封顶★★½')
-    elif new_score >= 3.5 and odds and odds <= 2.0:
-        new_score = min(new_score, 3.0)
+    # ② 高置信低赔热门热度惩罚 (≥3.5★ + 赔率≤2.0 → 封顶 ★★★)
+    elif _pre_factor >= 3.5 and odds and odds <= 2.0:
+        _had_cap = 3.0
         notes.append('低赔热门热度封顶★★★')
+
+    new_score = max(0.5, min(5.0, conf_score + delta, _had_cap))
     if new_score >= 4.5:
         dq = (result or {}).get('data_quality') or {}
         dq_score = dq.get('score') if isinstance(dq, dict) else None
@@ -756,8 +770,7 @@ def fuse_swot_into_predictions(pred_file):
     pred_data['results'] = results
     pred_data['swot_fused_at'] = now_str
     
-    with open(pred_file, 'w', encoding='utf-8') as f:
-        json.dump(pred_data, f, ensure_ascii=False, indent=1)
+    atomic_write_json(pred_file, pred_data, ensure_ascii=False, indent=1)
     
     print(f"  ✅ SWOT融合完成: {fused_count}场有SWOT数据, {no_swot_count}场无SWOT数据")
     return fused_count, no_swot_count

@@ -3,7 +3,7 @@
   "engine": "duckdb 2.0.1",
   "source": "portal.db",
   "lake_source": "parquet:data/lake/databases",
-  "generated_at": "2026-12-29T19:01:10+00:00",
+  "generated_at": "2026-12-30T03:27:03+00:00",
   "tables": {
     "batches": 52,
     "matches": 611,
