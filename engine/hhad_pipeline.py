@@ -78,11 +78,11 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     had_probs = [p1_w, p1_d, p1_l]
     if had_open:
         had_dir = had_dirs[had_min_idx]
-        # 赔率缺失保留 None (不用 0 伪装); 优先用 odds_pipeline 已确定的赔率
-        odds = ctx.get('odds')
-        if odds is None:
-            _sel = [had.get('h'), had.get('d'), had.get('a')][had_min_idx]
-            odds = round(float(_sel), 2) if _pos(_sel) else None
+        # 赔率必须对齐最终主推方向: 融合后 had_min_idx 可能偏离市场热门方向,
+        # 而 odds_pipeline 传入的 ctx['odds'] 是市场热门赔率, 直接沿用会造成
+        # "所选方向@热门赔率" 错配。所选方向赔率缺失时保留 None (不用热门赔率伪装)。
+        _sel = [had.get('h'), had.get('d'), had.get('a')][had_min_idx]
+        odds = round(float(_sel), 2) if _pos(_sel) else None
     else:
         had_dir = '未开盘'
         odds = None

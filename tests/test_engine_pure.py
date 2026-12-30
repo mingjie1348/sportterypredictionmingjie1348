@@ -12,7 +12,8 @@ from engine.advanced_calibration import apply_advanced_calibration, apply_model_
 from engine.formatting import format_stars, stars_to_score
 from engine.fusion_pipeline import (lambda_direction_conflict,
                                     reallocate_lambdas)
-from engine.hhad_pipeline import HHAD_DRAW_COVER_MIN_P, apply_draw_coverage
+from engine.hhad_pipeline import (HHAD_DRAW_COVER_MIN_P, apply_draw_coverage,
+                                  run_hhad_pipeline)
 from engine.history_features import compute_h2h
 from presentation.formatters import format_leg_confidence
 
@@ -1319,3 +1320,36 @@ def test_doctor_rejects_unknown_options(monkeypatch, capsys):
     monkeypatch.setattr(sys, 'argv', ['run.py', 'doctor', '--unknown'])
     assert run.main() == 2
     assert '不支持参数' in capsys.readouterr().out
+
+
+def test_hhad_pipeline_odds_follows_final_had_dir():
+    """融合后主推方向偏离市场热门时, HAD.odds 必须取所选方向赔率而非热门赔率。"""
+    base = {
+        'had': {'h': 2.22, 'd': 3.15, 'a': 2.69},
+        'hhad': None, 'handicap': None,
+        'had_min_idx': 2, 'had_dirs': ['胜', '平', '负'],
+        'p1_w': 0.30, 'p1_d': 0.29, 'p1_l': 0.41,
+        'scores': {},
+        'lam_h': 1.0, 'lam_a': 1.0, 'lam_total': 2.0,
+        '_league_for_cal': None, '_draw_odds_for_cal': None,
+        'dq': None, '_hist_elo_h': None, '_hist_elo_a': None,
+        '_xg_is_proxy': False, '_ppda_stab_factor': None, 'sp': {},
+        # odds_pipeline 传入的是市场热门(胜)赔率, 融合后主推已改为负
+        'odds': 2.22,
+    }
+
+    out = run_hhad_pipeline(dict(base), state=None)
+    assert out['had_dir'] == '负'
+    assert out['odds'] == 2.69
+
+    # 所选方向赔率缺失 → None, 不用热门赔率伪装
+    missing = dict(base, had={'h': 2.22, 'd': 3.15, 'a': None})
+    out_missing = run_hhad_pipeline(missing, state=None)
+    assert out_missing['had_dir'] == '负'
+    assert out_missing['odds'] is None
+
+    # 主推方向与市场热门一致 → 赔率保持不变
+    fav = dict(base, had_min_idx=0)
+    out_fav = run_hhad_pipeline(fav, state=None)
+    assert out_fav['had_dir'] == '胜'
+    assert out_fav['odds'] == 2.22
