@@ -109,8 +109,19 @@ class Isotonic:
         self.xs, self.ys = [], []
 
     def fit(self, xs, ys):
-        pts = sorted(zip(xs, ys))
-        xs_, ys_, ws_ = [p[0] for p in pts], [p[1] for p in pts], [1.0] * len(pts)
+        # 同 x 重复节点先按样本数加权合并, 避免 predict 在相同 x 处出现台阶跳变
+        # (conf_calibrator 存在 xs=[0.01, 0.01], 旧实现 predict(0.01)=0.0、
+        #  predict(0.010001)=0.333 的跳变)。
+        agg_x, agg_y, agg_w = [], [], []
+        for x, y in sorted(zip(xs, ys)):
+            if agg_x and x == agg_x[-1]:
+                agg_w[-1] += 1.0
+                agg_y[-1] = ((agg_y[-1] * (agg_w[-1] - 1.0)) + y) / agg_w[-1]
+            else:
+                agg_x.append(x)
+                agg_y.append(y)
+                agg_w.append(1.0)
+        xs_, ys_, ws_ = agg_x, agg_y, agg_w
         i = 0
         while i < len(ys_) - 1:
             if ys_[i] > ys_[i + 1] + 1e-12:
@@ -138,35 +149,99 @@ class Isotonic:
         return self.ys[-1]
 
 
-def fit_odds_calibrator(min_samples=None):
-    """从 Parquet 湖仓冻结归档学习 隐含概率→真实频率 的 isotonic 校准。
+_ODDS_CALIB_SOURCE_FULL = 'historical_odds.full_terminal'
+_ODDS_CALIB_SOURCE_FALLBACK = 'sporttery_history.frozen_archive'
+_ODDS_CALIB_MIN_PROB = 1e-4
 
-    数据源: sporttery_history__matches.close_h/d/a (终赔) + winFlag (H/D/A 赛果)
-    返回 {'h': Isotonic, 'd': Isotonic, 'a': Isotonic, 'n': 样本数} 或 None
+
+def _odds_rows_full(lake):
+    """全量历史库终赔: odds_change_history 取每场最大 seq 的 had 终赔 + 赛果。"""
+    return lake.query(
+        "SELECT o.h AS h, o.d AS d, o.a AS a, m.result AS result "
+        "FROM (SELECT match_db_id, arg_max(h, seq) AS h, arg_max(d, seq) AS d, "
+        "arg_max(a, seq) AS a FROM historical_odds__odds_change_history "
+        "WHERE odds_type='had' AND h>1 AND d>1 AND a>1 GROUP BY match_db_id) o "
+        "JOIN historical_odds__historical_matches m ON m.id=o.match_db_id "
+        "WHERE m.result IN ('H','D','A')")
+
+
+def _odds_rows_archive(lake):
+    """旧冻结归档 fallback: sporttery_history__matches.close_h/d/a + winFlag。"""
+    return lake.query(
+        "SELECT close_h, close_d, close_a, winFlag FROM sporttery_history__matches "
+        "WHERE odds_fetched=1 AND winFlag IN ('H','D','A') "
+        "AND close_h>1 AND close_d>1 AND close_a>1")
+
+
+def fit_odds_calibrator(min_samples=None, *, strict=False):
+    """学习 隐含概率→真实频率 的 isotonic 校准。
+
+    数据源优先级:
+      1) 全量历史库: historical_odds__odds_change_history 每场最大 seq 的 had 终赔
+         + historical_odds__historical_matches.result (当前 16302 场)
+      2) fallback: Parquet 冻结归档 sporttery_history__matches.close_h/d/a + winFlag
+         (仅 1074 场, 覆盖 2025-02-16~2026-11-01)
+    返回 {'h','d','a': {'xs','ys'}, 'n', 'source', 'fitted_at'} 或 None。
+    strict=True 时异常/样本不足向上抛出, 供 train_all 记录真实失败原因。
     """
     min_samples = min_samples or MIN_SAMPLES['odds_cal']
+    from storage.lake.query import LakeStale
+    from storage.lake.full_query import FullLakeReader
+
+    rows, source, errors = None, None, []
+    # 1) 全量终赔源
     try:
-        from storage.lake.full_query import FullLakeReader
         with FullLakeReader() as lake:
-            rows = lake.query(
-                "SELECT close_h, close_d, close_a, winFlag FROM sporttery_history__matches "
-                "WHERE odds_fetched=1 AND winFlag IN ('H','D','A') "
-                "AND close_h>1 AND close_d>1 AND close_a>1")
-    except Exception:
-        return None
-    if len(rows) < min_samples:
+            full = _odds_rows_full(lake)
+        if full:
+            rows = [(r['h'], r['d'], r['a'], r['result']) for r in full]
+            source = _ODDS_CALIB_SOURCE_FULL
+    except LakeStale as exc:
+        errors.append(f'LakeStale: {exc}')
+        _log(f'赔率校准器全量源跳过 (湖仓过期): {str(exc)[:140]}')
+        if strict:
+            raise
+    except Exception as exc:
+        errors.append(f'{type(exc).__name__}: {exc}')
+        _log(f'赔率校准器全量源失败: {type(exc).__name__}: {str(exc)[:140]}')
+        if strict:
+            raise
+    # 2) 冻结归档 fallback (仅在全量源不可用/样本不足时)
+    if not rows or len(rows) < min_samples:
+        try:
+            with FullLakeReader() as lake:
+                archived = _odds_rows_archive(lake)
+            if archived:
+                rows = [(r['close_h'], r['close_d'], r['close_a'], r['winFlag'])
+                        for r in archived]
+                source = _ODDS_CALIB_SOURCE_FALLBACK
+        except Exception as exc:
+            errors.append(f'fallback {type(exc).__name__}: {exc}')
+            _log(f'赔率校准器归档源失败: {type(exc).__name__}: {str(exc)[:140]}')
+            if strict and not rows:
+                raise
+    if not rows or len(rows) < min_samples:
+        msg = f'odds_calibrator 样本不足: n={0 if not rows else len(rows)} < {min_samples}'
+        _log(msg + (f' (errors={errors})' if errors else ''))
+        if strict:
+            raise ValueError(msg)
         return None
     buckets = {'H': ([], []), 'D': ([], []), 'A': ([], [])}
-    for row in rows:
-        h, d, a, flag = row['close_h'], row['close_d'], row['close_a'], row['winFlag']
+    for h, d, a, flag in rows:
         tot = 1 / h + 1 / d + 1 / a
         for cls, odds in (('H', h), ('D', d), ('A', a)):
             buckets[cls][0].append((1 / odds) / tot)          # 去水后隐含概率
             buckets[cls][1].append(1.0 if flag == cls else 0.0)
-    out = {'n': len(rows)}
+    out = {
+        'n': len(rows),
+        'source': source,
+        'fitted_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+    }
     for cls in 'HDA':
         xs, ys = buckets[cls]
         out[cls.lower()] = Isotonic().fit(xs, ys).__dict__
+    if errors:
+        out['fallback_reason'] = '; '.join(errors)[:240]
     return out
 
 
@@ -174,33 +249,40 @@ _ODDS_CALIB_ORDER_EPS = 1e-6
 
 
 def apply_odds_calibrator(probs, calib):
-    """对 [w,d,l] 概率逐类校准后重新归一化 (保序)。
+    """对 [w,d,l] 概率逐类校准后重新归一化 (保序, 边界钳制)。
 
     三类各自拟合的 isotonic 曲线在样本稀疏区是阶梯平台, 相互之间会交叉:
     训练集 1074 条里有 341 条 (31.8%) 出现 "输入 h>a 但输出 out_h<out_a" 的
     排序颠倒 (如 [0.359,0.313,0.328] → [0.277,0.322,0.401])。排序被颠倒会
     触发下游 lambda_direction_conflict, 把 λ 主客方向整个翻转。
 
-    修复: 按输入概率降序对校准输出做非增 PAV 池化 (保序投影), 保证输出排序
-    与输入一致; 再对池化结果叠加严格递减的 1e-6 量级微扰 (eps*(2-pos)), 让
-    下游严格不等式 (p1_w > p1_l) 不会把"校准后无区分"误判为方向冲突; 最后归一化。
+    修复:
+      1) 输入先归一化, 输出按 [floor, 1-floor] 钳制, 避免 isotonic 端点 0/1
+         把概率压成 0/1 (旧实现 [0.85,0.10,0.05]→[1,0,0], 对数损失无穷);
+      2) 按输入概率降序对校准输出做非增 PAV 池化 (保序投影), 保证输出排序
+         与输入一致;
+      3) 池化结果先抬到 floor 再叠加严格递减的 1e-6 微扰 (eps*(2-pos)),
+         最后归一化。
     """
     if not calib:
         return probs
+    total_in = sum(float(x) for x in probs)
+    if total_in <= 0:
+        return probs
+    norm = [max(float(x), 1e-9) / total_in for x in probs]
+    floor = _ODDS_CALIB_MIN_PROB
     raw = []
     for i, cls in enumerate('hda'):
         iso = Isotonic()
         iso.xs, iso.ys = calib[cls]['xs'], calib[cls]['ys']
-        raw.append(iso.predict(probs[i]))
-    # 三类全被曲线压到 0 时无校准信息, 退回输入
-    if sum(raw) <= 0:
-        return probs
+        v = float(iso.predict(norm[i]))
+        raw.append(min(1.0 - floor, max(floor, v)))
 
-    order = sorted(range(3), key=lambda i: (-probs[i], i))
+    order = sorted(range(3), key=lambda i: (-norm[i], i))
     # 输入降序 → 对校准输出做非增 PAV 池化 (权重取输入概率)
     blocks = []  # [sum(w*y), sum(w), start, end]
     for pos, idx in enumerate(order):
-        w = max(float(probs[idx]), 1e-9)
+        w = max(norm[idx], 1e-9)
         blocks.append([raw[idx] * w, w, pos, pos])
         while (len(blocks) > 1 and
                blocks[-2][0] / blocks[-2][1] < blocks[-1][0] / blocks[-1][1] - 1e-12):
@@ -214,13 +296,13 @@ def apply_odds_calibrator(probs, calib):
         v = swy / sw
         for pos in range(s, e + 1):
             v_ordered[pos] = v
-    # v_ordered 非增; eps*(2-pos) 严格递减且 nonnegative (末位 +0) → 合成序列严格递减
+    # v_ordered 非增; 先做下限保护再叠加 eps*(2-pos) 严格递减 → 下沉后仍严格保序
     eps = _ODDS_CALIB_ORDER_EPS
-    out_ordered = [v_ordered[pos] + eps * (2 - pos) for pos in range(3)]
+    out_ordered = [max(v_ordered[pos], floor) + eps * (2 - pos) for pos in range(3)]
 
     res = [0.0] * 3
     for pos, idx in enumerate(order):
-        res[idx] = max(out_ordered[pos], 0.0)
+        res[idx] = max(out_ordered[pos], floor)
     s = sum(res)
     return [p / s for p in res] if s > 0 else probs
 
@@ -321,11 +403,19 @@ def glicko2_form(results, base_mu=0.0, base_rd=1.2, base_phi=0.06, tau=0.5,
 # ======================================================================
 # 升级4: 对赛战绩贝塔-二项收缩
 # ======================================================================
-def h2h_beta_shrink(wins, draws, losses, prior_wdl=(0.42, 0.27, 0.31), prior_n=6):
+def h2h_beta_shrink(wins, draws, losses, prior_wdl=None, prior_n=None):
     """小样本对赛战绩 → 后验均值收缩。
 
     prior_n: 伪样本强度 (越大收缩越强); prior_wdl: 联赛/全局基准
+    (缺省从 predictions/bayesian_params.json → h2h 读取)。
     """
+    if prior_wdl is None or prior_n is None:
+        from engine.bayesian_config import load_bayesian_params
+        _cfg = load_bayesian_params()['h2h']
+        if prior_wdl is None:
+            prior_wdl = tuple(_cfg['prior_wdl'])
+        if prior_n is None:
+            prior_n = float(_cfg['prior_n'])
     n = wins + draws + losses
     tot = n + prior_n
     return [(wins + prior_n * prior_wdl[0]) / tot,
@@ -715,7 +805,9 @@ def fit_confidence_calibrator(db_path=REGRESSION_DB):
     if len(xs) < MIN_SAMPLES['conf_ece']:
         return None
     iso = Isotonic().fit(xs, ys)
-    return {'xs': iso.xs, 'ys': iso.ys, 'n': len(xs)}
+    return {'xs': iso.xs, 'ys': iso.ys, 'n': len(xs),
+            'source': 'verify_history',
+            'fitted_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
 
 
 def calibrated_confidence(delta, calib):
@@ -730,38 +822,122 @@ def calibrated_confidence(delta, calib):
 # ======================================================================
 # 统一训练入口 (离线/定时调用)
 # ======================================================================
+# 平局窗口模型阈值: 用训练集预测分布的分位数 (默认 85% 分位) 确定, 避免再出现
+# 固定 0.6 阈值在 sigmoid 输出域内不可达的死分支。存储于 params['draw_window']['threshold']。
+DRAW_WINDOW_THRESHOLD_QUANTILE = 0.85
+DRAW_WINDOW_THRESHOLD_MIN = 0.30
+DRAW_WINDOW_THRESHOLD_MAX = 0.60
+
+
+def draw_window_threshold(preds):
+    """按训练预测分布确定触发阈值 (分位数, 上下限内)。"""
+    vals = sorted(float(p) for p in preds if p is not None)
+    if not vals:
+        return DRAW_WINDOW_THRESHOLD_MAX
+    idx = int(DRAW_WINDOW_THRESHOLD_QUANTILE * (len(vals) - 1))
+    return round(max(DRAW_WINDOW_THRESHOLD_MIN,
+                     min(DRAW_WINDOW_THRESHOLD_MAX, vals[idx])), 3)
+
+
 def train_all(verbose=True, dc_games=None):
-    """重训全部数据驱动参数并保存。样本不足的项自动跳过并保留回退。
+    """重训全部数据驱动参数并保存。样本不足/失败的项保留旧值并显式记录。
 
     dc_games: 可选外部注入的 DC 赛果 (如从 Parquet 湖仓加载), 默认 SQLite。
+    顶层 trained_at 仅在全部子模型成功时更新; 失败/跳过写入 training_status,
+    防止「湖仓过期导致 odds_calibrator 被静默跳过却刷新 trained_at」的假象。
     """
     params = _load_params()
-    calib = fit_odds_calibrator()
-    if calib:
+    now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    status = {}
+    all_ok = True
+
+    def _record(name, ok, **extra):
+        nonlocal all_ok
+        status[name] = {'ok': bool(ok), **extra}
+        if not ok:
+            all_ok = False
+
+    # 1) 赔率校准器 (strict: 失败向上抛出, 不静默吞掉)
+    try:
+        calib = fit_odds_calibrator(strict=True)
         params['odds_calibrator'] = calib
+        _record('odds_calibrator', True, n=calib.get('n'),
+                source=calib.get('source'), fitted_at=calib.get('fitted_at'))
         if verbose:
-            _log(f"赔率校准器已训练 (n={calib['n']})")
-    dc = dc_mle_fit(games=dc_games)  # P-A: 优先 historical_matches 全量库 + ξ样本外选优
-    if not dc:
-        dc = dc_ratio_fit()    # 回退: 湖仓冻结归档固定ξ
-    if dc:
-        params['dc_model'] = dc
-        if verbose:
-            _log(f"DC攻防强度已拟合 (n={dc['n']}, 球队={len(dc['teams'])}, "
-                 f"src={dc.get('src', 'parquet_archive')}, ξ={dc.get('xi', 0.0045)})")
-    conf = fit_confidence_calibrator()
-    if conf:
-        params['conf_calibrator'] = conf
-        if verbose:
-            _log(f"置信度校准器已训练 (n={conf['n']})")
-    samples = build_draw_window_samples()
-    if samples:
-        X, Y = samples
-        m = DrawWindowModel().fit(X, Y)
-        params['draw_window'] = {'w': m.w, 'n': len(X)}
-        if verbose:
-            _log(f"平局窗口模型已训练 (n={len(X)})")
-    params['trained_at'] = datetime.now().strftime('%Y-%m-%d %H:%M')
+            _log(f"赔率校准器已训练 (n={calib['n']}, src={calib.get('source')})")
+    except Exception as exc:
+        err = f'{type(exc).__name__}: {exc}'
+        _record('odds_calibrator', False, error=err[:240])
+        _log(f"赔率校准器训练失败, 保留旧参数: {err[:200]}")
+
+    # 2) DC 攻防强度
+    try:
+        dc = dc_mle_fit(games=dc_games)  # P-A: 优先 historical_matches 全量库 + ξ样本外选优
+        if not dc:
+            dc = dc_ratio_fit()    # 回退: 湖仓冻结归档固定ξ
+        if dc:
+            params['dc_model'] = dc
+            _record('dc_model', True, n=dc.get('n'), src=dc.get('src'),
+                    fitted_at=dc.get('fitted_at'))
+            if verbose:
+                _log(f"DC攻防强度已拟合 (n={dc['n']}, 球队={len(dc['teams'])}, "
+                     f"src={dc.get('src', 'parquet_archive')}, ξ={dc.get('xi', 0.0045)})")
+        else:
+            _record('dc_model', False, error='insufficient_data')
+            _log("DC攻防强度拟合无结果, 保留旧参数")
+    except Exception as exc:
+        err = f'{type(exc).__name__}: {exc}'
+        _record('dc_model', False, error=err[:240])
+        _log(f"DC攻防强度拟合失败, 保留旧参数: {err[:200]}")
+
+    # 3) 置信度 ECE 校准
+    try:
+        conf = fit_confidence_calibrator()
+        if conf:
+            params['conf_calibrator'] = conf
+            _record('conf_calibrator', True, n=conf.get('n'),
+                    source=conf.get('source'), fitted_at=conf.get('fitted_at'))
+            if verbose:
+                _log(f"置信度校准器已训练 (n={conf['n']})")
+        else:
+            _record('conf_calibrator', False, error='insufficient_data')
+            _log("置信度校准器样本不足, 保留旧参数")
+    except Exception as exc:
+        err = f'{type(exc).__name__}: {exc}'
+        _record('conf_calibrator', False, error=err[:240])
+        _log(f"置信度校准器训练失败, 保留旧参数: {err[:200]}")
+
+    # 4) 平局窗口模型 (重标分位数阈值, 避免固定 0.6 死分支)
+    try:
+        samples = build_draw_window_samples()
+        if samples:
+            X, Y = samples
+            m = DrawWindowModel().fit(X, Y)
+            preds = [m.predict(x) for x in X]
+            threshold = draw_window_threshold(preds)
+            params['draw_window'] = {
+                'w': m.w, 'n': len(X), 'threshold': threshold,
+                'source': 'verify_history', 'fitted_at': now,
+            }
+            _record('draw_window', True, n=len(X), threshold=threshold,
+                    source='verify_history', fitted_at=now)
+            if verbose:
+                _log(f"平局窗口模型已训练 (n={len(X)}, 阈值={threshold}, "
+                     f"最高预测={max(preds):.3f})")
+        else:
+            _record('draw_window', False, error='insufficient_data')
+            _log("平局窗口样本不足, 保留旧参数")
+    except Exception as exc:
+        err = f'{type(exc).__name__}: {exc}'
+        _record('draw_window', False, error=err[:240])
+        _log(f"平局窗口模型训练失败, 保留旧参数: {err[:200]}")
+
+    params['training_status'] = status
+    params['last_training_attempt'] = now
+    if all_ok:
+        params['trained_at'] = now
+    else:
+        _log(f"部分子模型失败/跳过, 保留 trained_at={params.get('trained_at')}")
     _save_params(params)
     return params
 

@@ -142,16 +142,24 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         _prior = ((ctx.get('market_features') or {}).get('hhad') or {}).get('prior')
         _prior_probs = _prior.get('probs') if isinstance(_prior, dict) else None
         _prior_n = _prior.get('n', 0) if isinstance(_prior, dict) else 0
-        if _prior_probs and _prior_n >= 60:
-            w_prior = 0.05 + 0.10 * min(1.0, max(0.0, (_prior_n - 60) / 240.0))
+        from engine.bayesian_config import load_bayesian_params
+        _hcfg = load_bayesian_params()['hhad_prior']
+        if _prior_probs and _prior_n >= int(_hcfg.get('min_n', 60)):
+            # B-P1-3: 权重按后验方差 n_eff/(n_eff+k) 给出; 同侧回退样本再乘折减
+            _n_eff = float(_prior.get('n_eff') or _prior_n)
+            _w_cap = float(_hcfg.get('weight_cap', 0.15))
+            w_prior = _w_cap * _n_eff / (_n_eff + float(_hcfg.get('k_shrink', 150.0)))
+            if _prior.get('scope') == 'side':
+                w_prior *= float(_hcfg.get('side_weight_discount', 0.5))
+            w_prior = max(0.0, min(_w_cap, w_prior))
             if hhad_elo:
                 _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, hhad_elo, _prior_probs]
                 _wts = [w * (1.0 - w_prior) for w in _hhad_weights[:4]] + [w_prior]
             else:
                 _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, _prior_probs]
                 _wts = [w * (1.0 - w_prior) for w in _hhad_weights[:3]] + [w_prior]
-            print(f"  [HHAD] 让球线历史基率 n={_prior_n} scope={_prior.get('scope')} "
-                  f"权重={w_prior:.3f}")
+            print(f"  [HHAD] 让球线历史基率 n={_prior_n} n_eff={_n_eff:.1f} "
+                  f"scope={_prior.get('scope')} 权重={w_prior:.3f}")
         elif hhad_elo:
             _srcs = [hhad_shin, hhad_power, hhad_poisson_cal, hhad_elo]
             _wts = _hhad_weights[:4]

@@ -174,6 +174,19 @@ def lambdas(variant, base, ha, rh, ra):
             la = bayesian_shrinkage(a6a, 10, base, k=20)
         return lh * ha, la / ha
 
+    if variant in ('V11', 'V12', 'V13', 'V14'):
+        # P1-2 候选: 回退路径用真实样本量 (两场均值的调和平均) + k 网格
+        if not rh or not ra:
+            return None
+        nh, na = rh[2] or 0, ra[2] or 0
+        n_eff = (2.0 * nh * na / (nh + na)) if (nh > 0 and na > 0) else 10.0
+        k = {'V11': 4.0, 'V12': 8.0, 'V13': 12.0, 'V14': 20.0}[variant]
+        lh = (rh[3] + ra[4]) / 2.0
+        la = (ra[3] + rh[4]) / 2.0
+        lh = bayesian_shrinkage(lh, n_eff, base, k=k)
+        la = bayesian_shrinkage(la, n_eff, base, k=k)
+        return lh * ha, la / ha
+
     if variant in ('V1', 'V2', 'V3', 'V6', 'V7'):
         if not rh or not ra:
             return None
@@ -233,7 +246,8 @@ def main():
 
     base_map, ha_map = league_params(matches, args.valid_from)
     default_base = 1.3
-    variants = ('V0', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8', 'V9', 'V10')
+    variants = ('V0', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6', 'V7', 'V8', 'V9', 'V10',
+                'V11', 'V12', 'V13', 'V14')
     acc = {v: {'n': 0, 'nll': 0.0, 'rps': 0.0} for v in variants}
     per_row = {v: [] for v in variants}
     used = 0

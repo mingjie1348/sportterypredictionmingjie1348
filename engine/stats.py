@@ -43,11 +43,33 @@ def dynamic_dc_rho(lam_h, lam_a, league_rho=None):
     return rho
 
 
+def shrink_to_prior(value, prior, n, k):
+    """向先验收缩的统一工具 (B-P1-2): (n·value + k·prior) / (n + k)。
+
+    等价于共轭正态/Gamma 先验均值形式: n 为样本量, k 为先验强度 (伪样本数)。
+    n<=0 时完全回退先验; value/prior 非数值或非有限时返回 prior。
+    """
+    if n is None or n <= 0:
+        return prior
+    try:
+        n_f = float(n)
+        v = float(value)
+        p = float(prior)
+        k_f = float(k)
+    except (TypeError, ValueError):
+        return prior
+    if not (math.isfinite(n_f) and math.isfinite(v) and math.isfinite(p) and math.isfinite(k_f)):
+        return prior
+    if k_f < 0:
+        k_f = 0.0
+    if n_f + k_f <= 0:
+        return prior
+    return (n_f * v + k_f * p) / (n_f + k_f)
+
+
 def bayesian_shrinkage(sample_mean, sample_size, league_mean, k=10):
-    """贝叶斯收缩 — 有限数据时向联赛均值收缩"""
-    if sample_size <= 0:
-        return league_mean
-    return (sample_size * sample_mean + k * league_mean) / (sample_size + k)
+    """贝叶斯收缩 — 有限数据时向联赛均值收缩 (委托 shrink_to_prior)。"""
+    return shrink_to_prior(sample_mean, league_mean, sample_size, k)
 
 
 def ensemble_fuse(probs_list, weights=None):

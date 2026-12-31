@@ -959,7 +959,8 @@ def unsettled(limit=None, include_today=False):
     """
     today = datetime.now().strftime('%Y-%m-%d')
     sql = ("SELECT * FROM pred_snapshots "
-           "WHERE home_score IS NULL AND match_date IS NOT NULL "
+           "WHERE home_score IS NULL AND settled_at IS NULL "
+           "AND match_date IS NOT NULL "
            f"AND match_date {'<=' if include_today else '<'} ? "
            "ORDER BY match_date, match_key, market")
     params = [today]
@@ -981,18 +982,57 @@ def unsettled(limit=None, include_today=False):
     return rows
 
 
+_INVALID_PICKS = frozenset({
+    '', '未开盘', '未开', '无预测', '无', '待定', '数据未获取', 'none', 'null', 'nan',
+})
+
+
+def _clean_pick(pick):
+    """归一化主推文本; 占位/缺失值返回 '' (不可判定, 不判未命中)。"""
+    if pick is None or isinstance(pick, bool):
+        return ''
+    s = str(pick).strip().replace(' ', '')
+    return '' if s.lower() in _INVALID_PICKS else s
+
+
+def _is_score_token(token):
+    parts = str(token).split('-')
+    return len(parts) == 2 and all(p.isdigit() for p in parts)
+
+
+def _ttg_tokens(pick):
+    """'2球/3球' -> ['2球', '3球']; 只接受 0..6 球 或 7+球, 非法 token 丢弃。"""
+    out = []
+    for part in str(pick).split('/'):
+        p = part.strip()
+        if not p:
+            continue
+        if p.endswith('球'):
+            p = p[:-1]
+        if p == '7+':
+            out.append('7+球')
+        elif p.isdigit() and 0 <= int(p) <= 6:
+            out.append(f'{int(p)}球')
+    return out
+
+
 def _judge(market, probs, pick, home_score, away_score,
            half_home=None, half_away=None):
-    """按市场口径判定 (actual, hit); 不可判定返回 (None, None)"""
+    """按市场口径判定 (actual, hit); 不可判定返回 (None, None)
+
+    白名单校验: '未开盘'/'无预测' 等占位与非法标签一律 (None, None),
+    禁止按 'pick != actual' 误判为未命中 (hit=0)。
+    """
+    p = _clean_pick(pick)
     if market in ('HAD', 'HAD_MODELDIR'):
-        if not pick:
+        if p not in _HAD_DIRS:
             return None, None
         actual = ('胜' if home_score > away_score
                   else '平' if home_score == away_score else '负')
-        return actual, int(str(pick) == actual)
+        return actual, int(p == actual)
 
     if market in ('HHAD', 'HHAD_NOPULL', 'HHAD_OLDGRID', 'HHAD_ARGMAX'):
-        key = _hhad_key(pick)
+        key = _hhad_key(p)
         handicap = _fnum((probs or {}).get('_handicap')) if isinstance(probs, dict) else None
         if key is None or handicap is None:
             return None, None
@@ -1008,44 +1048,50 @@ def _judge(market, probs, pick, home_score, away_score,
         return actual, int(key == _hhad_key(actual))
 
     if market in ('TTG', 'TTG_OLDGRID'):
-        if not pick:
+        picks = _ttg_tokens(p)
+        if not picks:
             return None, None
         total = home_score + away_score
         actual = f"{total}球" if total < 7 else "7+球"
-        picks = [x.strip() for x in str(pick).split('/') if x.strip()]
         return actual, int(actual in picks)
 
     if market in ('CRS', 'CRS_OLDGRID'):
-        if not pick:
+        if not _is_score_token(p):
             return None, None
         actual = f"{home_score}-{away_score}"
-        return actual, int(str(pick) == actual)
+        return actual, int(p == actual)
 
     # HAFU: 需要半场比分; 半场缺失则不判定 (hit/actual 保持 NULL)
     if market in ('HAFU', 'HAFU_OLDGRID'):
-        if not pick or half_home is None or half_away is None:
+        if len(p) != 2 or any(ch not in _HAD_DIRS for ch in p):
+            return None, None
+        if half_home is None or half_away is None:
             return None, None
         ht = ('胜' if half_home > half_away
               else '平' if half_home == half_away else '负')
         ft = ('胜' if home_score > away_score
               else '平' if home_score == away_score else '负')
         actual = f"{ht}{ft}"
-        return actual, int(str(pick) == actual)
+        return actual, int(p == actual)
 
     return None, None
 
 
 def settle(match_key, home_score, away_score, half_home=None, half_away=None,
-           match_date=None):
+           match_date=None, expected=None, strict=False):
     """写入比分并回算 hit/actual, 只处理尚未结算的行 (幂等), 返回更新行数
 
     match_date: 比赛日; 同编号跨周重现已保留多行, 传入日期可精确定位 (缺省则按编号全量)。
     half_home/half_away 仅半全场 (HAFU) 判定需要; 缺失时该市场 hit/actual 为 NULL。
     结算同时补齐历史库关联 (history_match_id), 该场入库后即可回连。
+    expected: 期望更新的行数; 传入且实际不符时回滚本次事务 (不留下半结算状态)。
+    strict: 异常不吞, 向上抛出 (调用方据此区分「0 行」与「异常原因」)。
     """
     try:
         hs, as_ = int(home_score), int(away_score)
     except (TypeError, ValueError):
+        if strict:
+            raise ValueError(f'比分非法: home={home_score!r} away={away_score!r}')
         return 0
     hh = ha = None
     if half_home is not None and half_away is not None:
@@ -1054,6 +1100,7 @@ def settle(match_key, home_score, away_score, half_home=None, half_away=None,
         except (TypeError, ValueError):
             hh = ha = None
     now = time.strftime('%Y-%m-%d %H:%M:%S')
+    changed = 0
     try:
         conn = connect()
         try:
@@ -1071,11 +1118,15 @@ def settle(match_key, home_score, away_score, half_home=None, half_away=None,
                 for market, probs_json, pick, mdate in pending:
                     actual, hit = _judge(market, _jload(probs_json), pick, hs, as_, hh, ha)
                     updates.append((hs, as_, now, hit, actual, str(match_key), market, mdate))
-                conn.executemany(
+                cur = conn.executemany(
                     "UPDATE pred_snapshots SET home_score=?, away_score=?, settled_at=?, "
                     "hit=?, actual=? WHERE match_key=? AND market=? AND match_date IS ? "
                     "AND settled_at IS NULL",
                     updates)
+                changed = cur.rowcount if cur.rowcount is not None else len(updates)
+                if expected is not None and changed != expected:
+                    raise ValueError(
+                        f'更新行数不符: 预期 {expected}, 实际 {changed} (已回滚)')
                 for md in {row[7] for row in updates}:
                     hid = resolve_history_match_id(md, match_key)
                     if hid is not None:
@@ -1088,6 +1139,34 @@ def settle(match_key, home_score, away_score, half_home=None, half_away=None,
             conn.close()
     except Exception as e:
         print(f"[快照] 结算失败(已忽略): {e}")
+        if strict:
+            raise
+        return 0
+
+
+def settle_void(match_key, match_date=None, reason='无效场次'):
+    """把赛果无效 (取消/延期/无效场次) 的待结算行标记为已处理。
+
+    只写 settled_at 与 actual=原因, hit 保持 NULL (不可判定, 不计入命中率分母),
+    避免无效场次永久滞留在 unsettled 积压里。幂等: 只更新尚未结算的行。
+    """
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+    try:
+        conn = connect()
+        try:
+            with transaction(conn, immediate=True):
+                sql = ("UPDATE pred_snapshots SET settled_at=?, actual=?, hit=NULL "
+                       "WHERE match_key=? AND settled_at IS NULL")
+                params = [now, str(reason), str(match_key)]
+                if match_date:
+                    sql += " AND match_date=?"
+                    params.append(str(match_date))
+                cur = conn.execute(sql, params)
+                return cur.rowcount or 0
+        finally:
+            conn.close()
+    except Exception as e:
+        print(f"[快照] 无效场次标记失败(已忽略): {e}")
         return 0
 
 

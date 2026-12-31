@@ -12,10 +12,13 @@ import os
 import re
 import time
 
+from engine.feedback_rules import (evaluate_feedback_triggers,
+                                   get_feedback_rules)
 from engine.formatting import stars_to_score
 from engine.thresholds import STAR_TIER_HIGH
 from storage import sqlite as sqlite_store
 from verification.db_utils import latest_verified_history_filter
+from verification.stats import bayesian_hit_rate, beta_cdf
 
 
 _GOAL_BIAS_CACHE = {'value': None}
@@ -264,25 +267,27 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
         feedback['overall_rate'] = round(hits / total * 100, 1)
         feedback['sample_size'] = total
 
-        # 层次先验: 用全局命中率设定Beta参数 (虚拟样本数=5)
-        prior_strength = 5.0
+        # 层次先验: 用全局命中率设定Beta参数 (虚拟样本数=prior_strength)
+        _rules = get_feedback_rules()
+        prior_strength = _rules['prior_strength']
         global_rate = hits / total if total > 0 else 0.333
         prior_a = global_rate * prior_strength
         prior_b = (1 - global_rate) * prior_strength
 
         def _bayesian(h, n):
-            """计算Beta-Binomial后验均值和95%CI"""
-            if n == 0:
-                return 0.333, 0.0, 1.0
-            a = prior_a + h
-            b = prior_b + (n - h)
-            mean = a / (a + b)
-            # 正态近似CI
-            var = a * b / ((a + b) ** 2 * (a + b + 1))
-            std = math.sqrt(max(var, 1e-10))
-            ci_lo = max(0.0, mean - 1.96 * std)
-            ci_hi = min(1.0, mean + 1.96 * std)
-            return mean, ci_lo, ci_hi
+            """Beta-Binomial 精确后验: 返回 (均值, CI下界, CI上界, α, β)
+
+            B-P0-4: 与验证端 bayesian_hit_rate 共用同一实现 (精确 Beta 分位),
+            预测期 historical_feedback.*_ci 与验证报告口径一致。
+            """
+            res = bayesian_hit_rate(h, n, prior_alpha=prior_a, prior_beta=prior_b)
+            return (res['posterior_mean'], res['ci_lower'], res['ci_upper'],
+                    prior_a + h, prior_b + (n - h))
+
+        # B-P0-5: 判定阈值 (单一来源)
+        _warn_lv = _rules['high_conf_warning_level']
+        _sev_lv = _rules['high_conf_severe_level']
+        _cap_lv = _rules['high_conf_cap_level']
 
         # 2. 联赛命中率 (贝叶斯)
         if league:
@@ -290,10 +295,12 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
             lg_total = len(_lg)
             lg_hits = sum(v for v in _lg if v is not None)
             if lg_total >= 1:
-                bayes_rate, ci_lo, ci_hi = _bayesian(lg_hits or 0, lg_total)
+                bayes_rate, ci_lo, ci_hi, pa, pb = _bayesian(lg_hits or 0, lg_total)
                 feedback['league_rate'] = round(bayes_rate * 100, 1)
                 feedback['league_samples'] = lg_total
                 feedback['league_ci'] = f"{ci_lo*100:.0f}%-{ci_hi*100:.0f}%"
+                feedback['league_p_below_global'] = round(
+                    beta_cdf(global_rate, pa, pb), 4)
 
         # 3. 方向命中率 (贝叶斯)
         if had_dir:
@@ -301,10 +308,12 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
             dir_total = len(_dir)
             dir_hits = sum(v for v in _dir if v is not None)
             if dir_total >= 1:
-                bayes_rate, ci_lo, ci_hi = _bayesian(dir_hits or 0, dir_total)
+                bayes_rate, ci_lo, ci_hi, pa, pb = _bayesian(dir_hits or 0, dir_total)
                 feedback['direction_rate'] = round(bayes_rate * 100, 1)
                 feedback['direction_samples'] = dir_total
                 feedback['direction_ci'] = f"{ci_lo*100:.0f}%-{ci_hi*100:.0f}%"
+                feedback['direction_p_below_global'] = round(
+                    beta_cdf(global_rate, pa, pb), 4)
 
         # 4. 置信度校准 (贝叶斯)
         if conf_score >= 4.0:
@@ -313,13 +322,13 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
             hc_total = len(_hc)
             hc_hits = sum(v for v in _hc if v is not None)
             if hc_total >= 1:
-                bayes_rate, ci_lo, ci_hi = _bayesian(hc_hits or 0, hc_total)
+                bayes_rate, ci_lo, ci_hi, pa, pb = _bayesian(hc_hits or 0, hc_total)
                 feedback['high_conf_rate'] = round(bayes_rate * 100, 1)
                 feedback['high_conf_samples'] = hc_total
                 feedback['high_conf_ci'] = f"{ci_lo*100:.0f}%-{ci_hi*100:.0f}%"
-                # Ultra 7.7: 放宽阈值 0.55→0.50, 更早触发校准警告
-                if bayes_rate < 0.50:
-                    feedback['calibration_warning'] = '高置信度贝叶斯命中率偏低, 置信度评级可能过拟合'
+                feedback['high_conf_p_below_50'] = round(beta_cdf(_warn_lv, pa, pb), 4)
+                feedback['high_conf_p_below_45'] = round(beta_cdf(_sev_lv, pa, pb), 4)
+                feedback['high_conf_p_below_40'] = round(beta_cdf(_cap_lv, pa, pb), 4)
 
         # 5. 赔率区间命中率 (贝叶斯)
         if odds and odds > 0:
@@ -331,7 +340,7 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
             o_total = len(_sell)
             o_hits = sum(v for v in _sell if v is not None)
             if o_total >= 1:
-                bayes_rate, ci_lo, ci_hi = _bayesian(o_hits or 0, o_total)
+                bayes_rate, ci_lo, ci_hi, pa, pb = _bayesian(o_hits or 0, o_total)
                 feedback['odds_range_rate'] = round(bayes_rate * 100, 1)
                 feedback['odds_range_samples'] = o_total
                 feedback['odds_range_ci'] = f"{ci_lo*100:.0f}%-{ci_hi*100:.0f}%"
@@ -339,18 +348,30 @@ def query_historical_feedback(league, had_dir, conf_score, odds, db_path=None):
         if len(feedback) <= 2:
             return None
 
-        # 生成建议 (基于贝叶斯后验, 更稳健)
-        # Ultra 7.7: 放宽预警阈值 — 实证显示旧阈值(40/35/55)过保守
+        # B-P0-5: 统计判定 (概率阈值 + 每场总扣星上限), 与 confidence 共用规则
+        _trig = evaluate_feedback_triggers(feedback)
+        if _trig['warning']:
+            feedback['calibration_warning'] = '高置信度贝叶斯命中率偏低, 置信度评级可能过拟合'
+        feedback['triggers'] = _trig['triggers']
+        feedback['penalty_stars'] = _trig['penalty']
+        if _trig['cap_score'] is not None:
+            feedback['cap_score'] = _trig['cap_score']
+
+        # 生成建议 (基于后验概率判定)
+        trigger_set = set(_trig['triggers'])
         recs = []
-        if 'league_rate' in feedback and feedback['league_rate'] < 50:
+        if 'league' in trigger_set:
             ci = feedback.get('league_ci', '?')
-            recs.append(f"{league}贝叶斯命中率{feedback['league_rate']}%(CI:{ci})偏低")
-        if 'direction_rate' in feedback and feedback['direction_rate'] < 45:
+            recs.append(f"{league}贝叶斯命中率{feedback['league_rate']}%(CI:{ci})"
+                        f"显著低于全局{feedback['overall_rate']}%")
+        if 'direction' in trigger_set:
             ci = feedback.get('direction_ci', '?')
-            recs.append(f"{had_dir}方向贝叶斯命中率{feedback['direction_rate']}%(CI:{ci})偏低")
-        if 'high_conf_rate' in feedback and feedback['high_conf_rate'] < 55:
+            recs.append(f"{had_dir}方向贝叶斯命中率{feedback['direction_rate']}%(CI:{ci})"
+                        f"显著低于全局{feedback['overall_rate']}%")
+        if trigger_set & {'calibration_warning', 'high_conf_45', 'high_conf_40'}:
             ci = feedback.get('high_conf_ci', '?')
-            recs.append(f"高置信度贝叶斯命中率{feedback['high_conf_rate']}%(CI:{ci})偏低")
+            recs.append(f"高置信度贝叶斯命中率{feedback['high_conf_rate']}%(CI:{ci})偏低"
+                        f"(P(θ<{_warn_lv:.0%})={feedback.get('high_conf_p_below_50')})")
 
         feedback['recommendation'] = '；'.join(recs) if recs else '历史规律正常(贝叶斯)'
 

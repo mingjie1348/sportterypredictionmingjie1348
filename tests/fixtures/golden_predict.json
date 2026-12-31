@@ -13,13 +13,14 @@
     "p": "33%/26%/41%"
   },
   "lam": "1.9/1.2",
-  "score_wdl": "52.9/22.7/24.4",
+  "score_wdl": "54.7/22.5/22.8",
   "score_main_dir": "大",
   "total_goals_main": "3球(22.3%)",
   "half_full_main": null,
   "data_quality_score": 83,
   "market_gl_source": "test",
   "flag_keys": [
+    "lambda_fallback_shrink",
     "market_first",
     "ttg_bias_adj",
     "xg_missing"

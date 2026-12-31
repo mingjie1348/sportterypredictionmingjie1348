@@ -41,7 +41,7 @@ DIRS = ('胜', '平', '负')
 # (key, before_stage, after_stage, 说明)
 COMPARISONS = (
     ('mid_cascade', 'raw_fuse', 'draw_calib_in',
-     '中段校准链: odds_calibrator + advanced_calibration + odds_change + 初始偏差'),
+     '中段校准链: 2026-12-31 起 odds_calibration 已停用, advanced/odds_change 受 TTL 门禁; 本段当前应≈0(历史期间含三者)'),
     ('post_fusion_draw_calib', 'draw_calib_in', 'draw_calib_out',
      '融合后平局校准 (post_fusion_draw_calibration)'),
     ('home_bias_rule', 'draw_calib_out', 'model_pre_anchor',

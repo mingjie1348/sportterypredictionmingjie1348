@@ -51,7 +51,7 @@ Phase 1.5: 统计数据增强 (nowscore — 辅助, 为体彩预测提供数据)
   ├─ 三合一盘口: 亚盘/欧赔/大小球 (校准λ和市场信号)
   ├─ 近况战绩: 近5-6场form (指数衰减权重)
   ├─ 对赛交锋: h2h历史 (交锋趋势)
-  └─ 积分榜: 场均进失球 (贝叶斯收缩参数)
+  └─ 积分榜: 场均进失球 (经验收缩估计参数)
     │  (nowscore失败的场次 → 降级500.com, 最终保底用sporttery赔率)
     │
 Phase 2: 预测引擎 (v215_e2e.py — 所有概率最终对标体彩赔率)
@@ -252,7 +252,7 @@ python v215_verify.py "2026-07-26 201,202,203,204"
 ### 7.3 Ultra 7.1 修复 (2026-07-28 下午)
 
 - **严重**: 14:13 merge 将 25MB 全量库回退为 1452 场旧库 → 已从 git 历史 (8cda386) 恢复
-- **高影响 bug 修复**: `LEAGUE_AVG_GF_MAP` 语义混淆 — 原把"全场总进球"(2.4~3.3)当作贝叶斯收缩的"单队λ先验"(应~1.3), 导致 λ 系统性高估; 拆分为 `LEAGUE_AVG_GF_MAP`(单队, avg_goals/2) + `LEAGUE_AVG_GOALS_MAP`(全场)
+- **高影响 bug 修复**: `LEAGUE_AVG_GF_MAP` 语义混淆 — 原把"全场总进球"(2.4~3.3)当作收缩估计的"单队λ先验"(应~1.3), 导致 λ 系统性高估; 拆分为 `LEAGUE_AVG_GF_MAP`(单队, avg_goals/2) + `LEAGUE_AVG_GOALS_MAP`(全场)
 - `calibrate_odds_change_signal` 目标主胜率改为从标定库动态读取 (原硬编码, 数据更新不生效)
 - 回退参数表按 3099 场重算, 补 `美职联` 别名
 - 4个采集/回测脚本 `/workspace` 硬编码路径 → `SPORTTERY_WORKSPACE` 通用约定
@@ -276,3 +276,30 @@ python v215_verify.py "2026-07-26 201,202,203,204"
 ---
 
 *文档更新 — 2026-07-28*
+
+---
+
+## 八、贝叶斯相关实现清单 (2026-12-31 审查整改)
+
+> 命名口径: 仅 Beta-Binomial 共轭后验、GP 贝叶斯寻优保留"贝叶斯"; 经验先验加权 / 收缩估计不再称贝叶斯。
+> 配置单一来源: `engine/bayesian_config.py` + `predictions/bayesian_params.json` (schema `bayesian_params.v1`, 可用 `SPORTTERY_BAYESIAN_PARAMS` 覆盖)。
+
+- **P0**
+  - `posterior_ci` 对齐最终概率: 融合时点保留 `posterior_ci_at_fusion`, 链尾用 final 重算; Dirichlet CI 以 final 为中心 (`engine/bma_weights.py`, `engine/fusion_pipeline.py`, `engine/prob_state.py`)。
+  - HHAD `matrix_sources` 白名单补 `elo` / `line_prior`。
+  - `verification/stats.py::bayesian_hit_rate`: 输入校验; `total==0` 返回先验均值 / 先验精确 CI / `P(θ>baseline)`。
+  - `data/feedback.py` 与 `v215_verify.get_prediction_feedback` 共用 `bayesian_hit_rate` 精确 Beta 后验与同一层次先验 (`hier_prior`)。
+  - 反馈规则后验概率化: `engine/feedback_rules.py` + `engine/confidence.py` (联赛/方向 `P(θ组<θ全局)≥0.85` 各 -0.5★; 高置信 `P(θ<0.50/0.45/0.40)` 警告/-0.5★/封顶 3.5★; 单场合计最多 -1.0★)。
+- **P1**
+  - Dirichlet CI 源相关折减 `correlation_discount=0.5`; 回测 `scripts/backtest_posterior_ci.py`。
+  - `engine/stats.py::shrink_to_prior` 统一收缩; λ 回退路径用真实样本量调和平均 + `fallback_k=4.0` (`scripts/backtest_rolling.py` V11-V14 消融)。
+  - HHAD 线先验: `build_hhad_prior` 返回 `n/n_eff/scope/half_life_days`; 默认关闭时间衰减 (`half_life_days=0`); 权重 `weight_cap·n_eff/(n_eff+k_shrink=150)`, side 再 ×0.5 (`scripts/backtest_hhad_prior.py`)。
+  - 配置化: `h2h_beta_shrink` / `BayesianOptimizer` / GP 核参数改读 `predictions/bayesian_params.json`。
+  - 测试: `tests/test_bayesian_review.py` (P0, 10 例) + `tests/test_bayesian_components.py` (P1, 25 例)。
+- **P2**
+  - `calibrate/bayesian.py`: GP 核基矩阵按 length_scale 复用、Cholesky 逆预计算、`math.dist`/`math.sumprod` 内联 Matérn-5/2、修复 `acquisition<=1e-15` 候选重复生成; 48 trials 12.65s → 4.43s, 48/48 trial 参数与优化前一致。
+  - `verification/stats.py::_beta_ppf`: 二分 200→50 + 牛顿收尾 (闭式 PDF), 单次 ~1.06ms → ~0.40ms, 与旧实现最大差 4.4e-16。
+  - `engine/bayes_had.py`: 顶部 `DEPRECATED (2026-11-22 已停用)`; `fit_rho` 按 4 个 DC 格闭式计算 (18× 提速, rho 一致); `fit_hierarchical` 增 `rho_sample`, `shadow_bayes_had.run_walk_forward` 去掉重复 `fit_rho` 调用。
+  - 可观测性: `scripts/bayesian_health.py` (只读) 输出 posterior_ci 覆盖率 / 反馈触发分布 / HHAD 先验 scope 与权重 / skill_state 与 verify_history 一致性。
+
+*文档更新 — 2026-12-31*

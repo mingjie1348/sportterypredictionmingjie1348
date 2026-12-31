@@ -114,7 +114,10 @@ class ProbState:
                 'weights_raw': None,
                 # E 方案: Dirichlet 后验 95% 可信区间 [w_lo, w_hi] × [d_lo, d_hi] × [l_lo, l_hi]
                 #   以及有效样本数 n_eff (从四源间离散度估算)
+                # B-P0-1: posterior_ci 与最终概率对齐 (final ∈ ci_95 恒成立);
+                #   posterior_ci_at_fusion 保留融合时点口径仅供溯源。
                 'posterior_ci': None,
+                'posterior_ci_at_fusion': None,
             },
             'rules': [],
             'hhad': {
@@ -182,7 +185,7 @@ class ProbState:
         if weights_raw is not None:
             self._d['had']['weights_raw'] = _vec(weights_raw, nd=4)
 
-    def set_had_posterior_ci(self, ci_dict):
+    def set_had_posterior_ci(self, ci_dict, at_fusion=False):
         """纯写入 Dirichlet 后验 95% 可信区间。
 
         ci_dict: {
@@ -190,13 +193,16 @@ class ProbState:
           'n_eff': float,                                  # 有效样本数 (四源间离散度估算)
           'method': str,                                   # 生成方法描述
         }
+        at_fusion: True=融合时点口径 (posterior_ci_at_fusion, 仅溯源);
+                   False=与最终概率对齐口径 (posterior_ci)。
         """
         if not ci_dict:
             return
         ci = ci_dict.get('ci')
+        key = 'posterior_ci_at_fusion' if at_fusion else 'posterior_ci'
         if ci and len(ci) == 3:
             cleaned = [[_r(lo), _r(hi)] for lo, hi in ci]
-            self._d['had']['posterior_ci'] = {
+            self._d['had'][key] = {
                 'ci_95': cleaned,
                 'n_eff': _r(ci_dict.get('n_eff'), 2),
                 'method': ci_dict.get('method') or 'dirichlet_from_sources',
@@ -225,11 +231,15 @@ class ProbState:
         self._d['hhad']['matrix_argmax_dir'] = _dir_of(_HHAD_DIRS, _argmax(vec))
 
     def set_hhad_matrix_sources(self, sources_dict):
-        """纯写入 HHAD 三源概率快照 (shin/power/poisson_cal)。"""
+        """纯写入 HHAD 源概率快照 (shin/power/poisson_cal/elo/line_prior)。
+
+        B-P0-2: 白名单补齐 elo 与 line_prior, 避免管线已算出的第 4 源与
+        让球线历史先验被静默丢弃 (纯记录, 不影响任何计算)。
+        """
         if not sources_dict:
             return
         out = {}
-        for k in ('shin', 'power', 'poisson'):
+        for k in ('shin', 'power', 'poisson', 'elo', 'line_prior'):
             if k in sources_dict:
                 out[k] = _vec(sources_dict[k])
         if out:

@@ -531,15 +531,23 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
         if _h_rate is not None and _a_rate is not None:
             _shift_big_share((_h_rate + _a_rate) / 2.0, 0.25)
 
-    sorted_goals = sorted(goals_probs.items(), key=lambda x: x[1], reverse=True)
+    _goal_order = ['0球', '1球', '2球', '3球', '4球', '5球', '6球', '7+球']
+    sorted_goals = sorted(
+        goals_probs.items(),
+        key=lambda x: (-x[1], _goal_order.index(x[0]) if x[0] in _goal_order else 99))
     # 改进3: 4/5/7+ 尾部候选门控 (只改主推档位, 不改概率分布与 P(y) 质量)
     main_key, tail_gate = apply_ttg_tail_gate(goals_probs, total_lam)
-    top1 = (main_key, goals_probs[main_key])
+    # 门控后重排: 主推置首, 其余按概率降序 (排除 main 自身), 保证 top3[0]==main
+    # 且 dual_pick 两档不重复、top2 不取到 main 自身。
+    rest_goals = [(k, p) for k, p in sorted_goals if k != main_key]
+    ordered_goals = [(main_key, goals_probs[main_key])] + rest_goals
+    top1 = ordered_goals[0]
 
     # 展示层双选 (dual@1.0 回测标定): 前二概率差 <1.0pp 时并列展示两个进球数。
     # 只影响展示字段, 不改变 probs / main / 任何赔率与概率计算。
-    top2 = sorted_goals[1]
-    dual_gap_pp = round((top1[1] - top2[1]) * 100, 2)
+    top2 = ordered_goals[1]
+    # 门控可让主推不是概率最高档, 用绝对差衡量"前二接近程度"
+    dual_gap_pp = round(abs(top1[1] - top2[1]) * 100, 2)
     if dual_gap_pp < 1.0:
         dual_pick = f"{top1[0]}/{top2[0]}"
         dual_cover = (top1[1] + top2[1]) * 100
@@ -549,7 +557,7 @@ def compute_total_goals(lam_h, lam_a, ttg_odds=None, league=None, xg_cv_quality=
         main_display = f"{top1[0]}({top1[1] * 100:.1f}%)"
 
     return {
-        'top3': ' '.join(f"{k}:{p * 100:.1f}%" for k, p in sorted_goals[:3]),
+        'top3': ' '.join(f"{k}:{p * 100:.1f}%" for k, p in ordered_goals[:3]),
         'main': f"{top1[0]}({top1[1] * 100:.1f}%)",
         'main_display': main_display,
         'dual_pick': dual_pick,

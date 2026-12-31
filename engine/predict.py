@@ -151,7 +151,8 @@ def predict_match(match_num, data, *, runtime):
     scores, _crs_used = apply_crs_market(scores, _crs_market)
     if _crs_used:
         print("  [CRS] 竞彩比分盘已融合 (仅 CRS 输出)")
-    # 改进4: 比分 Top1 去集中 (只改展示列表, 不动 all_probs / 共享矩阵)
+    # 改进4: 比分 Top1 去集中 (仅改 CRS 展示网格 all_probs 与展示列表;
+    # 不回写 HAD/HHAD/TTG/HAFU 共享矩阵与概率)
     scores, _score_div = diversify_score_top1(scores)
     lam_recalibrated = _fp['lam_recalibrated']; lam_calib_note = _fp['lam_calib_note']
     lam_h_orig = _fp['lam_h_orig']; lam_a_orig = _fp['lam_a_orig']

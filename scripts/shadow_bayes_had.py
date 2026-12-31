@@ -111,15 +111,12 @@ def run_walk_forward(matches, start, step_days, window_days, half_life,
         if len(train) < min_train:
             cut = nxt
             continue
+        # B-P2-3: fit_hierarchical 内部已按同一批窗口样本拟合 rho,
+        # 原实现在此重复调用 fit_rho 一次 (sample 传 rho_sample 保持口径)
         model = bh.fit_hierarchical(
             train, date.fromordinal(cut), window_days=window_days,
             half_life_days=half_life, prior_strength=prior_strength,
-            iterations=5)
-        model['rho'] = bh.fit_rho(
-            [(m.get('league'), m['home'], m['away'], m['yh'], m['ya'],
-              0.5 ** ((cut - d) / half_life), d)
-             for m, d in zip(matches, all_ord) if cut - window_days <= d < cut],
-            model, sample=rho_sample)
+            iterations=5, rho_sample=rho_sample)
         kappa = bh.precision_kappa(res_hist) if len(res_hist) >= 200 else 0.5
         block_n = 0
         lam_sum = 0.0

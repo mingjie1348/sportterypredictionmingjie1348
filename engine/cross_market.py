@@ -816,19 +816,23 @@ def compute_cross_market_value(
     #   仅新增一个"平局场次让球盘优先"的消费侧标记, 供PDF/JSON醒目展示。
     draw_window_hhad_priority = False
     # 升级9: 平局窗口 logistic 概率化 — 硬阈值(平P≥30%)一刀切,
-    # 模型用 [P平, top2差] 输出HHAD判别力优于HAD的概率,
-    # 回归库样本充足时按概率触发(P≥0.6), 缺参时自动回退下方硬规则。
+    # 模型用 [P平, top2差] 输出HHAD判别力优于HAD的概率, 按训练集 85% 分位阈值触发
+    # (params['draw_window']['threshold'], 旧参数缺省 0.6 兼容), 缺参时回退硬规则。
     _dw_model_p = None
+    _dw_threshold = 0.6
     if had_open and mu and (upgrades or {}).get('draw_window_model') and (upg_params or {}).get('draw_window'):
         try:
+            _dw_cfg = upg_params['draw_window']
             _dwm = mu.DrawWindowModel()
-            _dwm.w = upg_params['draw_window']['w']
+            _dwm.w = _dw_cfg['w']
+            _dw_threshold = float(_dw_cfg.get('threshold', 0.6))
             _sp_sorted = sorted(had_probs, reverse=True)
             # 修复 train/serve 错位: 特征维数与训练一致 (仅 [P平, top2差])
             _dw_x = [had_probs[1], _sp_sorted[0] - _sp_sorted[1]]
             _dw_model_p = _dwm.predict(_dw_x)
         except Exception:
             _dw_model_p = None
+            _dw_threshold = 0.6
     if draw_attention is not None:
         draw_window_hhad_priority = True
         _hhad_dir_val = (hhad_primary_bet or {}).get('option', '')
@@ -845,11 +849,11 @@ def compute_cross_market_value(
             f"平局窗口HHAD优先: HAD平局P={_dar_p*100:.0f}%(差{_dar_gap*100:.0f}pp),让球盘判别力更稳"
             f",{_dw_ref}"
         )
-    elif had_open and _dw_model_p is not None and _dw_model_p >= 0.6:
-        # 模型触发(硬规则未触发时): 平局概率未达30%但特征组合指向HHAD更稳
+    elif had_open and _dw_model_p is not None and _dw_model_p >= _dw_threshold:
+        # 模型触发(硬规则未触发时): 特征组合指向 HHAD 判别力更稳
         draw_window_hhad_priority = True
         insight_parts.append(
-            f"平局窗口HHAD优先(模型P={_dw_model_p:.0%}≥60%): 让球盘判别力更稳"
+            f"平局窗口HHAD优先(模型P={_dw_model_p:.0%}≥阈值{_dw_threshold:.0%}): 让球盘判别力更稳"
         )
 
     # 净胜球分布提示 (刷新时若快照缺失则不猜概率)

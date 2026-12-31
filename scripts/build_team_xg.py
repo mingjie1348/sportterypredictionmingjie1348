@@ -276,7 +276,8 @@ def main(argv=None):
     print(f'[team_xg] 赛季={seasons} 训练季={sorted(train)}')
 
     from storage.sqlite import connect as _connect
-    conn = connect_ro(args.db) if args.dry_run else _connect(args.db)
+    # 门禁判定阶段始终只读 (写连接会切 WAL 改写库头, 门禁失败时也造成文件变更)
+    conn = connect_ro(args.db)
     has_history = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='historical_matches'"
     ).fetchone()
@@ -394,6 +395,9 @@ def main(argv=None):
         conn.close()
         return 0
 
+    # 门禁通过后才开写连接 (dry-run 保持只读)
+    conn.close()
+    conn = connect_ro(args.db) if args.dry_run else _connect(args.db)
     conn.executescript(DDL)
     conn.commit()
 

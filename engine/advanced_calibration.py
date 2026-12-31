@@ -69,37 +69,75 @@ def calib_total_samples(model_calib):
         return None
 
 
-def calib_gate(entry, total_samples, *, schema_version=None):
+def calib_gates(model_calib):
+    """从 model_calibration.json.gates 读取门槛 (配置单一真源)。
+
+    缺失字段回退模块默认常量; 运行时不再用硬编码常量覆盖配置。
+    """
+    gates = {}
+    if isinstance(model_calib, dict) and isinstance(model_calib.get('gates'), dict):
+        gates = model_calib['gates']
+
+    def _num(key, default, cast):
+        try:
+            val = gates.get(key)
+            return cast(val) if val is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        'min_total_samples': _num('min_total_samples', MIN_CALIB_TOTAL_SAMPLES, int),
+        'min_bucket_n': _num('min_bucket_n', MIN_CALIB_BUCKET_N, int),
+        'min_bias_pp': _num('min_bias_pp', MIN_CALIB_BIAS_PP, float),
+        'require_ci_excludes_zero': bool(gates.get('require_ci_excludes_zero', True)),
+        'total_ok': gates.get('total_ok', True),
+    }
+
+
+def calib_gate(entry, total_samples, *, schema_version=None, gates=None):
     """校准因子应用门槛。返回 (是否应用, 停用原因)。
 
     缺失字段一律视为不满足 (缺失不估算); 原因文本仅用于诊断输出。
+    gates 为 calib_gates(model_calib) 的产物; 未传时回退默认常量。
     """
+    gates = gates or {}
+    min_total = int(gates.get('min_total_samples', MIN_CALIB_TOTAL_SAMPLES))
+    min_bucket = int(gates.get('min_bucket_n', MIN_CALIB_BUCKET_N))
+    min_bias = float(gates.get('min_bias_pp', MIN_CALIB_BIAS_PP))
     if schema_version == 'legacy.v1':
         return False, 'legacy.v1 历史标定表缺门控字段, 全桶停用'
     if not entry:
         return False, '该桶无条目'
     if total_samples is None:
         return False, '缺少总样本数, 无法校验门槛'
-    if total_samples < MIN_CALIB_TOTAL_SAMPLES:
-        return False, f'总样本{total_samples}<门槛{MIN_CALIB_TOTAL_SAMPLES}'
+    if total_samples < min_total:
+        return False, f'总样本{total_samples}<门槛{min_total}'
+    if gates.get('total_ok') is False:
+        return False, '配置 gates.total_ok=false (总样本未达门槛, 受控冻结)'
     if entry.get('applied') is False:
         return False, str(entry.get('gate_reason') or '生成端已标记停用')
     n = entry.get('n')
-    if n is None or n < MIN_CALIB_BUCKET_N:
-        return False, f'桶样本{n}<门槛{MIN_CALIB_BUCKET_N}'
+    if n is None or n < min_bucket:
+        return False, f'桶样本{n}<门槛{min_bucket}'
     lo, hi = entry.get('ci95_low_pp'), entry.get('ci95_high_pp')
-    if lo is None or hi is None:
-        return False, '缺少偏差95%CI'
-    if lo <= 0 <= hi:
-        return False, f'偏差95%CI[{lo:+.1f},{hi:+.1f}]pp跨0'
+    if gates.get('require_ci_excludes_zero', True):
+        if lo is None or hi is None:
+            return False, '缺少偏差95%CI'
+        if lo <= 0 <= hi:
+            return False, f'偏差95%CI[{lo:+.1f},{hi:+.1f}]pp跨0'
     bias = entry.get('bias_pp')
-    if bias is None or abs(bias) <= MIN_CALIB_BIAS_PP:
-        return False, f'偏差{bias}pp未超{MIN_CALIB_BIAS_PP}pp'
+    if bias is None or abs(bias) <= min_bias:
+        return False, f'偏差{bias}pp未超{min_bias}pp'
     return True, None
 
 
 def apply_model_calibration(probs, selected_idx, model_calib):
-    """按实际主推方向的概率分桶应用残差校准, 返回 (概率, 诊断)。"""
+    """按实际主推方向的概率分桶应用残差校准, 返回 (概率, 诊断)。
+
+    修正口径: 以 bias_pp (实际命中率 - 标称概率) 为唯一真源, 修正量=0.5*bias_pp;
+    probability_correction.correction_factor 为历史混用分母产物, 运行时不再消费。
+    门槛读取配置 gates (配置单一真源), 并校验 gates.total_ok。
+    """
     if not model_calib:
         return list(probs), ['校准跳过[模型校准]: 无模型标定参数']
     mc = model_calib.get('probability_correction', {})
@@ -117,6 +155,7 @@ def apply_model_calibration(probs, selected_idx, model_calib):
     apply_ok, gate_reason = calib_gate(
         entry, calib_total_samples(model_calib),
         schema_version=calib_schema_version(model_calib),
+        gates=calib_gates(model_calib),
     )
     if not apply_ok:
         state = '停用' if entry.get('applied') is True else '未应用'
@@ -343,7 +382,7 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     if qe:
         h2h_decayed = qe.get('h2h_decayed', {})
         if h2h_decayed.get('raw_total', 0) >= 2:
-            # 使用时间衰减后的加权胜率作为贝叶斯先验
+            # 使用时间衰减后的加权胜率作为经验先验 (频率加权, 非共轭后验)
             # 与旧版 H2H 先验合并: 旧版占 60%, 时间衰减版占 40%
             decayed_total = h2h_decayed['weighted_total']
             if decayed_total > 0:

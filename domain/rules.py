@@ -29,8 +29,10 @@ DATA_SOURCE_ORDER: tuple[str, ...] = tuple(
 # 学习类校准器最小样本量（唯一定义；model_upgrades/config.settings 均从此导入）
 MIN_SAMPLES: dict[str, int] = {
     "odds_cal": 150,
-    "draw_window": 40,
-    "conf_ece": 40,
+    # 2026-12-31 校准审查: conf_ece/draw_window 原 40 门槛过低 (n=101 即影响星级
+    # 封顶与方向判定, isotonic 13 节点插在 101 样本上不稳定), 提高到 200。
+    "draw_window": 200,
+    "conf_ece": 200,
     "dc_fit": 120,
 }
 

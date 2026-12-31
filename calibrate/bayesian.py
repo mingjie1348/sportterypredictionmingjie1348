@@ -68,15 +68,37 @@ def _cholesky(matrix):
     n = len(matrix)
     lower = [[0.0] * n for _ in range(n)]
     for i in range(n):
+        li = lower[i]
+        mi = matrix[i]
         for j in range(i + 1):
-            value = matrix[i][j] - sum(lower[i][k] * lower[j][k] for k in range(j))
+            lj = lower[j]
+            acc = 0.0
+            for k in range(j):
+                acc += li[k] * lj[k]
+            value = mi[j] - acc
             if i == j:
                 if value <= 1e-12:
                     raise ValueError('核矩阵不正定')
-                lower[i][j] = math.sqrt(value)
+                li[j] = math.sqrt(value)
             else:
-                lower[i][j] = value / lower[j][j]
+                li[j] = value / lj[j]
     return lower
+
+
+def _invert_lower(lower):
+    """下三角 Cholesky 因子的逆 C = L^-1, 预计算一次供预测阶段 O(n^2) 求解。"""
+    n = len(lower)
+    inv = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        li = lower[i]
+        invi = inv[i]
+        invi[i] = 1.0 / li[i]
+        for j in range(i):
+            acc = 0.0
+            for k in range(j, i):
+                acc += li[k] * inv[k][j]
+            invi[j] = -acc / li[i]
+    return inv
 
 
 def _solve_lower(lower, rhs):
@@ -100,7 +122,7 @@ def _matern52(a, b, length_scale):
     return math.exp(-radius) * (1.0 + radius + 5.0 * scaled / 3.0)
 
 
-def _fit_gp(points, values):
+def _fit_gp(points, values, length_scales=None, noises=None):
     n = len(points)
     mean = sum(values) / n
     variance = sum((v - mean) ** 2 for v in values) / n
@@ -110,11 +132,21 @@ def _fit_gp(points, values):
                 'lower': [[1.0 if i == j else 0.0 for j in range(n)] for i in range(n)],
                 'length_scale': 1.0, 'noise': 1e-6, 'constant': True}
     normalized = [(v - mean) / std for v in values]
+    if length_scales is None or noises is None:
+        from engine.bayesian_config import load_bayesian_params
+        gp_cfg = load_bayesian_params()['gp']
+        if length_scales is None:
+            length_scales = tuple(gp_cfg.get('length_scales') or (0.06, 0.10, 0.16, 0.25, 0.40, 0.65, 1.0, 1.6))
+        if noises is None:
+            noises = tuple(gp_cfg.get('noises') or (1e-6, 1e-4, 1e-3, 0.01, 0.03, 0.10))
     best = None
-    for length_scale in (0.06, 0.10, 0.16, 0.25, 0.40, 0.65, 1.0, 1.6):
-        for noise in (1e-6, 1e-4, 1e-3, 0.01, 0.03, 0.10):
-            kernel = [[_matern52(a, b, length_scale) + (noise if i == j else 0.0)
-                       for j, b in enumerate(points)] for i, a in enumerate(points)]
+    # 核基矩阵只依赖 length_scale, 与 noise 无关: 每个 length_scale 只算一次,
+    # 再对 noises 逐一对角加噪 (与逐组合重算完全等价, 省去 5/6 的核构造)
+    for length_scale in length_scales:
+        base = [[_matern52(a, b, length_scale) for b in points] for a in points]
+        for noise in noises:
+            kernel = [[base[i][j] + (noise if i == j else 0.0)
+                       for j in range(n)] for i in range(n)]
             try:
                 lower = _cholesky(kernel)
             except ValueError:
@@ -128,16 +160,37 @@ def _fit_gp(points, values):
         raise ValueError('无法拟合高斯过程核')
     _, length_scale, noise, lower, alpha = best
     return {'mean': mean, 'std': std, 'alpha': alpha, 'lower': lower,
+            'inv_lower': _invert_lower(lower),
             'length_scale': length_scale, 'noise': noise, 'constant': False}
 
 
 def _predict_gp(model, points, point):
     if model['constant']:
         return model['mean'], 0.0
-    covariance = [_matern52(point, observed, model['length_scale']) for observed in points]
-    mean = model['mean'] + model['std'] * sum(k * a for k, a in zip(covariance, model['alpha']))
-    solved = _solve_lower(model['lower'], covariance)
-    variance = max(1e-12, 1.0 - sum(v * v for v in solved))
+    length_scale = model['length_scale']
+    inv_ls2 = 1.0 / (length_scale * length_scale)
+    _dist = math.dist
+    _sqrt = math.sqrt
+    _exp = math.exp
+    covariance = []
+    # 内联 Matérn-5/2: 平方距离用 C 实现的 math.dist 一次算出 (逐维 Python
+    # 循环是原热点), 再做核变换
+    for observed in points:
+        delta = _dist(point, observed)
+        scaled = delta * delta * inv_ls2
+        radius = _sqrt(5.0 * scaled)
+        covariance.append(_exp(-radius) * (1.0 + radius + 5.0 * scaled / 3.0))
+    mean = model['mean'] + model['std'] * math.sumprod(covariance, model['alpha'])
+    inv_lower = model.get('inv_lower')
+    if inv_lower is not None:
+        solved_sq = 0.0
+        for row in inv_lower:
+            w = math.sumprod(row, covariance)
+            solved_sq += w * w
+    else:
+        solved = _solve_lower(model['lower'], covariance)
+        solved_sq = sum(v * v for v in solved)
+    variance = max(1e-12, 1.0 - solved_sq)
     return mean, model['std'] * math.sqrt(variance)
 
 
@@ -155,10 +208,17 @@ class BayesianOptimizer:
     """以 Matérn-5/2 高斯过程 + 期望改进最小化确定性目标。"""
 
     def __init__(self, dimensions: Sequence[SearchDimension], *, seed=42, n_initial=5,
-                 n_candidates=1024, initial_points: Optional[Sequence[dict]] = None, xi=0.01):
+                 n_candidates=None, initial_points: Optional[Sequence[dict]] = None, xi=None):
         self.dimensions = tuple(dimensions)
         if not self.dimensions or len({d.name for d in self.dimensions}) != len(self.dimensions):
             raise ValueError('搜索维度必须非空且参数名唯一')
+        if n_candidates is None or xi is None:
+            from engine.bayesian_config import load_bayesian_params
+            gp_cfg = load_bayesian_params()['gp']
+            if n_candidates is None:
+                n_candidates = gp_cfg['n_candidates']
+            if xi is None:
+                xi = gp_cfg['xi']
         if n_initial < 1 or n_candidates < 1 or xi < 0:
             raise ValueError('n_initial/n_candidates 必须为正, xi 必须非负')
         self.seed = int(seed)
@@ -202,9 +262,14 @@ class BayesianOptimizer:
         values = [t.value for t in trials]
         model = _fit_gp(points, values)
         seen = {self._key(t.params) for t in trials}
+        trial_keys = set(seen)
         best_value = min(values)
         best = None
-        for units in self._candidate_units(list(zip(points, values, [t.details for t in trials]))):
+        # 候选只生成一次: 原实现在 acquisition<=1e-15 分支会用同一 seed
+        # 重新生成完全相同的候选列表 (B-P2-1 修复重复生成)
+        candidate_units = self._candidate_units(
+            list(zip(points, values, [t.details for t in trials])))
+        for units in candidate_units:
             params = self._decode(units)
             key = self._key(params)
             if key in seen:
@@ -213,7 +278,7 @@ class BayesianOptimizer:
             rounded = self._encode(params)
             mean, std = _predict_gp(model, points, rounded)
             acquisition = _expected_improvement(best_value, mean, std, self.xi)
-            distance = min(sum((x - y) ** 2 for x, y in zip(rounded, p)) for p in points)
+            distance = min(math.dist(rounded, p) for p in points)
             rank = (acquisition, distance)
             if best is None or rank > best[0]:
                 best = (rank, params, acquisition, mean, std)
@@ -222,12 +287,12 @@ class BayesianOptimizer:
         _, params, acquisition, mean, std = best
         if acquisition <= 1e-15:
             candidates = []
-            for units in self._candidate_units(list(zip(points, values, [t.details for t in trials]))):
+            for units in candidate_units:
                 candidate = self._decode(units)
-                if self._key(candidate) in {self._key(t.params) for t in trials}:
+                if self._key(candidate) in trial_keys:
                     continue
                 encoded = self._encode(candidate)
-                distance = min(sum((x - y) ** 2 for x, y in zip(encoded, p)) for p in points)
+                distance = min(math.dist(encoded, p) for p in points)
                 candidates.append((distance, candidate))
             if candidates:
                 params = max(candidates, key=lambda item: item[0])[1]

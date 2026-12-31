@@ -2,9 +2,9 @@
 
 全部为纯函数与显式阈值，按 2026-12-30 评估报告 predictions/model_accuracy_eval.json 定参：
   1. 恢复平局通道（p_d>=30% 且平赔有支撑时允许/扶正平局主推）
-  2. 收紧高置信上界（对称封顶 70%，客队强队 68%，实测 0.7-0.8 档命中仅 57.4%）
+  2. 收紧高置信上界（对称封顶 68%，客队强队 65%，实测 0.7-0.8 档命中仅 57.4%）
   3. 总进球 4/5/7+ 尾部候选门控（只改主推档位，不改概率分布）
-  4. 比分 Top1 去集中（1-1 收缩 0.90，历史 Top1 命中 8.42%→9.90%，1-1 占比 46.5%→28.0%）
+  4. 比分 Top1 去集中（1-1 收缩 0.90，历史 Top1 命中 8.42%→8.66%，1-1 占比 46.5%→17.1%）
   5. 联赛分层风险封顶 + 平局风险难度折扣
   6. 市场锚基线收敛与统计显著偏离门槛
 
@@ -105,6 +105,7 @@ def apply_draw_channel(probs, had):
     if not draw_odds_supported(had) or pd < DRAW_CHANNEL_MIN_P:
         return list(probs), False, ''
     other_max = max(pw, pl)
+    original_gap = max(0.0, other_max - pd)  # 诊断文本用触发前 gap, 避免负差/变异后自证
     if other_max - pd > DRAW_CHANNEL_MAX_GAP:
         return list(probs), False, ''
     if pd < other_max + DRAW_CHANNEL_ALIGN_EPS:
@@ -121,7 +122,7 @@ def apply_draw_channel(probs, had):
         s = pw + pd + pl
         pw, pd, pl = pw / s, pd / s, pl / s
     reason = (f'平局通道: p_d={pd:.1%}>=30% 且平赔{float(had["d"]):.2f}有支撑, '
-              f'与最高胜/负差{other_max - pd:.1%}<=8pp→主推平')
+              f'与最高胜/负差{original_gap:.1%}<=8pp→主推平')
     return [pw, pd, pl], True, reason
 
 
@@ -159,7 +160,8 @@ def diversify_score_top1(scores):
 
     仅当 1-1 为 Top1 且 p>12.5% 时收缩至 0.90；差额按全比分矩阵其余比分原比例
     回填，再按新分布重排 top3_filtered / high_top3 / top5_raw。
-    只影响 CRS 网格与展示列表，不回写 poisson_wdl / hhad_wdl / TTG / HAFU。
+    scores['all_probs'] 在 CRS 链路上是「展示网格」(已融合比分盘)，本函数会
+    原地改写它；HAD/HHAD/TTG/HAFU 的共享矩阵与 poisson_wdl/hhad_wdl 不受影响。
     """
     if not isinstance(scores, dict):
         return scores, False

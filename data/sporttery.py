@@ -354,8 +354,13 @@ def _parse_zqbfzb_match(key, m):
 
     if isinstance(score, str) and ':' in score:
         parts = score.split(':')
-        h_s, a_s = int(parts[0]), int(parts[1])
-        result['winFlag'] = 'H' if h_s > a_s else ('D' if h_s == a_s else 'A')
+        try:
+            h_s, a_s = int(parts[0]), int(parts[1])
+        except (TypeError, ValueError, IndexError):
+            # P2-6: 非数字比分 (如 'a:b') 不抛异常, 归为无比分 (调用方按缺赛果处理)
+            result['winFlag'] = ''
+        else:
+            result['winFlag'] = 'H' if h_s > a_s else ('D' if h_s == a_s else 'A')
     else:
         result['winFlag'] = ''
 
@@ -401,9 +406,10 @@ def parse_result(match_data):
             # 半场/让球盘/赔率缺失一律 None, 由入库层写 NULL
             'half_home': match_data.get('half_home'),
             'half_away': match_data.get('half_away'),
-            'had_result': match_data['had_result'],
-            'hhad_result': match_data['hhad_result'],
-            'goal_line': match_data['goal_line'],
+            # P2-6: 缺键不抛 KeyError; 单场解析失败由调用方隔离, 不拖垮整批
+            'had_result': (match_data.get('had_result') or '数据未获取'),
+            'hhad_result': (match_data.get('hhad_result') or '数据未获取'),
+            'goal_line': match_data.get('goal_line'),
             'had_odds': {'h': None, 'd': None, 'a': None},
             'total_goals': total_goals,
             'match_status': '完' if _finished else '',

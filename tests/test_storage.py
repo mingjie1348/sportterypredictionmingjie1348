@@ -898,11 +898,12 @@ def test_historical_stats_isolate_latest_run_per_date(tmp_path, monkeypatch):
     conn.close()
 
     stats = v215_verify.get_historical_stats()
-    assert stats['total_pred'] == 2
-    assert (stats['total_had'], stats['total_had_denom']) == (1, 2)
-    assert (stats['total_hhad'], stats['total_hhad_denom']) == (1, 2)
+    # P1-1 口径 A: verify_history 全量明细均计入 (同 (verify_date, match_key) 由新 run 覆盖)
+    assert stats['total_pred'] == 3
+    assert (stats['total_had'], stats['total_had_denom']) == (2, 3)
+    assert (stats['total_hhad'], stats['total_hhad_denom']) == (2, 3)
     feedback = v215_verify.get_prediction_feedback()
-    assert feedback['sample_size'] == 2 and feedback['overall_rate'] == 0.5
+    assert feedback['sample_size'] == 3 and feedback['overall_rate'] == 2 / 3
 
 
 def test_drift_statistics_exclude_stale_runs(tmp_path, monkeypatch):
@@ -929,9 +930,10 @@ def test_drift_statistics_exclude_stale_runs(tmp_path, monkeypatch):
     before = path.read_bytes()
     monkeypatch.setattr(drift, 'DB', str(path))
 
-    assert drift.match_rates('2026-11-27') == ((1, 1, 1.0), (2, 1, 0.5))
-    assert drift.direction_weakness('2026-11-27') == {'胜': 1.0, '负': 0.0}
-    assert drift.match_rates('2026-11-28') == ((3, 2, 2 / 3), (0, 0, None))
+    # P1-1 口径 A: 全量明细均计入 (不再按 verify_stats.run_id 过滤)
+    assert drift.match_rates('2026-11-27') == ((1, 1, 1.0), (3, 1, 1 / 3))
+    assert drift.direction_weakness('2026-11-27') == {'胜': 0.5, '负': 0.0}
+    assert drift.match_rates('2026-11-28') == ((4, 2, 0.5), (0, 0, None))
     assert path.read_bytes() == before
 
 
@@ -961,10 +963,11 @@ def test_production_feedback_excludes_stale_runs(tmp_path, monkeypatch):
 
     result = feedback.query_historical_feedback(
         'Test', '胜', 4.0, 2.0, db_path=str(path))
-    assert result['sample_size'] == 3
-    assert result['overall_rate'] == 66.7
-    assert result['direction_samples'] == 3
-    assert result['high_conf_samples'] == 2
+    # P1-1 口径 A: 全量明细均计入 (含旧 run 的不同 match_key 行)
+    assert result['sample_size'] == 4
+    assert result['overall_rate'] == 75.0
+    assert result['direction_samples'] == 4
+    assert result['high_conf_samples'] == 3
 
 
 def test_model_upgrade_training_excludes_stale_runs_and_bad_probabilities(tmp_path, monkeypatch):
@@ -994,13 +997,15 @@ def test_model_upgrade_training_excludes_stale_runs_and_bad_probabilities(tmp_pa
     assert upgrades._verified_probabilities('50%/60%/90%') is None
 
     features, labels = upgrades.build_draw_window_samples(str(path))
-    assert len(features) == 2
-    assert sorted(labels) == [0.0, 1.0]
-    assert sorted(features) == [[0.25, 0.35], [0.3, 0.2]]
+    # P1-1 口径 A: 全量明细均计入 (R1 两行合法概率也入样; NaN/50%-50% 仍被剔除)
+    assert len(features) == 4
+    assert sorted(labels) == [0.0, 0.0, 1.0, 1.0]
+    assert [[round(x, 6) for x in f] for f in sorted(features)] == [
+        [0.05, 0.85], [0.25, 0.35], [0.3, 0.2], [0.4, 0.05]]
     calibrator = upgrades.fit_confidence_calibrator(str(path))
-    assert calibrator['n'] == 2
-    assert calibrator['xs'] == pytest.approx([-0.3, 0.35])
-    assert calibrator['ys'] == pytest.approx([0.0, 1.0])
+    assert calibrator['n'] == 4
+    assert calibrator['xs'] == pytest.approx([-0.3, -0.05, 0.35, 0.85])
+    assert calibrator['ys'] == pytest.approx([0.0, 0.0, 1.0, 1.0])
     assert path.read_bytes() == before
 
 
@@ -1033,7 +1038,8 @@ def test_deep_analysis_calibration_excludes_stale_runs_and_invalid_probabilities
     lines = []
     deep_analysis.task5(lines)
     text = '\n'.join(lines)
-    assert 'regression.db, n=4' in text
+    # P1-1 口径 A: 全量明细均计入 (Old 仅 1 场不足分组成 3 场, 不打印; 无效概率行仍剔除)
+    assert 'regression.db, n=5' in text
     assert '| Test | 4 | 50.0% | 55% | -4.6% |' in text
     assert 'Old' not in text and 'nan' not in text.lower()
     assert path.read_bytes() == before
@@ -1062,9 +1068,11 @@ def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, c
 
     monkeypatch.setattr(rule_ablation, 'VERIFY_DB', str(verify_path))
     merged = {}
-    assert rule_ablation._merge_verify_results(merged) == 2
-    assert merged[('2026-11-28', 'Home', 'Away')] == {'idx': 0, 'total': 3}
-    assert ('2026-11-28', 'OLD') not in merged
+    # P1-1 口径 A: 全量明细均计入; 同一 (日期,主客队) 双键只填一次, 旧 run 行先入不覆盖
+    assert rule_ablation._merge_verify_results(merged) == 3
+    assert merged[('2026-11-28', 'Home', 'Away')] == {'idx': 0, 'total': 1}
+    assert merged[('2026-11-28', 'OLD')] == {'idx': 0, 'total': 1}
+    assert merged[('2026-11-28', 'NEW')] == {'idx': 0, 'total': 3}
 
     class _FakeLake:
         def __enter__(self):
@@ -1087,7 +1095,8 @@ def test_backtest_result_supplements_exclude_stale_runs(tmp_path, monkeypatch, c
         {'date': '2026-11-28', 'home': 'Home', 'away': 'Away', 'total': 3,
          'model': {}, 'market': {}, 'league': 'Test'}], {}, {})
     output = capsys.readouterr().out
-    assert re.search(r'\n\s*0\.55\s+1\s+100\.0%\s+100\.0%', output)
+    # P1-1 口径 A: OLD/NEW 两行同键均对齐 (2 对), 生产 tg_hit 1/2=50%
+    assert re.search(r'\n\s*0\.55\s+2\s+100\.0%\s+50\.0%', output)
     assert verify_path.read_bytes() == verify_before
 
 

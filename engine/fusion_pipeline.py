@@ -180,13 +180,15 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     p1_w, p1_d, p1_l = fused_probs
 
     # E 方案 (b): Dirichlet 后验 95% CI — 以 fused_probs 为中心
+    # B-P0-1: 此时点仅保留"融合时点"口径 (posterior_ci_at_fusion);
+    #   与最终概率对齐的 posterior_ci 在链尾 set_had_probs('final') 处重算。
     if state is not None:
         try:
             _ci = dirichlet_ci_from_sources(
                 [market_probs, power_probs, poisson_calibrated, elo_probs],
                 fused_probs)
             if _ci:
-                state.set_had_posterior_ci(_ci)
+                state.set_had_posterior_ci(_ci, at_fusion=True)
         except Exception as exc:
             notes.append(f'[诊断] Dirichlet后验CI计算失败: {type(exc).__name__}: {exc}')
 
@@ -376,12 +378,27 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     if model_calib:
         fused_probs, model_notes = apply_model_calibration(
             fused_probs, had_min_idx, model_calib)
+        # 链尾封顶: model_calibration 自身封顶 0.90/0.60, 若未来启用会突破 68%/65%
+        # 极端概率收口; 在其后重新执行 cap_extreme_probabilities, 保证最终口径一致。
+        if _triple_ok(had):
+            fused_probs, _cap_again = cap_extreme_probabilities(fused_probs, had)
+            if _cap_again:
+                notes.append('模型校准后链尾封顶: 极端概率重新收口≤68%(客队强队≤65%)')
         p1_w, p1_d, p1_l = fused_probs
         _adv_notes.extend(model_notes)
 
     # P1: 纯写入 — HAD 最终概率态与主推方向快照 (规则只改方向, 不改概率)
     if state is not None:
         state.set_had_probs('final', fused_probs)
+        # B-P0-1: 最终概率口径的 Dirichlet CI (所有校准/规则改写之后重算)
+        try:
+            _ci_final = dirichlet_ci_from_sources(
+                [market_probs, power_probs, poisson_calibrated, elo_probs],
+                fused_probs)
+            if _ci_final:
+                state.set_had_posterior_ci(_ci_final)
+        except Exception as exc:
+            notes.append(f'[诊断] Dirichlet最终CI计算失败: {type(exc).__name__}: {exc}')
         state.set_had_decided(had_min_idx, had_dirs)
 
     # Ultra 6.0: λ-赔率方向冲突校准

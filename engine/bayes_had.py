@@ -1,5 +1,10 @@
 """engine.bayes_had — HAD 贝叶斯层级影子模型 (纯函数, 无 IO)
 
+DEPRECATED (2026-11-22 已停用): 本模型仅保留为研究/影子回测资产, 不接入生产
+预测链路, 也不得被 engine 生产模块导入 (仅 scripts/shadow_bayes_had.py 与
+tests/test_bayes_had.py 使用)。生产 HAD 概率以 engine.fusion_pipeline 融合
+链路为准; 若需重启影子评估, 请直接使用 scripts/shadow_bayes_had.py。
+
 结构:
   1) 赔率先验: 由 1X2 赔率反解市场 λ主/λ客 (独立 Poisson 拟合 1X2 概率)
   2) 球队后验: Gamma-Poisson 层级收缩
@@ -143,7 +148,8 @@ def implied_market_lambdas(odds_h, odds_d, odds_a):
 
 
 def fit_hierarchical(matches, cutoff, window_days=730, half_life_days=180,
-                     prior_strength=12.0, iterations=5, league_prior_matches=25.0):
+                     prior_strength=12.0, iterations=5, league_prior_matches=25.0,
+                     rho_sample=1500):
     """时间衰减的 Gamma-Poisson 层级拟合 (只用 cutoff 之前 window 内的比赛)。
 
     matches: [{'date','league','home','away','home_score','away_score'}] (可带 odds)
@@ -236,7 +242,7 @@ def fit_hierarchical(matches, cutoff, window_days=730, half_life_days=180,
         'rho': 0.0, 'global_home': g_home, 'global_away': g_away,
         'n_train': len(rows), 'cutoff': str(cutoff)[:10],
     }
-    model['rho'] = fit_rho(rows, model)
+    model['rho'] = fit_rho(rows, model, sample=rho_sample)
     return model
 
 
@@ -252,24 +258,53 @@ def predict_lambdas(model, league, home, away):
 
 
 def fit_rho(rows, model, sample=1500, grid=None):
-    """在最近 sample 场上网格搜索 DC rho, 最大化加权比分对数似然。"""
+    """在最近 sample 场上网格搜索 DC rho, 最大化加权比分对数似然。
+
+    B-P2-3 (2026-12-31): 闭式计算单场比分概率, 不再为每个 rho 重建并归一化
+    (M+1)x(M+1) 比分矩阵。score_matrix 中只有 4 个 Dixon-Coles 修正格
+    ((0,0),(0,1),(1,0),(1,1)) 的 tau 依赖 rho, 其余格为 Poisson 乘积, 故
+        p[yh][ya] = ph[yh]*pa[ya]*tau(yh,ya) / Z,
+        Z = S_ph*S_pa + Σ_{4 格} ph_i*pa_j*(max(tau_ij, 1e-9) - 1)
+    与 score_matrix 口径一致 (p=0 或 Z<=0 时该场不贡献)。
+    """
     if not rows:
         return 0.0
     if grid is None:
         grid = [i * 0.03 for i in range(-4, 5)]
     recent = sorted(rows, key=lambda r: r[6], reverse=True)[:sample]
-    lam = []
+    prepared = []
     for lg, h, a, yh, ya, w, _d in recent:
         lh, la = predict_lambdas(model, lg, h, a)
-        lam.append((lh, la, yh, ya, w, lg, h, a))
+        m = max(MAX_GOALS, yh, ya)
+        ph = [poisson_pmf(i, lh) for i in range(m + 1)]
+        pa = [poisson_pmf(j, la) for j in range(m + 1)]
+        prepared.append((lh, la, yh, ya, w, ph, pa, sum(ph), sum(pa)))
     best_rho, best_ll = 0.0, -1e18
     for rho in grid:
         ll = 0.0
-        for lh, la, yh, ya, w, *_ in lam:
-            mat = score_matrix(lh, la, rho, max_goals=max(MAX_GOALS, yh, ya))
-            if yh >= len(mat) or ya >= len(mat):
+        for lh, la, yh, ya, w, ph, pa, sph, spa in prepared:
+            t00 = 1.0 - lh * la * rho
+            t01 = 1.0 + lh * rho
+            t10 = 1.0 + la * rho
+            t11 = 1.0 - rho
+            total = (sph * spa
+                     + ph[0] * pa[0] * (max(t00, 1e-9) - 1.0)
+                     + ph[0] * pa[1] * (max(t01, 1e-9) - 1.0)
+                     + ph[1] * pa[0] * (max(t10, 1e-9) - 1.0)
+                     + ph[1] * pa[1] * (max(t11, 1e-9) - 1.0))
+            if total <= 0:
                 continue
-            p = mat[yh][ya]
+            if yh == 0 and ya == 0:
+                tau = t00
+            elif yh == 0 and ya == 1:
+                tau = t01
+            elif yh == 1 and ya == 0:
+                tau = t10
+            elif yh == 1 and ya == 1:
+                tau = t11
+            else:
+                tau = 1.0
+            p = ph[yh] * pa[ya] * max(tau, 1e-9) / total
             if p > 0:
                 ll += w * math.log(p)
         if ll > best_ll:

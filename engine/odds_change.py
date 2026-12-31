@@ -92,6 +92,10 @@ def apply_odds_change_analysis_calibration(probs, had, hhad, league, odds_change
             pw *= (1.0 + h_adj)
             pd *= (1.0 + d_adj)
             pl *= (1.0 + a_adj)
+            # 乘法调整后先归一化, 再交给后续加减式修正, 避免中间态总和偏离 1
+            _s = pw + pd + pl
+            if _s > 0:
+                pw, pd, pl = pw / _s, pd / _s, pl / _s
 
             # 记录变动方向
             dir_strs = []
@@ -123,6 +127,9 @@ def apply_odds_change_analysis_calibration(probs, had, hhad, league, odds_change
                 pd += draw_delta
                 pw -= draw_delta * 0.5
                 pl -= draw_delta * 0.5
+                _s = pw + pd + pl
+                if _s > 0:
+                    pw, pd, pl = pw / _s, pd / _s, pl / _s
                 notes.append(f'平赔变动校准: {dc}→平{"↑" if draw_delta>0 else "↓"}{abs(draw_delta)*100:.1f}pp')
 
     # ===== 2. HAD-HHAD联动信号校准 (Part 4) =====
@@ -142,6 +149,9 @@ def apply_odds_change_analysis_calibration(probs, had, hhad, league, odds_change
                     pw += home_delta
                     pd -= home_delta * 0.3
                     pl -= home_delta * 0.7
+                    _s = pw + pd + pl
+                    if _s > 0:
+                        pw, pd, pl = pw / _s, pd / _s, pl / _s
                     notes.append(f'HAD-HHAD联动: 同时上升→主{home_delta*100:+.1f}pp')
         elif hh['had_h'] == '下降' and hh['hhad_h'] == '下降':
             both = linkage.get('both_down', {})
@@ -154,6 +164,9 @@ def apply_odds_change_analysis_calibration(probs, had, hhad, league, odds_change
                     pw += home_delta  # 负值→主胜下降
                     pd -= home_delta * 0.3
                     pl -= home_delta * 0.7
+                    _s = pw + pd + pl
+                    if _s > 0:
+                        pw, pd, pl = pw / _s, pd / _s, pl / _s
                     notes.append(f'HAD-HHAD联动: 同时下降→主{home_delta*100:+.1f}pp')
 
     # ===== 3. HAD/HHAD矛盾信号 → HHAD可靠性调整 (Part 6) =====

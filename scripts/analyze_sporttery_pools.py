@@ -30,6 +30,32 @@ def log(msg):
 def get_conn():
     conn = _db_connect(DB_PATH, read_only=True)
     conn.row_factory = sqlite3.Row
+    cols = {r[1] for r in conn.execute('PRAGMA table_info(historical_matches)')}
+    if not {'sp_ttg_data', 'sp_hafu_data', 'sp_crs_data'}.issubset(cols):
+        # 兼容当前库结构: 旧列 sp_* 已迁至 odds_change_history(ttg_data/hafu_data/crs_data),
+        # 用 TEMP 表同名遮蔽 main.historical_matches, 仅暴露下游查询所需 7 列。
+        conn.execute('''CREATE TEMP TABLE historical_matches (
+            id INTEGER, league TEXT, home_score INTEGER, away_score INTEGER,
+            result TEXT, sp_ttg_data TEXT, sp_hafu_data TEXT, sp_crs_data TEXT)''')
+        rows = conn.execute('''
+            SELECT hm.id, hm.league, hm.home_score, hm.away_score, hm.result,
+                   (SELECT o.ttg_data FROM main.odds_change_history o
+                     WHERE o.match_db_id=hm.id AND o.odds_type='ttg'
+                     ORDER BY o.seq DESC LIMIT 1),
+                   (SELECT o.hafu_data FROM main.odds_change_history o
+                     WHERE o.match_db_id=hm.id AND o.odds_type='hafu'
+                     ORDER BY o.seq DESC LIMIT 1),
+                   (SELECT o.crs_data FROM main.odds_change_history o
+                     WHERE o.match_db_id=hm.id AND o.odds_type='crs'
+                     ORDER BY o.seq DESC LIMIT 1)
+            FROM main.historical_matches hm
+            WHERE hm.result IN ('H','D','A')
+              AND hm.home_score IS NOT NULL AND hm.away_score IS NOT NULL''').fetchall()
+        conn.executemany(
+            'INSERT INTO historical_matches VALUES (?,?,?,?,?,?,?,?)',
+            [tuple(r) for r in rows])
+        conn.commit()
+        log(f"  兼容模式: 从 odds_change_history 构造终赔样本 {len(rows)} 场")
     return conn
 
 

@@ -831,11 +831,12 @@ def test_recalibration_uses_latest_runs_and_excludes_unresolved_hits(tmp_path, m
 
     result = json.loads(candidate_out.read_text(encoding='utf-8'))
     validation = json.loads(validation_out.read_text(encoding='utf-8'))
-    assert result['gates']['total_samples'] == 3
-    assert result['gates']['probability_samples'] == 3
-    assert result['overall'] == {'model_hit_rate': 66.7, 'samples': 3}
-    assert result['probability_correction']['45-55%']['n'] == 1
-    assert result['probability_correction']['45-55%']['actual_pct'] == 100.0
+    # P1-1 口径 A: 全量明细均计入 (OLD 行不再按 run_id 被丢弃)
+    assert result['gates']['total_samples'] == 4
+    assert result['gates']['probability_samples'] == 4
+    assert result['overall'] == {'model_hit_rate': 50.0, 'samples': 4}
+    assert result['probability_correction']['45-55%']['n'] == 2
+    assert result['probability_correction']['45-55%']['actual_pct'] == 50.0
     assert result['probability_correction']['25-35%']['n'] == 2
     assert result['probability_correction']['25-35%']['actual_pct'] == 50.0
     assert validation['status'] == 'insufficient_data'
@@ -1356,7 +1357,8 @@ def test_hhad_pipeline_odds_follows_final_had_dir():
 
 
 def test_had_draw_ban_retired_but_deviation_gate_kept(monkeypatch):
-    """主推禁平已退役: 概率 argmax=平 且模型领先市场≥15pp 时允许推平; 偏离不足仍回跟热门。"""
+    """主推禁平已退役: 概率 argmax=平 且模型领先市场≥15pp 时允许推平;
+    非平局方向偏离不显著仍回跟热门; 平局通道触发时按 f391786 策略豁免护栏。"""
     import engine.fusion_pipeline as fp
 
     monkeypatch.setattr(fp, 'post_fusion_draw_calibration', lambda p, *_a, **_k: p)
@@ -1394,10 +1396,16 @@ def test_had_draw_ban_retired_but_deviation_gate_kept(monkeypatch):
                    for p in strong['_market_first']['policies'])
     assert 'draw_demoted' not in strong['flags']
 
-    # 2) 模型平局领先不足 15pp → 仍由偏离门槛回跟热门
-    weak = _run([0.34, 0.33, 0.33], [0.25, 0.40, 0.35])
+    # 2) 模型转推非平方向且偏离不显著 (dq 缺失) → 仍由偏离门槛回跟热门
+    weak = _run([0.40, 0.25, 0.35], [0.25, 0.15, 0.60])
     assert weak['had_min_idx'] == 0
     assert weak['flags'].get('deviation_gated') is True
+
+    # 2b) 平局通道触发 (p_d>=30% 且平赔有支撑) → 豁免偏离门槛 (f391786 策略)
+    draw = _run([0.34, 0.33, 0.33], [0.25, 0.40, 0.35])
+    assert draw['had_min_idx'] == 1
+    assert draw['flags'].get('draw_channel') is True
+    assert 'deviation_gated' not in draw['flags']
 
     # 3) 无市场锚时概率 argmax=平 不再被强制改次高
     monkeypatch.setattr(fp, 'shin_method', lambda _odds: None)

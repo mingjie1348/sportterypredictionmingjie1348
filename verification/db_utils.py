@@ -11,18 +11,15 @@ BACKUP_DIR = os.path.join(PREDICTIONS_DIR, 'backups')
 
 
 def latest_verified_history_filter(alias='verify_history'):
-    """仅保留每个验证日最新 verify_stats run 对应的逐场记录。"""
-    latest_run = (
-        f'SELECT latest_stats.run_id FROM verify_stats latest_stats '
-        f'WHERE latest_stats.verify_date={alias}.verify_date '
-        f'ORDER BY latest_stats.verified_at DESC, latest_stats.id DESC LIMIT 1'
-    )
-    has_stats = (
-        f'EXISTS (SELECT 1 FROM verify_stats latest_stats '
-        f'WHERE latest_stats.verify_date={alias}.verify_date)'
-    )
-    return (f'{alias}.verify_date IS NOT NULL AND '
-            f'(NOT {has_stats} OR {alias}.run_id IS ({latest_run}))')
+    """逐场最新记录过滤 (P1-1 重定义): verify_history 全量行即最新有效样本。
+
+    口径: verify_stats 聚合列已改为由该日期全量明细重算 (verification.stats_recompute),
+    且 verify_history 以 (verify_date, match_key) 唯一 (新 run 覆盖旧行), 不再按
+    verify_stats.run_id 过滤 —— 旧实现在「某日期被只含部分场次的新 run 覆盖」时,
+    会把旧 run 的其余场次整批滤掉 (如 2026-11-08 30 场只剩 5 场)。
+    仅排除 verify_date 为空的遗留行, 函数签名与调用方保持不变。
+    """
+    return f'{alias}.verify_date IS NOT NULL'
 
 
 def backup_db(reason=''):

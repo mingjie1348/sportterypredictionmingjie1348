@@ -77,8 +77,8 @@ def verify_prediction(pred_data, result_data):
     # 比分缺失 → '数据未获取' + score_hit=None (禁止 "None-None"/0 占位)
     actual_score = f"{_hs}-{_as}" if _hs is not None and _as is not None else '数据未获取'
 
-    # 解析top3比分
-    top3_scores = re.findall(r'(\d+-\d+):\d+\.\d', top3_str)
+    # 解析top3比分 (P2-4: 兼容 '2-1:18.5%' / '2-1(18%)' / '2-1：18%' 等展示格式, 避免漏采)
+    top3_scores = re.findall(r'(\d+-\d+)\s*(?:[:：]|\()?\s*\d+(?:\.\d+)?\s*%?\)?', top3_str)
     if _hs is None or _as is None or not top3_scores:
         score_hit = None
     else:
@@ -90,23 +90,25 @@ def verify_prediction(pred_data, result_data):
     # 半全场验证 (Pro 3.2)
     pred_hf = pred.get('half_full') or {}
     pred_hf_main = pred_hf.get('main', '')  # 如 "胜胜(35.2%)"
-    # 提取预测组合 (前两个字)
-    pred_hf_combo = pred_hf_main[:2] if len(pred_hf_main) >= 2 else ''
+    # P2-3: 白名单正则提取半全场组合 (兼容前导空格/展示前缀); 不匹配 → '' (不可判定 None, 不误判 False)
+    _hf_m = re.match(r'\s*(?:主推[:：]?\s*)?([胜平负])([胜平负])', str(pred_hf_main or ''))
+    pred_hf_combo = f'{_hf_m.group(1)}{_hf_m.group(2)}' if _hf_m else ''
 
     # 计算实际半全场结果 (半场缺失 → 不判定, hf_hit=None, 禁止按 0:0 处理)
     half_home = result_data.get('half_home')
     half_away = result_data.get('half_away')
     actual_hf_combo = ''
     hf_hit = None
-    if half_home is not None and half_away is not None and actual_had:
+    _actual_ft = _norm_dir(actual_had)
+    if (half_home is not None and half_away is not None
+            and _actual_ft in ('胜', '平', '负')):
         if half_home > half_away:
             actual_ht = '胜'
         elif half_home == half_away:
             actual_ht = '平'
         else:
             actual_ht = '负'
-        actual_ft = actual_had  # 全场结果 = HAD结果
-        actual_hf_combo = f"{actual_ht}{actual_ft}"
+        actual_hf_combo = f"{actual_ht}{_actual_ft}"
         hf_hit = pred_hf_combo == actual_hf_combo if pred_hf_combo else None
 
     # 总进球数验证 (Pro 3.2: 体彩第三种玩法)
@@ -121,7 +123,8 @@ def verify_prediction(pred_data, result_data):
 
     # 计算实际总进球数类别 (总进球缺失 → 不判定, tg_hit=None)
     actual_tg_label = ''
-    if actual_total is not None:
+    # P2-2: total_goals=-1 是「赛果未获取」占位, 不得当作合法标签 ('-1')
+    if actual_total is not None and actual_total >= 0:
         actual_tg_label = '7+' if actual_total >= 7 else str(actual_total)
 
     tg_hit = (pred_tg_combo == actual_tg_label
@@ -259,23 +262,30 @@ def calibrate_confidence(verified_matches):
         # Ultra 19.0: 小样本区间 + 与实际预测概率的偏差
         lo, hi = _wilson_interval(hits, len(matches))
         pred_probs = []
+        prob_hits = 0
         for v in matches:
             probs = _cal_parse_probs(v.get('pred_had_p', ''))
             d = str(v.get('pred_had_dir') or '')
             if probs and d in _CAL_DIRS:
                 pred_probs.append(probs[_CAL_DIRS.index(d)])
+                prob_hits += 1 if v.get('had_hit') else 0
         n_with_prob = len(pred_probs)
         mean_pred = (sum(pred_probs) / n_with_prob) if n_with_prob else None
-        gap = (rate / 100 - mean_pred) if mean_pred is not None else None
+        # P2-7: gap / significant 统一用「有可解析概率的样本」子集 (与 mean_pred 同分母),
+        # 原实现用整档命中率对比子集均值, 两个分母不一致。
+        rate_prob = (prob_hits / n_with_prob) if n_with_prob else None
+        lo_p, hi_p = _wilson_interval(prob_hits, n_with_prob) if n_with_prob else (0.0, 0.0)
+        gap = (rate_prob - mean_pred) if mean_pred is not None else None
         results.append({
             'level': label_map[level], 'total': len(matches), 'hits': hits,
             'n_with_prob': n_with_prob,
             'rate': round(rate, 1), 'expected': f'>={threshold}%' if threshold > 0 else '<50%',
             'status': status,
             'ci95': [round(lo, 4), round(hi, 4)],
+            'rate_with_prob': round(rate_prob * 100, 1) if rate_prob is not None else None,
             'mean_pred': round(mean_pred, 4) if mean_pred is not None else None,
             'gap': round(gap, 4) if gap is not None else None,
-            'significant': bool(mean_pred is not None and (hi < mean_pred or lo > mean_pred)),
+            'significant': bool(mean_pred is not None and (hi_p < mean_pred or lo_p > mean_pred)),
         })
 
     # 生成摘要

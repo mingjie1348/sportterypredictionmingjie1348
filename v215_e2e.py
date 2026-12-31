@@ -422,7 +422,7 @@ AUTO_SWOT = True
 # 全部为增量安全升级: 数据/参数缺失时自动回退原逻辑, 控制台标注 [升级] 状态
 UPGRADES = {
     'robust_goal_line':   True,   # 1 盘口加权中位数 + 初终盘Kalman混合
-    'odds_calibration':   True,   # 2 赔率→概率 isotonic 校准 (历史库训练)
+    'odds_calibration':   False,  # 2 [2026-12-31 停用] 赔率→概率 isotonic 校准: 阶段级/整链回放均无显著收益(点估计略劣), 见 analysis/odds_calib_disable_eval.json
     'glicko2_form':       True,   # 3 Glicko-2 近况评分 (含不确定性降权)
     'h2h_shrink':         True,   # 4 对赛小样本贝塔收缩
     'dc_lambda':          True,   # 5 DC攻防强度λ (与市场λ混合)
@@ -2952,6 +2952,11 @@ def _load_advanced_calibration():
     try:
         with open(_ADV_CALIB_PATH, 'r', encoding='utf-8') as f:
             data = json.load(f)
+        from engine.calibration_ttl import static_calibration_stale, STATIC_CALIB_MAX_AGE_DAYS
+        _stale, _age = static_calibration_stale(data, _ADV_CALIB_PATH)
+        if _stale:
+            print(f'  [高级标定] 超龄({_age}天>{STATIC_CALIB_MAX_AGE_DAYS}天), 降级诊断模式(不应用)')
+            return None
         n_modules = sum(1 for k in ['ht_ft_transition','rest_days','team_odds_bias',
                                      'cross_market','form_effect','h2h'] if data.get(k))
         print(f'  [高级标定] 加载{n_modules}大模块 ({data.get("total_matches",0)}场数据)')
@@ -2984,6 +2989,11 @@ def _load_odds_movement_calibration():
     try:
         with open(_ODDS_MOVEMENT_CALIB_PATH, 'r', encoding='utf-8') as f:
             data = json.load(f)
+        from engine.calibration_ttl import static_calibration_stale, STATIC_CALIB_MAX_AGE_DAYS
+        _stale, _age = static_calibration_stale(data, _ODDS_MOVEMENT_CALIB_PATH)
+        if _stale:
+            print(f'  [赔率变动] 超龄({_age}天>{STATIC_CALIB_MAX_AGE_DAYS}天), 降级诊断模式(不应用)')
+            return None
         n_leagues = len(data.get('by_league', {}))
         n_matches = data.get('total_matches_analyzed', 0)
         print(f'  [赔率变动] 加载校准因子 ({n_matches}场, {n_leagues}个联赛)')
@@ -3041,6 +3051,11 @@ def _load_pools_calibration():
     try:
         with open(_POOLS_CALIB_PATH, 'r', encoding='utf-8') as f:
             data = json.load(f)
+        from engine.calibration_ttl import static_calibration_stale, STATIC_CALIB_MAX_AGE_DAYS
+        _stale, _age = static_calibration_stale(data, _POOLS_CALIB_PATH)
+        if _stale:
+            print(f'  [体彩池] 超龄({_age}天>{STATIC_CALIB_MAX_AGE_DAYS}天), 降级诊断模式(不应用)')
+            return None
         print(f'  [体彩池] 加载赔率偏差校准 (TTG/HAFU/CRS)')
         return data
     except Exception as e:
@@ -3067,6 +3082,11 @@ def _load_league_patterns_calibration():
     try:
         with open(_LEAGUE_PATTERNS_CALIB_PATH, 'r', encoding='utf-8') as f:
             data = json.load(f)
+        from engine.calibration_ttl import static_calibration_stale, STATIC_CALIB_MAX_AGE_DAYS
+        _stale, _age = static_calibration_stale(data, _LEAGUE_PATTERNS_CALIB_PATH)
+        if _stale:
+            print(f'  [联赛模式] 超龄({_age}天>{STATIC_CALIB_MAX_AGE_DAYS}天), 降级诊断模式(不应用)')
+            return None
         n_leagues = data.get('analysis_meta', {}).get('total_leagues', 0)
         print(f'  [联赛模式] 加载 ({n_leagues}个联赛, {data["analysis_meta"]["total_matches"]}场)')
         return data
@@ -3099,6 +3119,11 @@ def _load_odds_change_analysis_calibration():
     try:
         with open(_ODDS_CHANGE_ANALYSIS_CALIB_PATH, 'r', encoding='utf-8') as f:
             data = json.load(f)
+        from engine.calibration_ttl import static_calibration_stale, STATIC_CALIB_MAX_AGE_DAYS
+        _stale, _age = static_calibration_stale(data, _ODDS_CHANGE_ANALYSIS_CALIB_PATH)
+        if _stale:
+            print(f'  [赔率变动分析] 超龄({_age}天>{STATIC_CALIB_MAX_AGE_DAYS}天), 降级诊断模式(不应用)')
+            return None
         print(f'  [赔率变动分析] 加载 ({data["total_had_sample"]}场HAD, {data["total_conflict_sample"]}场矛盾信号)')
         return data
     except Exception as e:

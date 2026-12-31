@@ -50,26 +50,34 @@ def compute_movement_analysis():
     # 每场比赛: 首次赔率(seq=0) vs 末次赔率(seq=max), 对比实际结果
     log("分析 HAD 赔率变动方向...")
     
-    c.execute("""
-        SELECT hm.id as match_id, hm.league, hm.result,
-               hm.fc_ouzhi_init_w, hm.fc_ouzhi_final_w,
-               hm.fc_ouzhi_init_d, hm.fc_ouzhi_final_d,
-               hm.fc_ouzhi_init_l, hm.fc_ouzhi_final_l,
-               hm.fc_yazhi_init, hm.fc_yazhi_final,
-               hm.fc_daxiao_init, hm.fc_daxiao_final,
-               hm.home_score, hm.away_score
-        FROM historical_matches hm
-        WHERE hm.result IN ('H','D','A')
-          AND hm.score_verified = 1
-          AND hm.fc_ouzhi_init_w IS NOT NULL AND hm.fc_ouzhi_final_w IS NOT NULL
-          AND hm.fc_ouzhi_init_w > 1 AND hm.fc_ouzhi_final_w > 1
-    """)
-    rows_500 = c.fetchall()
+    hm_cols = {r[1] for r in c.execute('PRAGMA table_info(historical_matches)')}
+    rows_500 = []
+    _m500 = {'fc_ouzhi_init_w', 'fc_ouzhi_final_w', 'fc_ouzhi_init_d', 'fc_ouzhi_final_d',
+             'fc_ouzhi_init_l', 'fc_ouzhi_final_l', 'fc_yazhi_init', 'fc_yazhi_final',
+             'fc_daxiao_init', 'fc_daxiao_final'}
+    if _m500.issubset(hm_cols):
+        c.execute("""
+            SELECT hm.id as match_id, hm.league, hm.result,
+                   hm.fc_ouzhi_init_w, hm.fc_ouzhi_final_w,
+                   hm.fc_ouzhi_init_d, hm.fc_ouzhi_final_d,
+                   hm.fc_ouzhi_init_l, hm.fc_ouzhi_final_l,
+                   hm.fc_yazhi_init, hm.fc_yazhi_final,
+                   hm.fc_daxiao_init, hm.fc_daxiao_final,
+                   hm.home_score, hm.away_score
+            FROM historical_matches hm
+            WHERE hm.result IN ('H','D','A')
+              AND hm.fc_ouzhi_init_w IS NOT NULL AND hm.fc_ouzhi_final_w IS NOT NULL
+              AND hm.fc_ouzhi_init_w > 1 AND hm.fc_ouzhi_final_w > 1
+        """)
+        rows_500 = c.fetchall()
+    else:
+        log("  当前库无 500.com 初终赔列, 跳过该降级源 (仅用 odds_change_history)")
     log(f"  500.com 初终赔匹配: {len(rows_500)} 场")
     
     # ===== 2. odds_change_history 时序分析 (更丰富) =====
     log("分析 odds_change_history 时序数据...")
     
+    _verified_sql = " AND hm.score_verified = 1" if 'score_verified' in hm_cols else ""
     c.execute("""
         SELECT och.match_db_id, hm.league, hm.result,
                MIN(CASE WHEN och.seq=0 THEN och.h END) as h_first,
@@ -88,8 +96,7 @@ def compute_movement_analysis():
         FROM odds_change_history och
         JOIN historical_matches hm ON hm.id = och.match_db_id
         WHERE och.odds_type='had' AND och.h IS NOT NULL
-          AND hm.result IN ('H','D','A')
-          AND hm.score_verified = 1
+          AND hm.result IN ('H','D','A')""" + _verified_sql + """
         GROUP BY och.match_db_id
         HAVING h_first IS NOT NULL AND h_last IS NOT NULL
     """)
@@ -129,7 +136,8 @@ def compute_movement_analysis():
         '持平': {
             'n': same_h, 'home_win': round(same_h_win/same_h, 3) if same_h else 0,
         },
-        '信号强度': round((down_h_win/down_h - up_h_win/up_h)*100, 1) if down_h and up_h else 0,
+        # 与 by_league / by_odds_range 同口径: 信号强度 = 升赔主胜率 - 降赔主胜率
+        '信号强度': round((up_h_win/up_h - down_h_win/down_h)*100, 1) if down_h and up_h else 0,
     }
     
     # ===== 4. 整体方向分析 (odds_change_history) =====

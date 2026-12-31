@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date as _date
 
 from .math import shin_method
 
@@ -87,23 +88,37 @@ def _match_day(value):
 
 # ---------------------------------------------------------------- HHAD
 
-def build_hhad_prior(line, league, match_date, conn_fn):
+def build_hhad_prior(line, league, match_date, conn_fn, params=None):
     """让球盘口线历史基率 — HHAD 专有。
 
     取同联赛、同盘口线的历史场次, 计算 (主队净胜球 + 盘口线) 的胜/平/负频率。
-    同线样本不足时退到同侧(让球/受让)盘口, 但每场仍用其自身盘口线计算,
-    不做任何跨线折算。样本不足 → None (不使用 0/均值兜底)。
+    同线样本不足时退到同侧(让球/受让)盘口, 作为弱先验 (见 pipeline 权重折减)。
+
+    B-P1-3 (2026-12-31):
+      - 时间衰减可选: 每场按 w = 0.5 ** (age_days / half_life_days) 加权;
+        walk-forward 消融 (scripts/backtest_hhad_prior.py) 显示衰减对本先验
+        Brier 单调变差 (365d/730d 分别 +0.0008/+0.0002), 故默认 half_life_days=0
+        关闭衰减, 保留参数供后续联赛级重标定;
+      - 同侧回退: 实测"按当前线平移判定"会显著变差 (side Brier 0.650→0.709),
+        故保留各场自身盘口线口径, 但由 pipeline 视为弱先验 (权重折减);
+      - 返回 n (原始样本数) 与 n_eff (衰减后有效样本数), 供 pipeline 按
+        n_eff/(n_eff+k) 给权重; 样本不足 → None (不使用 0/均值兜底)。
     """
+    from engine.bayesian_config import load_bayesian_params
+    cfg = params or load_bayesian_params()['hhad_prior']
+    min_n = int(cfg.get('min_n', MIN_LINE_N))
+    half_life = float(cfg.get('half_life_days', 0.0))
     day = _match_day(match_date)
     if line is None or not league or not day:
         return None
     try:
         line = float(line)
+        day_ord = _date.fromisoformat(day).toordinal()
     except (TypeError, ValueError):
         return None
     rows = _fetch(
         conn_fn,
-        "SELECT home_score, away_score, sp_goal_line FROM historical_matches "
+        "SELECT match_date, home_score, away_score, sp_goal_line FROM historical_matches "
         "WHERE league=? AND match_date<? AND home_score IS NOT NULL "
         "AND away_score IS NOT NULL AND sp_goal_line IS NOT NULL "
         "ORDER BY match_date DESC LIMIT 1200",
@@ -111,30 +126,49 @@ def build_hhad_prior(line, league, match_date, conn_fn):
     if not rows:
         return None
 
-    exact = [r for r in rows if abs(float(r[2]) - line) < 1e-6]
+    def _decay(date_value):
+        if half_life <= 0:
+            return 1.0
+        d = _match_day(date_value)
+        if not d:
+            return 0.0
+        try:
+            age = max(0, day_ord - _date.fromisoformat(d).toordinal())
+        except ValueError:
+            return 0.0
+        return 0.5 ** (age / half_life)
+
+    exact = [r for r in rows if abs(float(r[3]) - line) < 1e-6]
     scope = 'exact'
-    if len(exact) < MIN_LINE_N:
-        same_side = [r for r in rows if (float(r[2]) > 0) == (line > 0)]
-        if len(same_side) < MIN_LINE_N:
+    selected = exact
+    if len(exact) < min_n:
+        same_side = [r for r in rows if (float(r[3]) > 0) == (line > 0)]
+        if len(same_side) < min_n:
             return None
-        exact = same_side
+        selected = same_side
         scope = 'side'
 
-    hw = hd = hl = 0
-    for hs, as_, gl in exact:
+    hw = hd = hl = 0.0
+    sw = 0.0
+    for date_value, hs, as_, gl in selected:
+        w = _decay(date_value)
+        if w <= 0:
+            continue
+        sw += w
         gl_used = line if scope == 'exact' else float(gl)
         margin = float(hs) - float(as_) + gl_used
         if margin > 0:
-            hw += 1
+            hw += w
         elif margin == 0:
-            hd += 1
+            hd += w
         else:
-            hl += 1
-    n = hw + hd + hl
-    if n <= 0:
+            hl += w
+    n = len(selected)
+    if n <= 0 or sw <= 0:
         return None
-    return {'probs': [hw / n, hd / n, hl / n], 'n': n,
-            'line': line, 'scope': scope}
+    return {'probs': [hw / sw, hd / sw, hl / sw], 'n': n,
+            'n_eff': round(sw, 2), 'line': line, 'scope': scope,
+            'half_life_days': half_life}
 
 
 # ---------------------------------------------------------------- CRS

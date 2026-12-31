@@ -52,7 +52,9 @@ from verification.db_utils import backup_db, latest_verified_history_filter
 from verification.stats import *  # noqa: F401,F403
 from verification.core import *  # noqa: F401,F403
 from verification.lessons import generate_lessons
-from engine.formatting import stars_to_score
+from verification.stats_recompute import recompute_verify_stats
+from engine.feedback_rules import get_feedback_rules
+from engine.formatting import parse_pct_triple, stars_to_score
 from storage import sqlite as sqlite_store
 from storage.json_store import atomic_write_json
 from storage.migrations import migrate
@@ -764,6 +766,8 @@ def _init_verification_schema(conn):
     safe_alter(conn, 'verify_stats', 'had_denom', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'hhad_denom', 'INTEGER')
     safe_alter(conn, 'verify_stats', 'unopened', 'INTEGER')
+    # 无明细的孤儿 stats 行标记 (审计与累计口径排除; 见 verification/stats_recompute.py)
+    safe_alter(conn, 'verify_stats', 'stats_only', 'INTEGER')
     # 一次性回填旧批次分母 (只补空值): 由该 run 的 hits/rate 反推,
     # 保持与 had_rate/hhad_rate 同一 run 口径; 反推失败回退 has_pred。
     try:
@@ -940,73 +944,62 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
         single_rps = None
         single_ll = None
         if had_p and had_p != 'N/A':
-            try:
-                probs = [float(x.strip().rstrip('%')) / 100 for x in had_p.split('/')]
-                if len(probs) == 3 and sum(probs) > 0:
-                    # 与 calculate_rps / metric_skill_analysis 一致: 先归一化概率向量
-                    probs = [x / sum(probs) for x in probs]
-                    actual_had = v.get('actual_had', '')
-                    if actual_had in ['胜', '平', '负']:
-                        actual_idx = ['胜', '平', '负'].index(actual_had)
-                        actual = [0, 0, 0]
-                        actual[actual_idx] = 1
-                        rps_val = 0.0
-                        for i in range(2):
-                            cum_p = sum(probs[:i+1])
-                            cum_a = sum(actual[:i+1])
-                            rps_val += (cum_p - cum_a) ** 2
-                        rps_val /= 2.0
-                        single_rps = round(rps_val, 4)
-                        ll_val = -math.log(max(probs[actual_idx], 1e-10))
-                        single_ll = round(ll_val, 4)
-            except:
-                pass
+            # P2-7: 与批次 calculate_rps 同口径 —— 统一走 parse_pct_triple (0..100, 和 100±2pp)
+            probs = parse_pct_triple(had_p)
+            if probs is not None:
+                actual_had = v.get('actual_had', '')
+                if actual_had in ['胜', '平', '负']:
+                    actual_idx = ['胜', '平', '负'].index(actual_had)
+                    actual = [0, 0, 0]
+                    actual[actual_idx] = 1
+                    rps_val = 0.0
+                    for i in range(2):
+                        cum_p = sum(probs[:i+1])
+                        cum_a = sum(actual[:i+1])
+                        rps_val += (cum_p - cum_a) ** 2
+                    rps_val /= 2.0
+                    single_rps = round(rps_val, 4)
+                    ll_val = -math.log(max(probs[actual_idx], 1e-10))
+                    single_ll = round(ll_val, 4)
         # Ultra 11.0: HHAD (让球胜平负) 单场 RPS + Log Loss
         # actual_hhad 值域: ['让胜', '让平', '让负'] (与 HAD 顺序一致, RPS 可用同一公式)
         single_hhad_rps = None
         single_hhad_ll = None
         hhad_p = v.get('pred_hhad_p', '')
         if hhad_p and hhad_p != 'N/A':
-            try:
-                hhad_probs = [float(x.strip().rstrip('%')) / 100 for x in hhad_p.split('/')]
-                if len(hhad_probs) == 3 and sum(hhad_probs) > 0:
-                    hhad_probs = [x / sum(hhad_probs) for x in hhad_probs]
-                    actual_hhad = v.get('actual_hhad', '')
-                    hhad_dirs = ['让胜', '让平', '让负']
-                    if actual_hhad in hhad_dirs:
-                        actual_idx_h = hhad_dirs.index(actual_hhad)
-                        actual_h = [0, 0, 0]
-                        actual_h[actual_idx_h] = 1
-                        hhad_rps = 0.0
-                        for i in range(2):
-                            cum_p = sum(hhad_probs[:i+1])
-                            cum_a = sum(actual_h[:i+1])
-                            hhad_rps += (cum_p - cum_a) ** 2
-                        hhad_rps /= 2.0
-                        single_hhad_rps = round(hhad_rps, 4)
-                        hhad_ll = -math.log(max(hhad_probs[actual_idx_h], 1e-10))
-                        single_hhad_ll = round(hhad_ll, 4)
-            except (TypeError, ValueError):
-                pass
+            hhad_probs = parse_pct_triple(hhad_p)
+            if hhad_probs is not None:
+                actual_hhad = v.get('actual_hhad', '')
+                hhad_dirs = ['让胜', '让平', '让负']
+                if actual_hhad in hhad_dirs:
+                    actual_idx_h = hhad_dirs.index(actual_hhad)
+                    actual_h = [0, 0, 0]
+                    actual_h[actual_idx_h] = 1
+                    hhad_rps = 0.0
+                    for i in range(2):
+                        cum_p = sum(hhad_probs[:i+1])
+                        cum_a = sum(actual_h[:i+1])
+                        hhad_rps += (cum_p - cum_a) ** 2
+                    hhad_rps /= 2.0
+                    single_hhad_rps = round(hhad_rps, 4)
+                    hhad_ll = -math.log(max(hhad_probs[actual_idx_h], 1e-10))
+                    single_hhad_ll = round(hhad_ll, 4)
         # 计算单场 Brier (Ultra 16.0: 3分类口径):
         #   brier = Σ_k (p_k - o_k)^2, k∈{胜,平,负}, o_k 为实际结果 one-hot
         #   与 calculate_brier_score 批次口径完全一致, 保证逐场均值 == verify_stats.brier_score
         #   旧口径(预测方向二分类)已废弃, 它忽略概率在其余方向的错误分配
         single_brier = None
         if had_p and had_p != 'N/A':
-            try:
-                probs_b = [float(x.strip().rstrip('%')) / 100 for x in had_p.split('/')]
-                _dirs = ['胜', '平', '负']
-                _actual = v.get('actual_had', '')
-                if len(probs_b) == 3 and max(probs_b) > 0 and _actual in _dirs:
-                    _s = sum(probs_b)
-                    probs_b = [x / _s for x in probs_b]
-                    _ai = _dirs.index(_actual)
-                    single_brier = round(sum((probs_b[k] - (1.0 if k == _ai else 0.0)) ** 2
-                                             for k in range(3)), 4)
-            except (TypeError, ValueError):
-                pass
+            probs_b = parse_pct_triple(had_p)
+            _dirs = ['胜', '平', '负']
+            _actual = v.get('actual_had', '')
+            if probs_b is not None and _actual in _dirs:
+                _ai = _dirs.index(_actual)
+                single_brier = round(sum((probs_b[k] - (1.0 if k == _ai else 0.0)) ** 2
+                                         for k in range(3)), 4)
         _pb_odds = _odds_or_none(v.get('pb_odds'))
+        # P1-3: pb_hit 与 primary_hit 同源 (统一走 recompute_primary_hit, 禁止旧口径字符串比较)
+        _ph = recompute_primary_hit(v)
         c.execute('''UPDATE verify_history SET
                      pred_had_probs=?, pred_difficulty=?, pred_model_agreement=?,
                      brier_score=?, rps_score=?, log_loss=?,
@@ -1018,7 +1011,7 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
                   (had_p, difficulty, model_agree,
                    single_brier, single_rps, single_ll,
                    single_hhad_rps, single_hhad_ll,
-                   None if v.get('pb_hit') is None else int(bool(v['pb_hit'])),
+                   None if _ph is None else int(bool(_ph)),
                    v.get('pb_option', ''), _pb_odds,
                    v.get('pred_had_conf'), v.get('pred_hhad_conf'),
                    v.get('pred_had_p'), v.get('pred_hhad_p'),
@@ -1316,6 +1309,13 @@ def _save_to_db(conn, verified_matches, stats, date_str, lessons_text, brier_res
     c.execute('''UPDATE verify_stats SET primary_bets=?, primary_hits=?, primary_rate=?
                  WHERE verify_date=?''',
               (primary_bets_val, primary_hits_val, primary_rate_val, date_str))
+    # P1-1/P1-2: 汇总列统一从该日期 verify_history 全量明细重算
+    #  (跨 run 累加; 覆盖上面按本轮 verified_matches 写入的计数/均值, 消除双口径漂移;
+    #   无明细的孤儿 stats 行由 recompute_all 标 stats_only=1)
+    try:
+        recompute_verify_stats(conn, date_str)
+    except Exception as _e:
+        print(f"  ⚠️ verify_stats 重算失败({_e}), 保留本轮内存统计")
 
 
 
@@ -1344,7 +1344,9 @@ def get_historical_stats():
     c = conn.cursor()
     latest_history = latest_verified_history_filter()
 
-    # 累计统计
+    # 累计统计 (P1-1: 排除无明细的孤儿 stats 行 stats_only=1, 与明细口径对齐)
+    _stats_cols = {r[1] for r in c.execute('PRAGMA table_info(verify_stats)')}
+    _stats_where = ' WHERE COALESCE(stats_only,0)=0' if 'stats_only' in _stats_cols else ''
     c.execute('''SELECT
         COUNT(*) as total_matches,
         SUM(has_pred) as total_pred,
@@ -1354,8 +1356,12 @@ def get_historical_stats():
         AVG(CASE WHEN avg_goals >= 0 THEN avg_goals END) as avg_goals,
         SUM(over25) as total_over25,
         SUM(under25) as total_under25
-        FROM verify_stats''')
+        FROM verify_stats''' + _stats_where)
     row = c.fetchone()
+
+    # 全量明细行数 (含无预测行), 作为 total_matches 的单一来源
+    c.execute('SELECT COUNT(*) FROM verify_history WHERE ' + latest_history)
+    total_all_detail = c.fetchone()[0] or 0
 
     # 逐场详细统计(有预测的)
     c.execute('''SELECT
@@ -1410,7 +1416,7 @@ def get_historical_stats():
     conn.close()
 
     return {
-        'total_matches': row[0] or 0,
+        'total_matches': total_all_detail,
         'total_pred': detail[0] or 0,
         'total_had': detail[1] or 0,
         'total_hhad': detail[2] or 0,
@@ -1420,7 +1426,7 @@ def get_historical_stats():
         'total_score_denom': detail[9] or 0,
         'total_hf_denom': detail[10] or 0,
         'total_tg_denom': detail[11] or 0,
-        'avg_goals': row[5],
+        'avg_goals': detail[6],
         'total_over25': row[6] or 0,
         'total_under25': row[7] or 0,
         'detail_total': detail[0] or 0,
@@ -1490,15 +1496,18 @@ def get_prediction_feedback(league=None, had_dir=None, conf_score=None, odds_ran
     result['overall_rate'] = hits / total if total > 0 else 0
 
     # 计算层次先验: 用全局命中率设定Beta先验参数
-    # 先验强度设为"虚拟样本数"=5 (较弱先验, 数据量大时影响小)
-    prior_strength = 5.0
+    # 先验强度单一来源: engine.feedback_rules (虚拟样本数, 较弱先验)
+    prior_strength = get_feedback_rules()['prior_strength']
     global_rate = result['overall_rate'] if total > 0 else 0.333
     prior_alpha = global_rate * prior_strength
     prior_beta = (1 - global_rate) * prior_strength
 
-    # 整体贝叶斯估计
+    # 整体贝叶斯估计 (B-P0-4: 与分组同用层次先验口径, 避免整体/分组不可比)
+    result['hier_prior'] = {'prior_alpha': round(prior_alpha, 4),
+                            'prior_beta': round(prior_beta, 4),
+                            'prior_strength': prior_strength}
     result['bayesian_overall'] = bayesian_hit_rate(
-        hits, total, prior_alpha=1.0, prior_beta=1.0)
+        hits, total, prior_alpha=prior_alpha, prior_beta=prior_beta)
 
     # 2. 按联赛统计 (使用层次先验)
     # 修复: 原 f-string 拼接 league 存在 SQL 注入, 改为参数化查询
@@ -2279,7 +2288,8 @@ def main():
         if _scripts_dir not in sys.path:
             sys.path.insert(0, _scripts_dir)
         from settle_predictions import settle_pending
-        _ss = settle_pending(days=14, include_today=True, verbose=True)
+        # days=0: 不限窗口, 连同历史积压一并结算 (settle 幂等, 只处理未结算行)
+        _ss = settle_pending(days=0, include_today=True, verbose=True)
         if _ss.get('fetch_error'):
             print(f"  ✗ 自动结算失败: {_ss['fetch_error']}")
         elif _ss.get('failures'):

@@ -1,0 +1,66 @@
+{
+ "schema": "calibration.static_refresh.v1",
+ "checked_at": "2026-12-31T13:48:46",
+ "interval_days": 30,
+ "items": [
+  {
+   "file": "league_patterns_analysis.json",
+   "generator": "scripts/analyze_league_patterns.py",
+   "age_days": 50,
+   "due": true,
+   "refreshable": true,
+   "missing": false
+  },
+  {
+   "file": "odds_movement_calibration.json",
+   "generator": "scripts/analyze_odds_movement.py",
+   "age_days": 137,
+   "due": true,
+   "refreshable": true,
+   "missing": false
+  },
+  {
+   "file": "sporttery_pools_calibration.json",
+   "generator": "scripts/analyze_sporttery_pools.py",
+   "age_days": 152,
+   "due": true,
+   "refreshable": true,
+   "missing": false
+  },
+  {
+   "file": "advanced_calibration.json",
+   "generator": null,
+   "age_days": 157,
+   "due": false,
+   "refreshable": false,
+   "missing": false
+  },
+  {
+   "file": "odds_change_analysis_calibration.json",
+   "generator": null,
+   "age_days": 137,
+   "due": false,
+   "refreshable": false,
+   "missing": false
+  }
+ ],
+ "due_count": 3,
+ "dry_run": false,
+ "results": [
+  {
+   "file": "league_patterns_analysis.json",
+   "generator": "scripts/analyze_league_patterns.py",
+   "rc": 0
+  },
+  {
+   "file": "odds_movement_calibration.json",
+   "generator": "scripts/analyze_odds_movement.py",
+   "rc": 0
+  },
+  {
+   "file": "sporttery_pools_calibration.json",
+   "generator": "scripts/analyze_sporttery_pools.py",
+   "rc": 0
+  }
+ ]
+}

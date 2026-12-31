@@ -8,7 +8,8 @@
 
 说明: 联赛常量字典由调用方注入，未注入时退化为空字典（走原有默认值分支）。
 """
-from engine.stats import bayesian_shrinkage
+from engine.bayesian_config import load_bayesian_params
+from engine.stats import bayesian_shrinkage, shrink_to_prior
 from engine.xg import classify_xg_source, xg_source_label
 
 
@@ -180,15 +181,17 @@ def load_team_context(sp, home_form='', away_form='',
 
 
 def _ratio_shrink(value, base, n, k):
-    """把 value/base 的比率向 1 收缩; value 缺失、base 非法或 n<=0 时返回 1.0。"""
+    """把 value/base 的比率向 1 收缩; value 缺失、base 非法或 n<=0 时返回 1.0。
+
+    B-P1-2: 与 bayesian_shrinkage 共用 shrink_to_prior (同一"向先验收缩"工具)。
+    """
     if value is None or not base or base <= 0 or n <= 0:
         return 1.0
-    ratio = value / base
-    return (ratio * n + k) / (n + k)
+    return shrink_to_prior(value / base, 1.0, n, k)
 
 
 def opponent_adjusted_lambdas(xg_home, xg_away, league_avg_gf=1.3,
-                              k=8.0, small_sample_k=30.0):
+                              k=None, small_sample_k=None):
     """对手强度调整的 λ 估计 (攻防指数乘法模型)
 
     旧口径: λ_h = (本队xG进 + 对手xG失)/2 —— 对强弱对手同权, 且把"攻"与
@@ -205,6 +208,11 @@ def opponent_adjusted_lambdas(xg_home, xg_away, league_avg_gf=1.3,
 
     返回 (lam_h, lam_a, detail)
     """
+    _shrink_cfg = load_bayesian_params()['lambda_shrink']
+    if k is None:
+        k = float(_shrink_cfg['ratio_k'])
+    if small_sample_k is None:
+        small_sample_k = float(_shrink_cfg['ratio_small_sample_k'])
     base = league_avg_gf if league_avg_gf and league_avg_gf > 0 else 1.3
     n_h = int(xg_home.get('n_games') or 0)
     n_a = int(xg_away.get('n_games') or 0)
@@ -320,12 +328,26 @@ def compute_lambdas(sp, home_stats, away_stats, xg_home=None, xg_away=None,
                           f"(稳定度={_stab_factor:.2f})")
         else:
             # 回退: 基于实际进球数据
+            # B-P1-2: 用两队真实统计场次 (games) 的调和平均作为有效样本量;
+            # 旧口径把 sample_size 硬编码为 10 (恒定 50% 收缩、系统性压低总进球)。
+            # k 由 scripts/backtest_rolling.py OOS 网格 (4/8/12/20) 选定, 配置在
+            # predictions/bayesian_params.json → lambda_shrink.fallback_k。
             lam_h = (home_stats['avg_gf'] + away_stats['avg_ga']) / 2
             lam_a = (away_stats['avg_gf'] + home_stats['avg_ga']) / 2
             league = sp.get('league', '')
             LEAGUE_AVG_GF = _LGF.get(league, 1.3)
-            lam_h = bayesian_shrinkage(lam_h, 10, LEAGUE_AVG_GF, k=10)
-            lam_a = bayesian_shrinkage(lam_a, 10, LEAGUE_AVG_GF, k=10)
+            _ls_cfg = load_bayesian_params()['lambda_shrink']
+            _n_h = home_stats.get('games') or home_stats.get('n_games') or 0
+            _n_a = away_stats.get('games') or away_stats.get('n_games') or 0
+            if _n_h > 0 and _n_a > 0:
+                _n_eff = 2.0 * _n_h * _n_a / (_n_h + _n_a)
+            else:
+                _n_eff = float(_ls_cfg.get('fallback_default_n', 10.0))
+            _k_fb = float(_ls_cfg.get('fallback_k', 10.0))
+            lam_h = bayesian_shrinkage(lam_h, _n_eff, LEAGUE_AVG_GF, k=_k_fb)
+            lam_a = bayesian_shrinkage(lam_a, _n_eff, LEAGUE_AVG_GF, k=_k_fb)
+            flags['lambda_fallback_shrink'] = True
+            notes.append(f"λ回退收缩: n_eff={_n_eff:.1f} k={_k_fb:g}")
         # Ultra 1.0: 主场优势用乘除法
         league = sp.get('league', '')
         home_adv = _LHA.get(league, 1.15)

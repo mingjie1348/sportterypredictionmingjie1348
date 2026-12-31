@@ -228,27 +228,21 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         except Exception:
             historical_feedback = None
 
-    # 根据历史反馈调整置信度 (Ultra 7.7: 硬约束升级)
+    # 根据历史反馈调整置信度 (B-P0-5: 概率判定 + 每场总扣星上限)
     if historical_feedback:
-        if historical_feedback.get('league_rate', 100) < 50 and historical_feedback.get('league_samples', 0) >= 3:
-            had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-        if historical_feedback.get('direction_rate', 100) < 45 and historical_feedback.get('direction_samples', 0) >= 5:
-            had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-        if historical_feedback.get('calibration_warning'):
-            had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-        _hc_rate = historical_feedback.get('high_conf_rate', 100)
-        _hc_samples = historical_feedback.get('high_conf_samples', 0)
-        if _hc_rate < 45 and _hc_samples >= 3:
-            had_conf_score = max(1.0, had_conf_score - 0.5)
-            hhad_conf_score = _hhad_step(-0.5, floor=1.0)
-            notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%严重偏低, 追加-0.5★")
-        if _hc_rate < 40 and _hc_samples >= 3:
-            had_conf_score = min(had_conf_score, 3.5)
-            hhad_conf_score = _hhad_step(cap=3.5)
-            notes.append(f"[历史反馈] 高置信命中率{_hc_rate}%极低, 硬封顶★★★½")
+        from engine.feedback_rules import evaluate_feedback_triggers
+        _fb = evaluate_feedback_triggers(historical_feedback)
+        _penalty = _fb.get('penalty', 0.0)
+        if _penalty > 0:
+            had_conf_score = max(1.0, had_conf_score - _penalty)
+            hhad_conf_score = _hhad_step(-_penalty, floor=1.0)
+            notes.append(f"[历史反馈] 触发{','.join(_fb['triggers'])} "
+                         f"合计-{_penalty}★")
+        if _fb.get('cap_score') is not None:
+            had_conf_score = min(had_conf_score, _fb['cap_score'])
+            hhad_conf_score = _hhad_step(cap=_fb['cap_score'])
+            notes.append(f"[历史反馈] 高置信命中率极低, 硬封顶"
+                         f"{format_stars(_fb['cap_score'])}")
 
     # Ultra 7.7: xG超额表现回归风险
     if _xg_home and _xg_home.get('overperformance', 0) > 0.5:
