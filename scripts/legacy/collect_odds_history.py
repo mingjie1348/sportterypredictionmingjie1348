@@ -18,7 +18,6 @@
 """
 
 import os
-import sqlite3
 import time
 import json
 from datetime import datetime, timedelta

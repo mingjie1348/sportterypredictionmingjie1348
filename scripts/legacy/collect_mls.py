@@ -10,7 +10,6 @@ MLS 赛季: 2025 (2月-11月), 2026 (2月-至今)
 """
 
 import os
-import sqlite3
 import time
 from datetime import datetime, timedelta
 import requests

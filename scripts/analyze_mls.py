@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """验证美职联校准参数并输出分析结果"""
-import sqlite3, json, os
+import json, os
 from storage.sqlite import connect as _db_connect
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -2,7 +2,6 @@
 """贝叶斯生产组件测试 (B-P1-5): 收缩工具 / λ 回退 / Dirichlet CI /
 H2H Beta 收缩 / Glicko-2 / HHAD 先验 / bayesian_hit_rate / 配置覆盖。"""
 import json
-import math
 import sqlite3
 
 import pytest

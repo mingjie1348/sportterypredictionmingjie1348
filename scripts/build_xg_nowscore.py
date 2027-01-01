@@ -29,7 +29,6 @@ import datetime
 import os
 import re
 import shutil
-import sqlite3
 import sys
 import threading
 import time

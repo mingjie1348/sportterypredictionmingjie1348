@@ -8,7 +8,6 @@
   - data.feedback 与 verification.stats 共用精确 Beta 实现
   - 反馈概率判定 (P(θ_group<θ_global)≥0.85 等)、最小样本、每场总扣星上限
 """
-import math
 
 import pytest
 

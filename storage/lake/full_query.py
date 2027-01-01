@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from storage.lake.full import (
     FROZEN_NAMESPACES, FULL_CONTRACT_VERSION, FULL_MANIFEST_NAME, FULL_REL, ROOT,
-    full_lake_freshness, load_full_manifest, sha256_file,
+    full_lake_freshness, load_full_manifest,
 )
 from storage.lake.query import (
     LakeError, LakeStale, LakeUnavailable,

@@ -20,7 +20,6 @@ from storage.sqlite import connect as db_connect  # noqa: E402
 
 
 def _seed(path, tables):
-    import os
     path.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(str(path))
     for ddl, rows in tables:

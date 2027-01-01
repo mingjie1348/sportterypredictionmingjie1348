@@ -16,9 +16,9 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine.math import implied_probs_devig, shin_method
+from engine.math import implied_probs_devig
 from engine.confidence import (
-    compute_confidence, calibrate_hhad_hit_rate, hit_rate_to_score)
+    compute_confidence, calibrate_hhad_hit_rate)
 from engine.calibration import post_fusion_hhad_draw_calibration
 from engine.advanced_calibration import apply_advanced_calibration
 from engine.hhad_pipeline import run_hhad_pipeline

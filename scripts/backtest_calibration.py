@@ -10,7 +10,6 @@
 4. 比较各方案的命中率、校准改善度、对数损失
 """
 
-import sqlite3
 import json
 import math
 import os

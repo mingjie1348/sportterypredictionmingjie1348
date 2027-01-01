@@ -8,7 +8,7 @@
 仅短休(<=3→0.955, 4-5→0.920) 失球NLL -0.0007、总进球NLL -0.0010,
 期望失球 1.443 → 1.413 (实际 1.412)。
 """
-import os, sqlite3, math
+import os, math
 from collections import defaultdict, deque
 from datetime import date
 from storage.sqlite import connect as _db_connect

@@ -16,7 +16,6 @@ walk-forward 保证无未来信息 (训练行严格早于测试场次)。
   (首个半衰期用于统计 scope / n_eff / w_prior 分布; 0=不衰减)
 """
 import argparse
-import math
 import os
 import sqlite3
 import sys

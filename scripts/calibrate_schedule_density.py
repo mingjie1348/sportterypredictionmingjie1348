@@ -15,7 +15,7 @@
   5. 分桶: rest <=3/4/5/6/>=7 天; n14 = 0/1/2/>=3 场。样本 <120 不报。
   6. 输出: 聚合比 (sum 实际 / sum 期望) 与 去均值残差 ± SE (单位=球/队/场)。
 """
-import os, sqlite3
+import os
 from collections import defaultdict, deque
 from datetime import date
 from storage.sqlite import connect as _db_connect

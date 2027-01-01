@@ -19,7 +19,6 @@ import argparse
 import math
 import os
 import random
-import sqlite3
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(ROOT, 'predictions', 'historical_odds.db')

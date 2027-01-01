@@ -14,7 +14,6 @@ Ultra 6.11 场景修正系数实证标定 (与首回合惩罚相同的自身基�
 - 比较触发组 vs 对照组的 实际/期望 比值 → 得到实证修正系数
 """
 
-import sqlite3
 import os
 from collections import defaultdict
 from storage.sqlite import connect as _db_connect
