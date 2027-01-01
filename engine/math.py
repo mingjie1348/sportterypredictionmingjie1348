@@ -115,6 +115,30 @@ def shin_method(odds_list):
     return probs
 
 
+def implied_probs_devig(odds_list):
+    """三腿赔率 → 去水隐含概率 (比例归一化 devig)。
+
+    V4 统一口径 (2027-01-01): 星级顶档护栏 (confidence.py) / 庄家意图市场分歧
+    (intent.py) / 跨市场信号 (advanced_calibration.py) 三处共用本函数,
+    不允许各自使用裸 1/odds 或私有去水实现 — 口径分叉会让"模型-市场分歧"
+    判定在同一赔率下得出不同结论。
+
+    任一腿缺失/非法/<=1.01 时返回 None (调用方按 RULE-014 跳过该子判定,
+    禁止 2-way 归一化伪装三腿市场, 见 V6)。
+    """
+    try:
+        o = [float(x) for x in odds_list]
+    except (TypeError, ValueError):
+        return None
+    if len(o) != 3 or not all(math.isfinite(x) and x > 1.01 for x in o):
+        return None
+    inv = [1.0 / x for x in o]
+    s = sum(inv)
+    if s <= 0:
+        return None
+    return [x / s for x in inv]
+
+
 def power_method(odds_list):
     """Power 方法 — 用幂参数 β 调整 1/odds 锐度"""
     N = len(odds_list)

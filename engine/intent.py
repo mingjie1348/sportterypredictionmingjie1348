@@ -4,6 +4,7 @@
 """
 from engine.thresholds import (INTENT_MARKET_DIVERGENCE_PP,
                                INTENT_MARKET_PENALTY_STAR)
+from engine.math import implied_probs_devig
 
 
 def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '平', '负'),
@@ -67,14 +68,15 @@ def analyze_bookmaker_intent(had_final, had_init, model_idx, had_dirs=('胜', '�
     if (isinstance(model_idx, int) and 0 <= model_idx <= 2
             and isinstance(had_probs, (list, tuple)) and len(had_probs) == 3):
         try:
-            raw_imp = [1.0 / had_final[k] for k in _keys]
-            imp_sum = sum(raw_imp)
-            market_implied = [x / imp_sum for x in raw_imp]
-            model_p = float(had_probs[model_idx])
-            div_pp = abs(model_p - market_implied[model_idx]) * 100.0
-            out['market_div_pp'] = round(div_pp, 1)
-            if div_pp > INTENT_MARKET_DIVERGENCE_PP:
-                market_penalty = INTENT_MARKET_PENALTY_STAR
+            # V4 统一口径 (2027-01-01): 改用公共 implied_probs_devig, 与星级
+            # 顶档护栏/跨市场信号同源 (数学等价: 比例归一化去水)。
+            _imp = implied_probs_devig([had_final[k] for k in _keys])
+            if _imp is not None:
+                model_p = float(had_probs[model_idx])
+                div_pp = abs(model_p - _imp[model_idx]) * 100.0
+                out['market_div_pp'] = round(div_pp, 1)
+                if div_pp > INTENT_MARKET_DIVERGENCE_PP:
+                    market_penalty = INTENT_MARKET_PENALTY_STAR
         except (TypeError, ValueError, ZeroDivisionError):
             pass
     out['market_penalty'] = market_penalty

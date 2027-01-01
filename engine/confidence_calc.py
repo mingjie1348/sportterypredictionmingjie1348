@@ -45,6 +45,8 @@ def run_confidence_calc(ctx, *, confidence_fn=compute_confidence,
         'had_dir': ctx['had_dir'], 'hhad_dir': ctx['hhad_dir'], 'odds': ctx['odds'],
         'hhad_odds_val': ctx['hhad_odds_val'], 'bookmaker_intent': bookmaker_intent,
         'cup_leg_penalty_info': ctx['cup_leg_penalty_info'], 'sp': sp,
+        # V4 修复 (2027-01-01): 顶档护栏市场分歧需三腿去水隐含概率
+        'had': ctx.get('had'),
     }
     _conf = confidence_fn(
         _conf_ctx, feedback_fn=feedback_fn,

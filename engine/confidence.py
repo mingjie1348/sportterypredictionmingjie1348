@@ -9,6 +9,7 @@ star_snapshots; SWOT 融合只会改写预测文件里的 HAD.conf (原值存 co
 不会回头改这里的星级。下游消费方读 star 时必须确认库内 stars_caliber。
 """
 from engine.formatting import format_stars, normalize_odds
+from engine.math import implied_probs_devig
 from engine.fusion import match_difficulty_score
 from engine.thresholds import STRONG_DISAGREEMENT_PP
 from engine.accuracy_improvements import (
@@ -48,11 +49,17 @@ def calibrate_hhad_hit_rate(p):
     0.45-0.50 档 50.5%、0.55-0.60 档 59.7%、0.60-0.65 档 67.7%。
     套用 HAD 曲线会让低档虚高 13pp、高档低估 27pp, 星级两端同时失真。
     三段近似恒等(仅高概率段轻微上调), Brier 0.2533→0.2405, ECE 0.0489→0.0266。
+
+    V8 平滑修复 (2027-01-01): 原实现 p=0.60 处跳变 +3.6pp (0.5999→×1.00 vs
+    0.60→×1.06), 边界样本星级对概率的微小漂移不连续。改为连续分段线性:
+    f(0.40)=0.38 与低端连续, f(0.60)=0.636 与高端连续, 中段单调内插;
+    端点行为与原实现一致, 全域单调。
     """
     if p >= 0.60:
         return min(0.95, p * 1.06)
     if p >= 0.40:
-        return min(0.95, p * 1.00)
+        # 连续过渡段: 0.40→0.38 (低端 0.95p 连续), 0.60→0.636 (高端 1.06p 连续)
+        return 0.38 + (p - 0.40) * ((0.636 - 0.38) / 0.20)
     return max(0.0, p * 0.95)
 
 
@@ -158,9 +165,12 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
         return s
 
     # 数据质量调节
+    # V1 修复 (2027-01-01): 原实现只封 HAD≤3.0, HHAD 漏封 — 实测 dq=45 时
+    # HAD 3.0★ / HHAD 4.0★, 低质量场次的 HHAD 腿仍进高星候选, 违背
+    # "DQ 低降置信"设计意图。现 HHAD 同步封顶 3.0。
     if dq['score'] < 50:
         had_conf_score = max(1.0, had_conf_score - 0.5)
-        hhad_conf_score = _hhad_step(-0.5, floor=1.0)
+        hhad_conf_score = _hhad_step(-0.5, floor=1.0, cap=3.0)
         had_conf_score = min(had_conf_score, 3.0)
 
     # Ultra 7.6 (P12): proxy xG 置信度封顶★★★★
@@ -340,14 +350,29 @@ def compute_confidence(ctx, feedback_fn=None, mu=None, upgrades=None, upg_params
                     had_conf_score = _ece_cap
                     notes.append(
                         f"[ECE] Δ={_delta:.2f}→期望命中{_exp_hit:.0%}, 置信度封顶{format_stars(_ece_cap)}")
-        except Exception:
-            pass
+        except Exception as _ece_err:
+            # V7 修复 (2027-01-01): 原为静默 pass, ECE 封顶失败无痕。
+            # 记 flag 供落库审计; notes 提示不改变星级判定。
+            flags['ece_cap_failed'] = True
+            notes.append(f"[ECE] 校准封顶失败(已跳过): {_ece_err}")
 
     # 星级升级: ★★★★½ 硬护栏 — verify_history 实测 4 场 0 命中, 且多为
     # 低档概率经 +0.5 加星推上来的。顶档必须同时满足三条硬条件, 否则封顶 ★★★★:
     #   赔率 ≤2.20 / |模型p−市场隐含p|≤5pp / 数据质量 ≥80
+    # V4 修复 (2027-01-01): 市场隐含概率改用三腿去水口径 (implied_probs_devig,
+    # 与 intent.py/跨市场信号同源)。原裸 1/odds 含水位, 实测对热门方向虚高
+    # 1.3-1.9pp (占 5pp 阈值 25-40%), 顶档被系统性收紧误伤 (保守向)。
+    # 三腿赔率不可用时退回选择方向裸 1/odds (口径偏保守, 不阻塞护栏)。
     if had_conf_score >= 4.5:
-        _mkt_p = (1.0 / odds) if (odds and odds > 1.0) else None
+        _mkt_p = None
+        _had_mkt = ctx.get('had')
+        if isinstance(_had_mkt, dict):
+            _imp_devig = implied_probs_devig(
+                [_had_mkt.get('h'), _had_mkt.get('d'), _had_mkt.get('a')])
+            if _imp_devig is not None:
+                _mkt_p = _imp_devig[had_min_idx]
+        if _mkt_p is None:
+            _mkt_p = (1.0 / odds) if (odds and odds > 1.0) else None
         _div_pp = (abs(had_probs[had_min_idx] - _mkt_p) * 100
                    if _mkt_p is not None else None)
         _guard_ok = (odds is not None and 1.0 < odds <= 2.20

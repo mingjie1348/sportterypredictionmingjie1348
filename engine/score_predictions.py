@@ -61,9 +61,15 @@ def build_score_predictions(ctx, *, half_full_fn=compute_half_full,
     _xg_away_label = xg_source_label(classify_xg_source(home=_xg_away))
     total_expected = round(lam_h + lam_a, 1)
     # 盘口未知时不做大小方向判断 (方向依赖市场盘口线, 禁止用 2.5 占位)
+    # V8 修复 (2027-01-01): λ合计恰好等于盘口线时原实现误判 '小';
+    # 相等属平线, 方向不确定, 返回 None 不判 (与盘口未知同口径)。
     over_under = None
     if market_goal_line is not None:
-        over_under = '大' if (lam_h + lam_a) > market_goal_line else '小'
+        _lam_tot = lam_h + lam_a
+        if _lam_tot > market_goal_line:
+            over_under = '大'
+        elif _lam_tot < market_goal_line:
+            over_under = '小'
     _ou_note = f", 总{total_expected}球偏{over_under}" if over_under else f", 总{total_expected}球"
     if lam_h > lam_a * 1.3:
         if _xg_home:

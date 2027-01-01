@@ -505,33 +505,44 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
     if s > 0:
         pw_new, pd_new, pl_new = pw_new / s, pd_new / s, pl_new / s
 
-    # ===== Step 11: 让平概率虚高下修 (Ultra 11.4, 专项回归 2026-08-06) =====
+    # ===== Step 11: 让平概率虚高下修 (Ultra 11.4, 专项回归 2026-08-06; V3 修复 2027-01-01) =====
     # 回归发现(51场HHAD): 模型平均让平概率27.1% vs 实际让平率15.7%, 让平概率虚高超11pp
     # 且让平零判别度(实际让平场26.1% vs 总体27.1%, 无差异)
     # 修正: 让平概率向实测让平率上沿(~20%)收敛, 差额等比分配给让胜/让负
     # 效果: 不改变方向选择(让平从未为argmax), 但修正让胜/让负概率欠自信偏差
     #       提升方向概率准确性 → 改善EV/置信度标定
+    # V3 修复: 原实现以固定目标 0.20 无条件下修, 会突破 Step7 的 draw_floor
+    # (target*0.75), 让深盘/高让平率场次(target_draw 高)被系统性压回低估
+    # (实测 target=0.40 时出参 0.26-0.29 全部低于 floor 0.30)。
+    # 现改为有条件下修: 仅当 pd_new > max(0.20, target_draw) 才触发 — 该盘口
+    # 历史让平率本身高时不再套用全局回归目标; 且下修后重新执行 floor 钳制
+    # (Step7 语义优先)。当 target_draw <= 0.20 时阈值与原实现一致, 51 场回归
+    # 样本行为不变 (Brier 消融见 CONF_VERIF_AUDIT_20270101.md)。
     # 说明: 与其他Step的"上调让平"逻辑不同, 本步专门处理让平虚高的回归发现
     HHAD_DRAW_DEFLATE_TARGET = 0.20   # 实测让平率15.7%, 取上沿20%作为目标
     HHAD_DRAW_DEFLATE_STRENGTH = 0.5  # 修正强度: 只修正50%偏差, 保守
-    if pd_new > HHAD_DRAW_DEFLATE_TARGET:
+    _deflate_thr = max(HHAD_DRAW_DEFLATE_TARGET, target_draw)
+    if pd_new > _deflate_thr:
         _excess = pd_new - HHAD_DRAW_DEFLATE_TARGET
         _corr = _excess * HHAD_DRAW_DEFLATE_STRENGTH
-        pd_new -= _corr
-        _dd_tot = pw_new + pl_new
-        if _dd_tot > 0:
-            pw_new += _corr * (pw_new / _dd_tot)
-            pl_new += _corr * (pl_new / _dd_tot)
-        else:
-            pw_new += _corr * 0.5
-            pl_new += _corr * 0.5
-        # 边界保护 + 归一化
-        pw_new = max(0.05, min(0.85, pw_new))
-        pd_new = max(0.08, min(0.45, pd_new))
-        pl_new = max(0.05, min(0.85, pl_new))
-        _dd_s = pw_new + pd_new + pl_new
-        if _dd_s > 0:
-            pw_new, pd_new, pl_new = pw_new / _dd_s, pd_new / _dd_s, pl_new / _dd_s
+        _pd_before = pd_new
+        pd_new = max(pd_new - _corr, draw_floor)   # floor 钳制
+        _actual = _pd_before - pd_new
+        if _actual > 0:
+            _dd_tot = pw_new + pl_new
+            if _dd_tot > 0:
+                pw_new += _actual * (pw_new / _dd_tot)
+                pl_new += _actual * (pl_new / _dd_tot)
+            else:
+                pw_new += _actual * 0.5
+                pl_new += _actual * 0.5
+            # 边界保护 + 归一化
+            pw_new = max(0.05, min(0.85, pw_new))
+            pd_new = max(0.08, min(0.45, pd_new))
+            pl_new = max(0.05, min(0.85, pl_new))
+            _dd_s = pw_new + pd_new + pl_new
+            if _dd_s > 0:
+                pw_new, pd_new, pl_new = pw_new / _dd_s, pd_new / _dd_s, pl_new / _dd_s
 
     # ===== Step 12: 方向概率欠自信上调 (Ultra 11.5, 专项回归 2026-08-06) =====
     # 回归发现(51场HHAD): 方向概率整体欠自信, 实测定向概率(P)系统性低于实际命中率

@@ -95,7 +95,9 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
     # 不允许用 0 盘口或补 0 概率伪装成正常让球市场
     if handicap is None or not scores.get('hhad_wdl'):
         if state is not None:
-            print(f"  [HHAD] {handicap is None and '盘口未知' or '让球矩阵缺失'}"
+            # V8 修复 (2027-01-01): 原 and/or 惯用法碰巧正确但易误读, 改显式 if-else
+            _skip_reason = '盘口未知' if handicap is None else '让球矩阵缺失'
+            print(f"  [HHAD] {_skip_reason}"
                   f" → 跳过让球市场 (hhad_final_probs=None, 不补0)")
         return {
             'had_open': had_open, 'had_probs': had_probs,
@@ -187,8 +189,16 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
         hhad_dir = hhad_dirs[hhad_poisson_idx]
         # 记录层: 赔率缺失写 None, 不写 0 (0 会被下游误当成有效赔率)
         hhad_odds_val = None
-        hhad_final_probs = hhad_probs_poisson
-        hhad_final_idx = hhad_poisson_idx
+        # V5 修复 (2027-01-01): 原实现未开盘路径直接用原始泊松分布, 跳过
+        # calibrate_probabilities — 与开盘路径口径分叉 (实测让平 0.24 vs 0.2693),
+        # 星级门槛 (<0.35/<0.40) 用未校准口径判定。
+        # 现同样过平局 Logit 校准: 校准参数仅依赖 λ/联赛, 无赔率信号
+        # (draw_odds/draw_bias 传 None), 开盘/未开盘口径统一。
+        hhad_final_probs = calibrate_fn(
+            hhad_probs_poisson, source='poisson', lam_total=lam_total, lam_h=lam_h, lam_a=lam_a,
+            league=_league_for_cal, draw_odds=None,
+            is_cup_league_fn=is_cup_league_fn, draw_bias=None)
+        hhad_final_idx = hhad_final_probs.index(max(hhad_final_probs))
 
     # Ultra 6.10: 融合后让球平局校准
     hhad_final_probs = post_hhad_draw_fn(
@@ -233,8 +243,11 @@ def run_hhad_pipeline(ctx, *, shin_fn=shin_method, power_fn=power_method,
                         dirs=['让胜', '让平', '让负'])
             if _oca_hhad_notes:
                 print(f'  {" ".join(_oca_hhad_notes)}')
-        except Exception:
-            pass
+        except Exception as _oca_err:
+            # V7 修复 (2027-01-01): 原为静默 pass, 可靠性降权失败无痕难排障。
+            # 记入 notes 返回给编排层 (v611_notes 会带上), 并打印调试行。
+            _oca_hhad_notes.append(f'赔率变动可靠性降权异常(已跳过): {_oca_err}')
+            print(f'  [HHAD] 可靠性降权异常: {_oca_err}')
 
     # 主推方向取最终概率 argmax (2026-12-30 让平覆盖规则退役):
     # 旧规则 P(让平)>=0.30 强制改推让平, 41 场验证命中 14.63% vs 原 argmax 29.27%。

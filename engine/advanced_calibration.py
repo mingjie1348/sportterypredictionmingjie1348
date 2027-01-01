@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 
+from .math import implied_probs_devig
 from .odds import odds_bin as _default_odds_bin
 
 # ===== 校准因子应用门槛 (生成端 recalibrate_model.py 共用同一口径) =====
@@ -304,23 +305,28 @@ def apply_advanced_calibration(probs, sp, had, hhad,
         if isinstance(home_odds, (int, float)) and home_odds > 1 and goal_line:
             try:
                 gl_val = int(goal_line)
-                raw = [1/o if o and o > 0 else 0.0 for o in (had['h'], had['d'], had['a'])]
-                s = sum(raw)
-                implied_h = raw[0] / s
-                home_fav_had = implied_h > 0.45
-                home_fav_gl = gl_val < 0
+                # V6 修复 (2027-01-01): 原实现对缺失的 d/a 腿补 0 再做 2-way 归一化,
+                # implied_h 虚高 (实测 0.667 vs 三腿完整 0.528), 主队热门判定可能翻转。
+                # 现按 RULE-014: 任一腿缺失/非法 → 跳过该子校准并记 note, 不补 0。
+                _imp_cross = implied_probs_devig((had.get('h'), had.get('d'), had.get('a')))
+                if _imp_cross is None:
+                    notes.append('校准跳过[跨市场]: HAD三赔率不完整(不做2-way归一化)')
+                else:
+                    implied_h = _imp_cross[0]
+                    home_fav_had = implied_h > 0.45
+                    home_fav_gl = gl_val < 0
 
-                if home_fav_had != home_fav_gl:
-                    disagree = cross_market_cal.get('disagree', {}).get(league)
-                    agree = cross_market_cal.get('agree', {}).get(league)
-                    if disagree and agree and disagree.get('sample', 0) >= 10:
-                        h_shift = disagree['h_rate'] - agree['h_rate']
-                        a_shift = disagree['a_rate'] - agree['a_rate']
-                        pw += h_shift * 0.40
-                        pl += a_shift * 0.40
-                        pd -= (h_shift + a_shift) * 0.40
-                        if abs(h_shift) > 0.03:
-                            notes.append(f'跨市场矛盾: HAD与盘口不一致→主{h_shift*100:+.0f}pp')
+                    if home_fav_had != home_fav_gl:
+                        disagree = cross_market_cal.get('disagree', {}).get(league)
+                        agree = cross_market_cal.get('agree', {}).get(league)
+                        if disagree and agree and disagree.get('sample', 0) >= 10:
+                            h_shift = disagree['h_rate'] - agree['h_rate']
+                            a_shift = disagree['a_rate'] - agree['a_rate']
+                            pw += h_shift * 0.40
+                            pl += a_shift * 0.40
+                            pd -= (h_shift + a_shift) * 0.40
+                            if abs(h_shift) > 0.03:
+                                notes.append(f'跨市场矛盾: HAD与盘口不一致→主{h_shift*100:+.0f}pp')
             except (ValueError, TypeError, KeyError, ZeroDivisionError):
                 pass
         else:
@@ -377,13 +383,17 @@ def apply_advanced_calibration(probs, sp, had, hhad,
     else:
         notes.append('校准跳过[H2H]: 无数据源函数')
 
-    # --- 6b. H2H 时间衰减 (Ultra 6.12: qiumiwu 增强) ---
+    # --- 6b. H2H 时间衰减 (Ultra 6.12: qiumiwu 增强; V2 修复 2027-01-01) ---
+    # V2 修复: 原实现只有旧版 H2H 存在时才应用衰减先验; 旧 H2H 缺失时整段
+    # 静默跳过但 notes 仍声称"已应用" — 先验丢失 + 落库证据误导回放审计。
+    # 现在: 旧 H2H 存在 → 衰减版做 40% 增量微调 (原行为);
+    #       旧 H2H 缺失 → 衰减先验完整单独应用 (不乘 0.4 blend);
+    #       notes 仅在概率实际变化时追加, 与实际一致。
     qe = sp.get('qiumiwu_enhancements')
     if qe:
         h2h_decayed = qe.get('h2h_decayed', {})
         if h2h_decayed.get('raw_total', 0) >= 2:
             # 使用时间衰减后的加权胜率作为经验先验 (频率加权, 非共轭后验)
-            # 与旧版 H2H 先验合并: 旧版占 60%, 时间衰减版占 40%
             decayed_total = h2h_decayed['weighted_total']
             if decayed_total > 0:
                 d_h_rate = h2h_decayed['home_win_rate']
@@ -391,21 +401,27 @@ def apply_advanced_calibration(probs, sp, had, hhad,
                 d_a_rate = h2h_decayed['weighted_away_wins'] / decayed_total
                 # 衰减版先验权重: 与旧版相同公式, 但用时间衰减数据
                 decayed_prior_w = min(0.15, decayed_total * 0.03)
-                # 合并: 旧版先验(60%) + 时间衰减先验(40%)
-                # 注意: 旧版 H2H 已经应用了一次先验, 这里做增量调整
                 _h2h_old = h2h
+                _pre_6b = (pw, pd, pl)
                 if _h2h_old and _h2h_old['total'] >= 2:
                     # 已有旧版 H2H 先验, 时间衰减版做增量微调
+                    # 合并: 旧版先验(60%) + 时间衰减先验(40%)
                     blend = 0.4  # 时间衰减版权重
                     pw = pw * (1 - decayed_prior_w * blend) + d_h_rate * decayed_prior_w * blend
                     pd = pd * (1 - decayed_prior_w * blend) + d_d_rate * decayed_prior_w * blend
                     pl = pl * (1 - decayed_prior_w * blend) + d_a_rate * decayed_prior_w * blend
-                notes.append(
-                    f'H2H(衰减): {h2h_decayed["weighted_home_wins"]:.1f}W-'
-                    f'{h2h_decayed["weighted_draws"]:.1f}D-'
-                    f'{h2h_decayed["weighted_away_wins"]:.1f}L'
-                    f'(原始{h2h_decayed["raw_total"]}场, 主胜率{d_h_rate:.0%})'
-                )
+                else:
+                    # 旧版 H2H 缺失: 衰减先验完整应用 (等价于旧版口径的先验替换)
+                    pw = pw * (1 - decayed_prior_w) + d_h_rate * decayed_prior_w
+                    pd = pd * (1 - decayed_prior_w) + d_d_rate * decayed_prior_w
+                    pl = pl * (1 - decayed_prior_w) + d_a_rate * decayed_prior_w
+                if (pw, pd, pl) != _pre_6b:
+                    notes.append(
+                        f'H2H(衰减): {h2h_decayed["weighted_home_wins"]:.1f}W-'
+                        f'{h2h_decayed["weighted_draws"]:.1f}D-'
+                        f'{h2h_decayed["weighted_away_wins"]:.1f}L'
+                        f'(原始{h2h_decayed["raw_total"]}场, 主胜率{d_h_rate:.0%})'
+                    )
 
     # --- 7. 模型校准偏差修正 (应用门槛见 calib_gate) ---
     if model_calib:

@@ -23,6 +23,8 @@ Ultra 11.13/11.14 (让平覆盖双选): 让平概率大时体现在HAD双选兜�
   让平高发窗口触发 → 强制HAD双选=让平侧+平(让球盘→胜平, 受让盘→平负),
   覆盖"让平+平局+让平侧HAD方向"三大类, 让平场双选命中率100%(单选0/20必失)
 """
+import logging
+
 import json, re, time, os, sys, random, threading, difflib
 from datetime import datetime, timedelta
 from collections import Counter
@@ -73,8 +75,8 @@ configure_trap_stats(_load_trap_stats())
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+    except Exception as _e:
+        logging.debug('v215_e2e: silent skip: %r', _e)
 
 # 记忆系统 v2.0: 预测前自动召回铁律和相关记忆
 try:
@@ -847,8 +849,8 @@ def _fetch_sporttery_official(match_numbers, target_date=None):
                     if g.get('weekday', '') == TARGET_WEEKDAY:
                         for s in g['subMatchList']:
                             _available_nums.append(str(s.get('matchNum', ''))[-3:])
-            except:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
             if _available_nums:
                 print(f"  [错误] 比赛编号 {match_numbers} 在 {TARGET_WEEKDAY} 不存在!")
                 print(f"  [提示] {TARGET_WEEKDAY}可用编号: {', '.join(sorted(_available_nums))}")
@@ -1652,8 +1654,8 @@ def fetch_daxiao_goal_line(fid, match_num=None):
                 # Kalman混合后吸附到0.25标准盘口 (下游over_prob仅识别.0/.25/.5/.75)
                 _blended = _MU.kalman_blend_goal_line(init_mode, mode_goal_line)
                 mode_goal_line = round(_blended * 4) / 4
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
 
         return {
             'goal_line': mode_goal_line,
@@ -2546,8 +2548,8 @@ def _load_league_calibration():
                             'h_rate': round(sum(1 for _, _, r in filtered if r == 'H') / len(filtered), 4),
                             'sample': len(filtered),
                         }
-        except Exception:
-            pass  # odds_change_history 表可能不存在
+        except Exception as _e:
+            logging.debug('v215_e2e: silent skip: %r', _e)  # odds_change_history 表可能不存在
 
         if not leagues:
             return None
@@ -2577,8 +2579,8 @@ def _load_league_calibration():
     finally:
         try:
             conn.close()
-        except Exception:
-            pass
+        except Exception as _e:
+            logging.debug('v215_e2e: silent skip: %r', _e)
 
 # 启动时加载 (失败则使用经验值, 不影响原有逻辑)
 _CALIBRATION = _load_league_calibration()
@@ -2717,15 +2719,15 @@ if os.path.exists(_DB_R):
                 _r_shrunk = _shrink_weight * _r_ml + (1.0 - _shrink_weight) * _r_global
                 LEAGUE_R_PARAM[_lg_r] = max(4.0, min(20.0, _r_shrunk))
                 _LEAGUE_R_N[_lg_r] = _n_r
-    except Exception:
-        pass
+    except Exception as _e:
+        logging.debug('v215_e2e: silent skip: %r', _e)
     finally:
         # 修复: 异常时也关闭连接, 避免句柄泄漏
         if _conn_r is not None:
             try:
                 _conn_r.close()
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
 
 # Ultra 9.3: 联赛特定半场进球比例 (从 historical_matches 数据驱动)
 # 替代固定 0.45/0.55 分拆, 用于 compute_half_full 半全场预测
@@ -2755,15 +2757,15 @@ if os.path.exists(_DB_HT):
             _lg_ht, _n_ht, _ratio_ht = _row_ht
             if _ratio_ht and 0.2 < _ratio_ht < 0.6:
                 LEAGUE_HT_RATIO[_lg_ht] = round(_ratio_ht, 3)
-    except Exception:
-        pass
+    except Exception as _e:
+        logging.debug('v215_e2e: silent skip: %r', _e)
     finally:
         # 修复: 异常时也关闭连接, 避免句柄泄漏
         if _conn_ht is not None:
             try:
                 _conn_ht.close()
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # P-B: 联赛特定 Dixon-Coles ρ — 从 historical_matches 低比分格(0-0/1-0/0-1/1-1)
@@ -2829,8 +2831,8 @@ if os.path.exists(_DB_RHO):
         if _conn_rho is not None:
             try:
                 _conn_rho.close()
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # P-C: BP混合权重 w 联赛化 — 在联赛ρ(P-B)已固定的DC矩阵与BP矩阵之间,
@@ -2923,8 +2925,8 @@ if os.path.exists(_DB_RHO):
         if _conn_bp is not None:
             try:
                 _conn_bp.close()
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # ============================================================
@@ -3163,8 +3165,8 @@ def _get_adv_db():
             # 连接已失效(文件被删/损坏), 关闭并重建
             try:
                 _ADV_DB_CONN.close()
-            except Exception:
-                pass
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
             _ADV_DB_CONN = None
     if _ADV_DB_MISSING_SINCE is not None:
         # 负结果缓存命中: 直接返回 None, 免去重复 os.path.exists
@@ -3306,8 +3308,8 @@ def _hist_team_index(conn):
                     continue
                 all_names.add(t)
                 by_league.setdefault(lg, set()).add(t)
-    except Exception:
-        pass
+    except Exception as _e:
+        logging.debug('v215_e2e: silent skip: %r', _e)
     _HIST_TEAM_INDEX = (all_names, by_league)
     return _HIST_TEAM_INDEX
 
@@ -3772,8 +3774,8 @@ def fetch_nowscore_for_matches(matches):
                     matches[key]['fallback_reason'] = f'历史比赛({md}), nowscore跳过'
                     print(f"  [nowscore] ⏭ {key} 历史比赛({md}), 直接降级500.com")
                     continue
-        except Exception:
-            pass
+        except Exception as _e:
+            logging.debug('v215_e2e: silent skip: %r', _e)
         fetchable[key] = mi
     
     if not fetchable:
@@ -3997,8 +3999,8 @@ def main():
                             if (not _old_hhad or not _old_hhad.get('h')
                                     or _old_hhad.get('h') == matches[key].get('HAD', {}).get('h', -1)):
                                 matches[key]['HHAD'] = bonus['hhad']
-                except Exception:
-                    pass
+                except Exception as _e:
+                    logging.debug('v215_e2e: silent skip: %r', _e)
         n_bonus = sum(1 for mi in matches.values() if mi.get('sporttery_bonus'))
         if n_bonus:
             print(f"  [固定奖金] {n_bonus}/{len(matches)}场获取成功 (比分/总进球/半全场/HAD/HHAD赔率)")
@@ -4119,8 +4121,8 @@ def main():
     # Ultra 7.4: 清除杯赛首回合惩罚缓存 (每次运行使用最新SWOT数据)
     try:
         clear_leg_cache()
-    except Exception:
-        pass
+    except Exception as _e:
+        logging.debug('v215_e2e: silent skip: %r', _e)
 
     t4 = time.time()
     # 合并 qiumiwu 前瞻数据到 match_info
@@ -4507,8 +4509,8 @@ def main():
                 print("  [版本归档] 已登记失败台账: "
                       + os.path.join(os.path.dirname(pred_file) or '.', 'archive',
                                      'archive_failures.jsonl'))
-        except Exception:
-            pass
+        except Exception as _e:
+            logging.debug('v215_e2e: silent skip: %r', _e)
 
     atomic_write_json(pred_file, pred_data, ensure_ascii=False, indent=1)
     # B 方案: HHAD 多源概率持久化 (数据层失败不影响预测保存)
@@ -4564,8 +4566,8 @@ def main():
                 print("  [星级归档] 已登记失败台账: "
                       + os.path.join(os.path.dirname(pred_file) or '.', 'archive',
                                      'archive_failures.jsonl'))
-        except Exception:
-            pass
+        except Exception as _e:
+            logging.debug('v215_e2e: silent skip: %r', _e)
     _uc = pred_data.get('update_count', 0)
     print(f"  已保存: {pred_file} (共{len(results)}场, 含{len(cache)}场缓存, 模式={PRED_MODE}, 第{_uc}次更新)")
 
