@@ -113,7 +113,7 @@ main{padding:var(--space-8) 0 var(--space-12)}
 
 /* ---------- 总览指标: hero 焦点 + 规模/玩法卡片带 ---------- */
 .kpis{display:grid;gap:var(--space-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-2);box-shadow:var(--shadow-xs)}
-.kpis-lead{grid-template-columns:minmax(200px,1.3fr) repeat(4,minmax(0,1fr))}
+.kpis-lead{grid-template-columns:minmax(200px,1.35fr) repeat(5,minmax(0,1fr))}
 .kpis-play{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:var(--space-2)}
 .kpi{background:var(--surface-2);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);min-width:0}
 .kpi .k{font-size:var(--fs-2xs);color:var(--sub);font-weight:700;letter-spacing:.2px}
@@ -320,7 +320,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
 
 /* ---------- 响应式: 平板 ---------- */
 @media(max-width:1100px){
-  .kpis-lead{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis-lead{grid-template-columns:repeat(3,minmax(0,1fr))}
   .kpis-lead .kpi-hero{grid-column:1/-1}
   .kpis-play{grid-template-columns:repeat(2,minmax(0,1fr))}
   .an-split{grid-template-columns:minmax(0,1fr)}
@@ -343,6 +343,8 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   .nav-links a{flex:none;white-space:nowrap;padding:5px var(--space-3);font-size:var(--fs-xs)}
   main{padding:var(--space-4) 0 var(--space-10)}
   .kpis{padding:var(--space-1)}
+  .kpis-lead{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis-lead .kpi:last-child{grid-column:1/-1}
   .kpi{padding:var(--space-2) var(--space-3)}
   .kpi .v{font-size:var(--fs-lg)}
   .kpi-hero .v{font-size:var(--fs-2xl)}
@@ -1139,9 +1141,10 @@ def render_index(out_dir, payload):
   <div class="kpis kpis-lead">
     <div class="kpi kpi-hero"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{brier_text}</b> · 全站唯一汇总口径</div></div>
     <div class="kpi"><div class="k">预测批次</div><div class="v">{len(payload['batches'])}</div><div class="hint-k">每批次含全量预测与回测</div></div>
-    <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">胜平负 / 让球 / 比分 / 总进球</div></div>
-    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">跨联赛数据覆盖</div></div>
-    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">{verified_batches} 个批次已回测</div></div>
+    <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
+    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 总进球</div></div>
+    <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
+    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分命中</div></div>
   </div>
   <div class="kpis kpis-play" aria-label="其它玩法平均命中率">
     {play_kpis}

@@ -678,8 +678,8 @@ def test_overview_other_four_play_avg_rates(tmp_path):
     html = (tmp_path / 'index.html').read_text(encoding='utf-8')
     css = (tmp_path / 'assets' / 'style.css').read_text(encoding='utf-8')
     js = (tmp_path / 'assets' / 'app.js').read_text(encoding='utf-8')
-    # 原有 6 项指标顺序与数值不变
-    orig = ['预测批次', '预测场次', '覆盖联赛', '已回测批次', '逐场验证', '平均 HAD 命中率']
+    # 原有 6 项指标数值不变, hero 焦点卡(平均 HAD 命中率)置于首位
+    orig = ['平均 HAD 命中率', '预测批次', '预测场次', '覆盖联赛', '已回测批次', '逐场验证']
     assert [html.index(k) for k in orig] == sorted(html.index(k) for k in orig)
     assert '<div class="k">平均 HAD 命中率</div><div class="v">62.5%</div>' in html
     # 其它 4 种玩法名称、明确口径与 1 位小数百分比
