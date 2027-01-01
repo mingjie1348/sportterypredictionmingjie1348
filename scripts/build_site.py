@@ -96,7 +96,6 @@ header.site-head{background:var(--surface);border-bottom:1px solid var(--line);b
 .head-eyebrow{display:flex;align-items:center;gap:var(--space-2);font-size:var(--fs-2xs);font-weight:700;letter-spacing:.8px;color:var(--brand);text-transform:uppercase}
 .head-eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--down)}
 h1{font-size:var(--fs-2xl);font-weight:800;letter-spacing:-.3px;line-height:1.3;display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
-h1 .badge{font-size:var(--fs-2xs);font-weight:700;color:var(--sub);background:var(--surface-3);border:1px solid var(--line);border-radius:var(--radius-pill);padding:2px var(--space-2);letter-spacing:.3px}
 .head-sub{font-size:var(--fs-xs);color:var(--sub);margin-top:var(--space-1)}
 .head-meta{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;font-size:var(--fs-2xs);color:var(--sub)}
 .meta-chip{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:4px var(--space-2);white-space:nowrap}
@@ -110,25 +109,24 @@ h1 .badge{font-size:var(--fs-2xs);font-weight:700;color:var(--sub);background:va
 .nav-links{display:flex;gap:2px;margin-left:0;flex-wrap:wrap}
 .nav-links a{padding:6px var(--space-3);border-radius:var(--radius-sm);font-size:var(--fs-sm);font-weight:600;color:var(--sub);text-decoration:none;white-space:nowrap;transition:background var(--t-fast),color var(--t-fast)}
 .nav-links a:hover,.nav-links a.active{background:var(--brand-soft);color:var(--brand)}
-main{padding:var(--space-6) 0 var(--space-12)}
+main{padding:var(--space-8) 0 var(--space-12)}
 
-/* ---------- 单一指标带 ---------- */
-.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--space-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-2);box-shadow:var(--shadow-xs)}
-.kpi{padding:var(--space-3) var(--space-4);border-right:1px solid var(--line-2);min-width:0}
-.kpi:last-child{border-right:none}
+/* ---------- 总览指标: hero 焦点 + 规模/玩法卡片带 ---------- */
+.kpis{display:grid;gap:var(--space-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--space-2);box-shadow:var(--shadow-xs)}
+.kpis-lead{grid-template-columns:minmax(200px,1.3fr) repeat(4,minmax(0,1fr))}
+.kpis-play{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:var(--space-2)}
+.kpi{background:var(--surface-2);border-radius:var(--radius-md);padding:var(--space-3) var(--space-4);min-width:0}
 .kpi .k{font-size:var(--fs-2xs);color:var(--sub);font-weight:700;letter-spacing:.2px}
 .kpi .v{font-size:var(--fs-xl);font-weight:800;color:var(--ink);line-height:1.25;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
-.kpi .v.red{color:var(--up)}.kpi .v.green{color:var(--down)}
 .kpi .hint-k{font-size:var(--fs-2xs);color:var(--muted);margin-top:2px;line-height:1.4}
-/* 其它 4 种玩法平均命中率: 独立于原 6 项指标带, 不改动原有布局与数值 */
-.kpis-play{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:var(--space-2)}
-.kpis-play .kpi{border-right:1px solid var(--line-2);border-bottom:none}
-.kpis-play .kpi:nth-child(3){border-right:1px solid var(--line-2)}
-.kpis-play .kpi:nth-child(-n+3){border-bottom:none}
-.kpis-play .kpi:nth-child(4n){border-right:none}
+/* hero: 全站唯一焦点指标 (平均 HAD 命中率) */
+.kpi-hero{background:var(--brand-soft)}
+.kpi-hero .k{color:var(--brand);font-size:var(--fs-xs)}
+.kpi-hero .v{font-size:var(--fs-3xl);color:var(--brand);letter-spacing:-.8px}
+.kpi-hero .hint-k{color:var(--ink-2)}
 
 /* ---------- 区块标题 ---------- */
-.sec{font-size:var(--fs-lg);font-weight:800;margin:var(--space-10) 0 var(--space-3);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
+.sec{font-size:var(--fs-lg);font-weight:800;margin:var(--space-12) 0 var(--space-3);display:flex;align-items:baseline;gap:var(--space-3);flex-wrap:wrap;letter-spacing:-.2px}
 .sec:first-child{margin-top:var(--space-6)}
 .sec .sec-no{font-size:var(--fs-2xs);font-weight:800;color:var(--brand);background:var(--brand-soft);border-radius:var(--radius-sm);padding:2px var(--space-2);align-self:center;font-variant-numeric:tabular-nums}
 .sec small{font-size:var(--fs-xs);font-weight:500;color:var(--sub)}
@@ -322,14 +320,9 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
 
 /* ---------- 响应式: 平板 ---------- */
 @media(max-width:1100px){
-  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .kpi:nth-child(3){border-right:none}
-  .kpi:nth-child(-n+3){border-bottom:1px solid var(--line-2)}
+  .kpis-lead{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis-lead .kpi-hero{grid-column:1/-1}
   .kpis-play{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .kpis-play .kpi:nth-child(3){border-right:1px solid var(--line-2)}
-  .kpis-play .kpi:nth-child(2n){border-right:none}
-  .kpis-play .kpi:nth-child(-n+3){border-bottom:none}
-  .kpis-play .kpi:nth-child(-n+2){border-bottom:1px solid var(--line-2)}
   .an-split{grid-template-columns:minmax(0,1fr)}
   .db-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
@@ -349,11 +342,10 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
   .nav-links::-webkit-scrollbar{display:none}
   .nav-links a{flex:none;white-space:nowrap;padding:5px var(--space-3);font-size:var(--fs-xs)}
   main{padding:var(--space-4) 0 var(--space-10)}
-  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:var(--space-1)}
-  .kpi{padding:var(--space-2) var(--space-3);border-right:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
-  .kpi:nth-child(2n){border-right:none}
-  .kpi:nth-last-child(-n+2){border-bottom:none}
+  .kpis{padding:var(--space-1)}
+  .kpi{padding:var(--space-2) var(--space-3)}
   .kpi .v{font-size:var(--fs-lg)}
+  .kpi-hero .v{font-size:var(--fs-2xl)}
   .sec{margin:var(--space-8) 0 var(--space-2);font-size:var(--fs-md);gap:var(--space-2)}
   .sec small{flex-basis:100%;font-size:var(--fs-2xs)}
   .sec-rule{display:none}
@@ -433,6 +425,7 @@ footer{text-align:center;color:var(--sub);font-size:var(--fs-2xs);padding:var(--
 @media(max-width:480px){
   h1{font-size:var(--fs-md)}
   .kpi .v{font-size:var(--fs-base)}
+  .kpi-hero .v{font-size:var(--fs-xl)}
   .bt-strip .cell .v{font-size:var(--fs-base)}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
@@ -1092,7 +1085,6 @@ def render_index(out_dir, payload):
         f'<div class="v">{html.escape(v)}</div>'
         f'<div class="hint-k">{html.escape(hint)}</div></div>'
         for k, v, hint in play_rates)
-    engine_text = html.escape(str(analytics.get('engine') or 'duckdb'))
     tg_options = ''.join('<option value="%s球">%s球</option>' % (b, b)
                          for b in ('0', '1', '2', '3', '4', '5', '6', '7+'))
 
@@ -1116,14 +1108,12 @@ def render_index(out_dir, payload):
 <a class="skip" href="#main">跳到主要内容</a>
 <header class="site-head"><div class="wrap head-in">
   <div class="head-main">
-    <div class="head-eyebrow"><span class="dot"></span>每日 17:00 自动更新 · 统一存储基础</div>
-    <h1><svg class="ico ico-ball" aria-hidden="true"><use href="#i-ball"></use></svg> {html.escape(payload['siteName'])}<span class="badge">SQLITE + DUCKDB OLAP</span></h1>
-    <div class="head-sub">portal.db 正式主库 + DuckDB 可选分析层 · 逐场预测与回测结果同源呈现</div>
+    <div class="head-eyebrow"><span class="dot"></span>数据每日自动更新</div>
+    <h1><svg class="ico ico-ball" aria-hidden="true"><use href="#i-ball"></use></svg> {html.escape(payload['siteName'])}</h1>
+    <div class="head-sub">逐场预测 · 回测验证 · 多维分析 · 数据档案</div>
   </div>
   <div class="head-meta">
-    <span class="meta-chip">Schema <b>v{html.escape(str(payload['db'].get('schema_version', '3')))}</b></span>
-    <span class="meta-chip">分析引擎 <b>{engine_text}</b></span>
-    <span class="meta-chip">生成 <b>{html.escape(payload.get('generatedAt') or '-')}</b></span>
+    <span class="meta-chip">数据生成 <b>{html.escape(payload.get('generatedAt') or '-')}</b></span>
     <button class="icon-btn theme-btn" id="theme" type="button" aria-label="切换到深色主题" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-moon"></use></svg><span>深色</span></button>
   </div>
 </div></header>
@@ -1146,13 +1136,12 @@ def render_index(out_dir, payload):
     </div>
   </div>
   <div class="sec" id="overview-sec"><span class="sec-no">00</span>数据总览 <small>全站唯一汇总口径 · 预测规模与验证质量</small><span class="sec-rule"></span></div>
-  <div class="kpis">
+  <div class="kpis kpis-lead">
+    <div class="kpi kpi-hero"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{brier_text}</b> · 全站唯一汇总口径</div></div>
     <div class="kpi"><div class="k">预测批次</div><div class="v">{len(payload['batches'])}</div><div class="hint-k">每批次含全量预测与回测</div></div>
-    <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">覆盖 {total_leagues} 个联赛</div></div>
-    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">胜平负 / 让球 / 比分 / 总进球</div></div>
-    <div class="kpi"><div class="k">已回测批次</div><div class="v">{verified_batches}</div><div class="hint-k">{verified_matches} 场逐场验证</div></div>
-    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">HAD / HHAD / 比分命中</div></div>
-    <div class="kpi"><div class="k">平均 HAD 命中率</div><div class="v">{rate_text}</div><div class="hint-k">平均 Brier <b>{brier_text}</b></div></div>
+    <div class="kpi"><div class="k">预测场次</div><div class="v">{total_matches}</div><div class="hint-k">胜平负 / 让球 / 比分 / 总进球</div></div>
+    <div class="kpi"><div class="k">覆盖联赛</div><div class="v">{total_leagues}</div><div class="hint-k">跨联赛数据覆盖</div></div>
+    <div class="kpi"><div class="k">逐场验证</div><div class="v">{verified_matches}</div><div class="hint-k">{verified_batches} 个批次已回测</div></div>
   </div>
   <div class="kpis kpis-play" aria-label="其它玩法平均命中率">
     {play_kpis}
@@ -1191,7 +1180,7 @@ def render_index(out_dir, payload):
   <div id="dbinfo"></div>
 </main>
 <button class="totop" id="totop" type="button" aria-label="回到顶部"><svg class="ico" aria-hidden="true"><use href="#i-arrow-up"></use></svg></button>
-<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线更新 · 统一存储基础 · portal.db 正式主库 + DuckDB OLAP</footer>
+<footer class="wrap">生成时间：<span id="gen-time"></span> · 全自动流水线每日更新</footer>
 <script src="assets/app.js" defer></script>
 </body>
 </html>
