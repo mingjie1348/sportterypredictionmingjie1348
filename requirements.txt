@@ -1,4 +1,4 @@
-# 竞彩足球预测系统 — 运行依赖 (Python 3.9+)
+# 竞彩足球预测系统 — 运行依赖 (Python 3.13)
 # 安装: pip install -r requirements.txt
 #
 # 全数据模式: 不生成 PDF/HTML 报告文件, 所有产物为结构化 JSON/SQLite/门户数据。

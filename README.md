@@ -24,7 +24,7 @@
 
 ### 环境
 
-- Python 3.9+（Windows / macOS / Linux）
+- Python 3.13（Windows / macOS / Linux）
 - 可选：Node.js + `npm install`（仅 SWOT 高级情报抓取用 jsdom，缺失时自动降级）
 
 ```bash

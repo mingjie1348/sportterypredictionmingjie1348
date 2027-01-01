@@ -65,10 +65,10 @@ def doctor(*, json_output=False, offline=False):
 
     # ---- 1. Python 与依赖 ----
     section('[1/6] 运行时与依赖')
-    if sys.version_info >= (3, 9):
+    if sys.version_info[:2] == (3, 13):
         rec('OK', f"Python {sys.version.split()[0]}")
     else:
-        rec('FAIL', f"Python {sys.version.split()[0]}", "需要 >= 3.9")
+        rec('FAIL', f"Python {sys.version.split()[0]}", "需要 Python 3.13")
     import importlib.util
     for mod, label in (('requests', 'requests'),):
         spec = importlib.util.find_spec(mod)
