@@ -6,33 +6,23 @@ top3/over_*/main_dir/high_dir/top3_filtered/high_top3 等 CRS 派生字段。
 隔离约定: 不回写共享的 poisson_wdl — HAD/HHAD 的 poisson 源保持校准前口径,
 本校准只影响比分展示链路 (all_probs/CRS/大小球)。
 """
+from engine.markets import over_prob_for_gl
 from engine.scenario import detect_zero_zero_mispricing
 
 # 低进球比分集合 (0-0校准上调区间)
 _LOW_SCORES = ['0-0', '0-1', '1-0', '1-1']
 
 
-def _total_goals(s_key):
-    """比分key的总进球数, 如 '2-1' -> 3"""
-    return int(s_key.split('-')[0]) + int(s_key.split('-')[1])
-
-
 def _over_prob_for(sorted_probs, gl):
-    """计算大于给定盘口的概率 (支持 0/0.25/0.5/0.75 盘口)
+    """计算大于给定盘口的概率 (P1-A: 统一复用 markets.over_prob_for_gl)。
+
+    0-0 校准触发时的 over_*/main_dir/high_dir 曾是 markets.py 0.25/0.75
+    旧口径的残留副本 (+5.1pp/-3.5pp 语义分叉); 现与 markets 主路径同源,
+    0.25/0.75 机构线按两半注平均口径计算, 防止同字段两种语义。
 
     sorted_probs: [(score_key, prob), ...] 已按概率降序排列
     """
-    int_part = int(gl)
-    frac = round(gl - int_part, 2)
-    if frac in (0.5, 0.0):
-        return sum(p for s, p in sorted_probs if _total_goals(s) >= int_part + 1)
-    elif frac == 0.25:
-        return (sum(p for s, p in sorted_probs if _total_goals(s) >= int_part + 1)
-                + sum(p for s, p in sorted_probs if _total_goals(s) == int_part) * 0.5)
-    elif frac == 0.75:
-        return (sum(p for s, p in sorted_probs if _total_goals(s) >= int_part + 2)
-                + sum(p for s, p in sorted_probs if _total_goals(s) == int_part + 1) * 0.5)
-    return sum(p for s, p in sorted_probs if _total_goals(s) >= int_part + 1)
+    return over_prob_for_gl(gl, dict(sorted_probs))
 
 
 def apply_zero_zero_calibration(scores, sp, market_goal_line, *,

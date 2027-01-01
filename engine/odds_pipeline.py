@@ -3,6 +3,11 @@
 从 v215_e2e.py `predict_match` Step 2-5b 迁入，行为完全一致。
 包含: 体彩HAD Shin + 500.com欧指 Shin 融合、HAD/HHAD方向确定、
 近况指数衰减修正、全局赔率区间偏差校准、赔率变动信号校准。
+
+P2-C/P2-D 防御修复: 市场锚选择链对无效数据 (返还率全零/字段 None/avg_odds
+非正值/HAD 缺键) 显式降级到下一锚并落 flag/note, 不再裸崩
+(此前 ZeroDivisionError / TypeError / UnboundLocalError / KeyError 靠上游
+解析层侥幸挡住)。
 """
 from engine.math import shin_method, normalize
 from engine.form import exponential_decay_form
@@ -59,26 +64,46 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     avg_odds = shuju.get('avg_odds')
     ouzhi_is_rr = ouzhi.get('is_return_rate', False) if ouzhi else True
 
-    if avg_odds:
+    # ---- 市场锚选择 (防御版): 任何数据源无效值 → 显式降级到下一锚 ----
+    pw5 = pd5 = pl5 = None
+    ow = od = ol = None
+    _euro_anchor_src = None
+    _anchor_set = False
+
+    if avg_odds and isinstance(avg_odds, dict) and all(_pos(avg_odds.get(k)) for k in ('w', 'd', 'l')):
         ow, od, ol = avg_odds['w'], avg_odds['d'], avg_odds['l']
         _euro_anchor_src = 'shuju页平均欧指'
+        _anchor_set = True
     elif ouzhi and not ouzhi_is_rr:
         ow = ouzhi.get('latest_w', 2.0)
         od = ouzhi.get('latest_d', 3.2)
         ol = ouzhi.get('latest_l', 3.0)
-        _euro_anchor_src = '500.com欧指API'
-    elif ouzhi and ouzhi_is_rr:
-        rw_latest = ouzhi['latest_w']; rd_latest = ouzhi['latest_d']; rl_latest = ouzhi['latest_l']
-        spread = max(rw_latest, rd_latest, rl_latest) - min(rw_latest, rd_latest, rl_latest)
-        if spread < 0.05:
-            rw = ouzhi['init_w']; rd = ouzhi['init_d']; rl = ouzhi['init_l']
+        if _pos(ow) and _pos(od) and _pos(ol):
+            _euro_anchor_src = '500.com欧指API'
+            _anchor_set = True
         else:
-            rw = rw_latest; rd = rd_latest; rl = rl_latest
-        rs = rw + rd + rl
-        pw5, pd5, pl5 = rw / rs, rd / rs, rl / rs
-        ow = od = ol = 0
-        _euro_anchor_src = '500.com欧指返还率'
-    else:
+            ow = od = ol = None  # B4: latest 键存在但值为 None/无效 → 显式降级
+    elif ouzhi and ouzhi_is_rr:
+        rw_latest = ouzhi.get('latest_w'); rd_latest = ouzhi.get('latest_d'); rl_latest = ouzhi.get('latest_l')
+        if _pos(rw_latest) and _pos(rd_latest) and _pos(rl_latest):
+            spread = max(rw_latest, rd_latest, rl_latest) - min(rw_latest, rd_latest, rl_latest)
+            if spread < 0.05:
+                rw = ouzhi.get('init_w'); rd = ouzhi.get('init_d'); rl = ouzhi.get('init_l')
+                if not (_pos(rw) and _pos(rd) and _pos(rl)):
+                    rw, rd, rl = rw_latest, rd_latest, rl_latest  # init 无效 → 回退即时赔率
+            else:
+                rw, rd, rl = rw_latest, rd_latest, rl_latest
+            rs = rw + rd + rl
+            if rs > 1e-9:  # P2-C: 返还率全零/无效 → 不除零, 降级
+                pw5, pd5, pl5 = rw / rs, rd / rs, rl / rs
+                ow = od = ol = 0
+                _euro_anchor_src = '500.com欧指返还率'
+                _anchor_set = True
+        if not _anchor_set:
+            v611_notes.append("⚠️500.com欧指返还率数据无效(全零/字段缺失), 降级回退市场锚")
+
+    if not _anchor_set:
+        # 终端兜底: 初赔AJAX → 体彩HAD → 默认锚
         _init_euro = (init_ouzhi or {}).get('avg_instant') or (init_ouzhi or {}).get('avg_initial')
         if _init_euro and len(_init_euro) >= 3 and all(float(x) > 1.0 for x in _init_euro[:3]):
             ow, od, ol = float(_init_euro[0]), float(_init_euro[1]), float(_init_euro[2])
@@ -96,7 +121,7 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
             v611_notes.append("⚠️降级预测: HAD未开盘且欧指/初赔全部缺失, 市场源为默认赔率(2.0/3.2/3.0), 概率以模型源为主, 建议开盘后update重算")
             print(f"  [市场锚] ⚠️ {match_num} 无任何真实赔率, 用默认值锚(降级预测)")
 
-    if ow > 0:
+    if ow and ow > 0:
         shin_probs5 = shin_fn([ow, od, ol])
         shin_probs5 = calibrate_shin_fn(shin_probs5, league, ow, calibration=calibration)
         pw5, pd5, pl5 = shin_probs5[0], shin_probs5[1], shin_probs5[2]
@@ -119,16 +144,16 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     home_form = shuju.get('form_home', '')
     away_form = shuju.get('form_away', '')
 
-    # HAD方向
-    if had and 'h' in had:
-        _valid_had = [x for x in [had['h'], had['d'], had['a']] if x and x > 0]
+    # HAD方向 (B1: 三键齐全判定 + .get, 缺键不再 KeyError)
+    if had and all(k in had for k in ('h', 'd', 'a')):
+        _valid_had = [x for x in (had.get('h'), had.get('d'), had.get('a')) if _pos(x)]
         if len(_valid_had) == 3:
             had_list = [had['h'], had['d'], had['a']]
             had_min_idx = had_list.index(min(had_list))
         else:
             had_list = [ow, od, ol]
             had_min_idx = had_list.index(min(had_list))
-    elif ouzhi and ouzhi_is_rr:
+    elif ouzhi and ouzhi_is_rr and pw5 is not None:
         had_list = [pw5, pd5, pl5]
         had_min_idx = had_list.index(max(had_list))
     else:
@@ -175,10 +200,10 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     elif handicap is None:
         print("  [HHAD] goalLine缺失且HAD赔率不全无法反推 → handicap=None, 跳过HHAD市场")
 
-    if had and 'h' in had:
+    if had and all(k in had for k in ('h', 'd', 'a')):
         _sel_odds = had_list[had_min_idx]
         odds = round(float(_sel_odds), 2) if _pos(_sel_odds) else None
-    elif ouzhi and ouzhi_is_rr:
+    elif ouzhi and ouzhi_is_rr and pw5 is not None:
         odds = round(1 / max(pw5, pd5, pl5), 2)
     else:
         odds = round(had_list[had_min_idx], 2)
@@ -206,7 +231,7 @@ def run_odds_pipeline(ctx, *, shin_fn=shin_method, normalize_fn=normalize,
     # 缺失保留 None (不补 0): 无 HAD 主赔时退回 500 欧指, 仍缺则跳过该步校准
     _home_odds_for_cal = (had or {}).get('h')
     if not _home_odds_for_cal:
-        _home_odds_for_cal = ow if ow > 0 else None
+        _home_odds_for_cal = ow if _pos(ow) else None
     if _home_odds_for_cal and _home_odds_for_cal > 1:
         _cal = calibrate_global_fn([p0_w, p0_d, p0_l], _home_odds_for_cal,
                                    calibration=calibration)

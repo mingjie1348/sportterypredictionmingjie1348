@@ -147,6 +147,8 @@ def predict_match(match_num, data, *, runtime):
     model_agreement = _fp['model_agreement']
     js_agreement = _fp['js_agreement']; dq = _fp['dq']; _xg_is_proxy = _fp['_xg_is_proxy']
     scores = _fp['scores']; lam_h = _fp['lam_h']; lam_a = _fp['lam_a']
+    lam_total = lam_h + lam_a  # P1-B: fusion λ 重分配后重算,
+    # 与影子路径 lam_total=_sh_lam_h + _sh_lam_a 口径一致 (否则 hhad 校准拿到过期 lam_total)
     # CRS 专有: 竞彩比分盘只融合进 CRS 网格, 不回写 HAD/HHAD/TTG 的共享矩阵
     scores, _crs_used = apply_crs_market(scores, _crs_market)
     if _crs_used:
