@@ -11,6 +11,7 @@
 import math
 import re
 
+from domain.textfmt import top3_options as _top3_options
 from engine.formatting import parse_pct_triple, stars_to_score
 from engine.thresholds import (CALIBRATION_EXPECTED, CALIBRATION_LABELS,
                                CALIBRATION_TIERS, star_tier_calibration)
@@ -78,7 +79,8 @@ def verify_prediction(pred_data, result_data):
     actual_score = f"{_hs}-{_as}" if _hs is not None and _as is not None else '数据未获取'
 
     # 解析top3比分 (P2-4: 兼容 '2-1:18.5%' / '2-1(18%)' / '2-1：18%' 等展示格式, 避免漏采)
-    top3_scores = re.findall(r'(\d+-\d+)\s*(?:[:：]|\()?\s*\d+(?:\.\d+)?\s*%?\)?', top3_str)
+    # 合并点 2: 统一走 domain.textfmt (CRS/TTG/HAFU 同构格式), 选项形状等价旧正则
+    top3_scores = _top3_options(top3_str, opt_re=r'\d+-\d+')
     if _hs is None or _as is None or not top3_scores:
         score_hit = None
     else:
@@ -131,10 +133,12 @@ def verify_prediction(pred_data, result_data):
               if pred_tg_combo and actual_tg_label else None)
 
     # 检查实际总进球数是否在预测Top3中
+    # (合并点 2: 统一解析; 旧正则 (\d+\+?)球 的分组不含'球'后缀, 这里去尾保持等价)
     pred_tg_top3_str = pred_tg.get('top3', '')
     pred_tg_top3_labels = []
     if pred_tg_top3_str:
-        pred_tg_top3_labels = re.findall(r'(\d+\+?)球', pred_tg_top3_str)
+        pred_tg_top3_labels = [o[:-1] for o in _top3_options(pred_tg_top3_str,
+                                                             opt_re=r'\d+\+?球')]
     tg_top3_hit = (actual_tg_label in pred_tg_top3_labels
                    if pred_tg_top3_labels and actual_tg_label else None)
 

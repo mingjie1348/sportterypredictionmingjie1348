@@ -11,6 +11,22 @@ from engine.cross_market import compute_cross_market_value
 from engine.xg import classify_xg_source, xg_source_label
 
 
+def _pool_top(entries, margin_pct, top=3):
+    """统一池条目构建 (合并点 1: TTG/HAFU/CRS 官方池结构同构)。
+
+    entries: [(option, odds, prob_pct), ...] — 各玩法的选项/赔率/概率(百分比)。
+      过滤与舍入由调用方在组装 entries 时完成, 保持各玩法原有边界语义:
+        TTG/HAFU: 仅 p>0.01 (小数概率) 的选项入池, prob=round(p*100,1)
+        CRS:      仅官方有赔率的比分入池, prob 沿用 top5_raw 原值(不重舍入)
+    返回: 按 prob 降序的池条目 dict 列表 (margin 统一 round 1 位), 空则 None。
+    """
+    picks = [{'option': opt, 'odds': odds, 'prob': p,
+              'margin': round(margin_pct * 100, 1)}
+             for opt, odds, p in entries]
+    picks.sort(key=lambda x: x['prob'], reverse=True)
+    return picks[:top] or None
+
+
 def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
                        pool_margin_fn=pool_margin,
                        shin_fn=shin_method, build_initial_summary_fn=None,
@@ -117,44 +133,43 @@ def build_match_result(ctx, *, cross_market_fn=compute_cross_market_value,
     )
 
     # ===== 竞彩固定奖金玩法: 输出概率/赔率/水位 (不含收益指标) =====
+    # 合并点 1: TTG/HAFU/CRS 池结构同构 (option/odds/prob/margin), 条目组装
+    # 走统一 _pool_top; 各玩法的过滤/舍入语义在 entries 组装处保持原样。
     sporttery_pools = None
     bonus = sp.get('sporttery_bonus')
     if bonus:
         sporttery_pools = {}
         if bonus.get('ttg') and total_goals_pred.get('probs'):
             tg_margin = pool_margin_fn(list(bonus['ttg'].values()))
-            tg_picks = []
+            tg_entries = []
             for k, o in bonus['ttg'].items():
                 label = f"{int(k)}球" if int(k) < 7 else "7+球"
                 p = total_goals_pred['probs'].get(label, 0)
                 if p > 0.01:
-                    tg_picks.append({'option': label, 'odds': o, 'prob': round(p * 100, 1),
-                                     'margin': round(tg_margin * 100, 1)})
-            tg_picks.sort(key=lambda x: x['prob'], reverse=True)
+                    tg_entries.append((label, o, round(p * 100, 1)))
+            tg_picks = _pool_top(tg_entries, tg_margin)
             if tg_picks:
-                sporttery_pools['ttg'] = tg_picks[:3]
+                sporttery_pools['ttg'] = tg_picks
         if bonus.get('hafu') and half_full and half_full.get('probs'):
             hf_margin = pool_margin_fn(list(bonus['hafu'].values()))
-            hf_picks = []
+            hf_entries = []
             for name, o in bonus['hafu'].items():
                 p = half_full['probs'].get(name, 0)
                 if p > 0.01:
-                    hf_picks.append({'option': name, 'odds': o, 'prob': round(p * 100, 1),
-                                     'margin': round(hf_margin * 100, 1)})
-            hf_picks.sort(key=lambda x: x['prob'], reverse=True)
+                    hf_entries.append((name, o, round(p * 100, 1)))
+            hf_picks = _pool_top(hf_entries, hf_margin)
             if hf_picks:
-                sporttery_pools['hafu'] = hf_picks[:3]
+                sporttery_pools['hafu'] = hf_picks
         if bonus.get('crs') and scores.get('top5_raw'):
             crs_margin = pool_margin_fn(list(bonus['crs'].values()))
-            crs_picks = []
+            crs_entries = []
             for s, pct in scores['top5_raw']:
                 o = bonus['crs'].get(s)
                 if o:
-                    crs_picks.append({'option': s, 'odds': o, 'prob': pct,
-                                      'margin': round(crs_margin * 100, 1)})
-            crs_picks.sort(key=lambda x: x['prob'], reverse=True)
+                    crs_entries.append((s, o, pct))
+            crs_picks = _pool_top(crs_entries, crs_margin)
             if crs_picks:
-                sporttery_pools['crs'] = crs_picks[:3]
+                sporttery_pools['crs'] = crs_picks
         if not sporttery_pools:
             sporttery_pools = None
 

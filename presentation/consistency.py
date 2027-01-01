@@ -19,6 +19,8 @@ _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(
 if _WORKSPACE not in sys.path:
     sys.path.insert(0, _WORKSPACE)
 
+from domain.textfmt import top3_sum as _top3_sum_impl  # noqa: E402
+
 from engine.xg import classify_xg_source  # noqa: E402
 
 
@@ -46,9 +48,11 @@ def _wdl_list(text):
 
 
 def _top3_sum(text):
-    """前三项覆盖率: 兼容 '1-2:8.9 1-1:8.2' / '3球:21.6% 2球:19.5%' 两种写法。"""
-    nums = re.findall(r':\s*([\d.]+)\s*%?', str(text or ''))
-    return round(sum(float(x) for x in nums), 1) if nums else None
+    """前三项覆盖率: 兼容 '1-2:8.9 1-1:8.2' / '3球:21.6% 2球:19.5%' 两种写法。
+
+    合并点 2: 委托 domain.textfmt.top3_sum (CRS/TTG/HAFU 统一解析), 行为一致。
+    """
+    return _top3_sum_impl(text)
 
 
 def _argmax(v):
