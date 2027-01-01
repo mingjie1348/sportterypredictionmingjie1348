@@ -148,5 +148,9 @@ McNemar-vs-market 检验不可运行; doctor 对 regression.db 报 FAIL 属预�
 | V8 | engine/confidence.py + score_predictions.py + hhad_pipeline.py | `calibrate_hhad_hit_rate` 连续分段线性 (f(0.40)=0.38, f(0.60)=0.636, 单调); 总进球 λ合计==盘口线 → 不判 (None); and/or 惯用法改显式 if-else | 边界跳变 ≤0.5pp; 单调性/端点单测通过; 平线/大/小/无盘口四态单测通过 ✅ |
 
 注: V3 的离线 Brier 消融需取数桥机上的 regression.db (本机不可用, 见第五节),
-以 "target_draw≤0.20 行为逐位等价" 作为等价性论证; 桥机侧可用
-`data/offline_replay` 复跑复核。
+以 "target_draw<=0.20 行为逐位等价" 作为等价性论证; ~~桥机侧可用
+`data/offline_replay` 复跑复核。~~
+**已于 2027-01-01 复核通过**: 用桥机生产库只读快照 `baseline/20261105/regression.db`
+(52 场存档批次) 本地复算 — 35 场同输入 A/B, 新版 Brier 0.6785 ≤ 旧版 0.6841
+(不劣化); 33 场逐位一致, 仅 2 场 target>0.20 深盘有差异且实际赛果均为让平、
+新版 Brier 均更优。详见 `V3_ABLATION_RECHECK_20270101.md`。
