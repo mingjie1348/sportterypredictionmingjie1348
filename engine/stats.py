@@ -73,12 +73,19 @@ def bayesian_shrinkage(sample_mean, sample_size, league_mean, k=10):
 
 
 def ensemble_fuse(probs_list, weights=None):
-    """多源概率融合 — 对数空间加权集成"""
+    """多源概率融合 — 对数空间加权集成
+
+    防御 (审计 F2/F3):
+      - 权重全零/全负/总和<=0 → 回退均匀权重 (不再 ZeroDivisionError);
+      - 单个负权重/非有限权重按 0 计 (对数空间负权无意义);
+      - 权重长度与源数不匹配 → ValueError (不再静默 IndexError);
+      - n=1 返回源概率拷贝 (不泄漏内部列表引用)。
+    """
     n = len(probs_list)
     if n == 0:
         return [0.33, 0.34, 0.33], 0.0
     if n == 1:
-        return probs_list[0], 1.0
+        return list(probs_list[0]), 1.0
 
     directions = [p.index(max(p)) for p in probs_list]
 
@@ -94,9 +101,19 @@ def ensemble_fuse(probs_list, weights=None):
             weights = [1.0] * n
         if agreement < 0.5:
             weights[0] *= 1.5
+    else:
+        if len(weights) != n:
+            raise ValueError(
+                f'ensemble_fuse: 权重数 {len(weights)} 与源数 {n} 不匹配')
+        # 负权重/非有限值钳 0 (F3), 之后总和<=0 回退均匀 (F2)
+        weights = [w if (isinstance(w, (int, float)) and math.isfinite(w) and w > 0)
+                   else 0.0 for w in weights]
 
     total_w = sum(weights)
-    weights = [w / total_w for w in weights]
+    if total_w > 0:
+        weights = [w / total_w for w in weights]
+    else:
+        weights = [1.0 / n] * n
 
     log_fused = [0.0, 0.0, 0.0]
     for i, probs in enumerate(probs_list):

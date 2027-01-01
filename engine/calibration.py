@@ -47,6 +47,14 @@ SMALL_CUP_POOL_AVG_GOALS = 2.568      # 全场总进球
 SMALL_CUP_POOL_DRAW_RATE = 0.284
 SMALL_CUP_POOL_HOME_ADV = 1.179
 
+# 平赔分箱真源 (post_fusion_draw_calibration 主信号; 之前内联于函数体)
+D_ODDS_BINS = ((2.5, 3.0, '2.5-3.0'), (3.0, 3.3, '3.0-3.3'),
+               (3.3, 3.5, '3.3-3.5'), (3.5, 4.0, '3.5-4.0'), (4.0, 99, '4.0+'))
+# HAD主赔分箱真源 (post_fusion_hhad_draw_calibration 区间信号)
+HCAP_H_ODDS_BINS = ((1.0, 1.3, '1.0-1.3'), (1.3, 1.5, '1.3-1.5'),
+                    (1.5, 1.8, '1.5-1.8'), (1.8, 2.0, '1.8-2.0'),
+                    (2.0, 2.5, '2.0-2.5'), (2.5, 99, '2.5+'))
+
 
 def resolve_league_alias(league):
     """小杯赛 → 母联赛 (P5); 无映射或为池化项时返回 None"""
@@ -91,6 +99,23 @@ def calibrate_probabilities(probs, source='poisson', lam_total=None, lam_h=None,
         cup_draw_base = CUP_DRAW_BASE
     if is_cup_league_fn is None:
         is_cup_league_fn = _default_is_cup_league
+
+    # F5 输入防护: 非数值/非有限概率回退中性均匀分布 (不让 NaN 沿 logit 链
+    # 静默产出垃圾概率); draw_bias None 按 0.0 (F1 契约); draw_odds 容错转 float
+    # (字符串赔率不再 TypeError)。
+    try:
+        probs = [float(x) for x in probs]
+    except (TypeError, ValueError):
+        probs = [1.0 / 3, 1.0 / 3, 1.0 / 3]
+    if not all(math.isfinite(x) for x in probs):
+        probs = [1.0 / 3, 1.0 / 3, 1.0 / 3]
+    if draw_bias is None:
+        draw_bias = 0.0
+    if draw_odds is not None:
+        try:
+            draw_odds = float(draw_odds)
+        except (TypeError, ValueError):
+            draw_odds = None
 
     p_w, p_d, p_l = probs
 
@@ -205,8 +230,7 @@ def post_fusion_draw_calibration(probs, had, league, calibration=None,
 
     # --- 2. 平赔区间历史平局率 (主信号, 相关性最强) ---
     d_label = None
-    for lo, hi, lbl in [(2.5, 3.0, '2.5-3.0'), (3.0, 3.3, '3.0-3.3'),
-                         (3.3, 3.5, '3.3-3.5'), (3.5, 4.0, '3.5-4.0'), (4.0, 99, '4.0+')]:
+    for lo, hi, lbl in D_ODDS_BINS:
         if isinstance(draw_odds, (int, float)) and draw_odds > 1 and lo <= draw_odds < hi:
             d_label = lbl
             break
@@ -351,10 +375,18 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
     返回: [pw, pd, pl] 校准后概率
     """
     # 支持的盘口: -1, -2, +1, +2
-    # handicap为整数, 标定数据key带符号前缀(如'+1', '-1')
+    # 标定数据key带符号前缀(如'+1', '-1')
+    # F4: handicap 先 int 归一化 — float 类型 (如 -1.0) 与 int (-1) 必须命中
+    # 同一标定键, 否则整条让平校准静默 no-op; 非整数盘口 (竞彩不存在) 不参与
     if handicap is None:
         return probs
-    hcap_key = str(handicap) if handicap < 0 else f'+{handicap}'
+    try:
+        _hcap_f = float(handicap)
+    except (TypeError, ValueError):
+        return probs
+    if not _hcap_f.is_integer():
+        return probs
+    hcap_key = f'{int(_hcap_f):+d}'
     if not calibration or hcap_key not in ('-1', '-2', '+1', '+2'):
         return probs
 
@@ -373,9 +405,7 @@ def post_fusion_hhad_draw_calibration(probs, had, hhad, handicap, league,
 
     # --- 1. 按HAD主赔区间获取历史让平率 ---
     h_label = None
-    for lo, hi, lbl in [(1.0, 1.3, '1.0-1.3'), (1.3, 1.5, '1.3-1.5'),
-                         (1.5, 1.8, '1.5-1.8'), (1.8, 2.0, '1.8-2.0'),
-                         (2.0, 2.5, '2.0-2.5'), (2.5, 99, '2.5+')]:
+    for lo, hi, lbl in HCAP_H_ODDS_BINS:
         if lo <= home_odds < hi:
             h_label = lbl
             break

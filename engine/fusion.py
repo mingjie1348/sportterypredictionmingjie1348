@@ -63,11 +63,22 @@ def compute_fuse_weights(dq_score, market_probs=None, power_probs=None,
     # Ultra 13.4: CUSUM漂移响应 — 漂移期降权Power/Elo, 偏向市场赔率
     # 依据: v215_verify CUSUM检测到2026-08-10起准确率显著下降 (42.9%→36.8%),
     #       建议降权Power/Elo源。乘数由 predictions/drift_state.json 提供。
+    # 防御 (审计 F2/F3): 乘数钳位 [0.05, 5.0]; 非有限/非法值回退 1.0。
+    # 零/负乘数会产生零/负权重进入对数空间融合 (数学无意义且曾导致除零崩溃)。
     if drift_mult:
-        market_w *= drift_mult.get('market', 1.0)
-        power_w *= drift_mult.get('power', 1.0)
-        poisson_w *= drift_mult.get('poisson', 1.0)
-        elo_w *= drift_mult.get('elo', 1.0)
+        def _dm(name):
+            try:
+                v = float(drift_mult.get(name, 1.0))
+            except (TypeError, ValueError):
+                return 1.0
+            if not math.isfinite(v):
+                return 1.0
+            return max(0.05, min(5.0, v))
+
+        market_w *= _dm('market')
+        power_w *= _dm('power')
+        poisson_w *= _dm('poisson')
+        elo_w *= _dm('elo')
 
     return [round(market_w, 3), round(power_w, 3), round(poisson_w, 3), round(elo_w, 3)]
 
@@ -143,6 +154,11 @@ def match_difficulty_score(had_probs, poisson_probs, data_quality, agreement,
 
     返回: 0-100 分数, 100=最可预测
     """
+    # F9 防护: 概率输入不足 (len<2 无法计算 top1-top2 差距) → 0 分 + 诊断
+    if not had_probs or len(had_probs) < 2:
+        if notes is not None:
+            notes.append('[难度] 概率输入不足(<2), 按最低可预测性0分计')
+        return 0.0
     # 1. 概率差距 (0-100)
     sorted_probs = sorted(had_probs, reverse=True)
     prob_gap = sorted_probs[0] - sorted_probs[1]

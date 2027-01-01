@@ -10,13 +10,14 @@ def assess_data_quality(data):
     """
     score = 0
     details = []
-    # HAD完整 (15分)
-    if data.get('HAD') and 'h' in data.get('HAD', {}):
+    # HAD完整 (15分): h/d/a 三项齐备才算完整 (与 _triple_ok 口径一致,
+    # 之前只检查 'h', HAD 只有主赔时仍记满分)
+    if all(k in (data.get('HAD') or {}) for k in ('h', 'd', 'a')):
         score += 15; details.append('HAD✓')
     else:
         details.append('HAD✗')
-    # HHAD完整 (15分)
-    if data.get('HHAD') and 'h' in data.get('HHAD', {}):
+    # HHAD完整 (15分): 同上口径
+    if all(k in (data.get('HHAD') or {}) for k in ('h', 'd', 'a')):
         score += 15; details.append('HHAD✓')
     else:
         details.append('HHAD✗')
@@ -42,7 +43,7 @@ def assess_data_quality(data):
         score += 10; details.append('大小✓')
     else:
         details.append('大小✗')
-    # init三盘 (25分)
+    # init三盘 (24分: 每个8分; 满分合计 15+15+15+20+10+24=99, 上限99非100)
     init_count = sum(1 for x in ['init_ouzhi', 'init_yazhi', 'init_daxiao'] if data.get(x))
     score += init_count * 8  # 每个8分,最多24分
     if init_count == 3:

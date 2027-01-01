@@ -180,13 +180,22 @@ def test_p11_static_calibration_ttl_gate(tmp_path):
     assert data == fresh and info['ok'] is True
 
     # 仓库当前状态: 无生成器的两张表超龄, 已重算的三张新鲜
+    # 跨机器可移植: 未入库的桥机本地文件 (如 league_patterns_analysis.json,
+    # 仅存在于取数桥, 被同步排除) 缺失时按运行时契约降级 —
+    # TTL 门禁无法判定年龄 -> 保守 stale (True, None), 与 plan_refresh
+    # 的「缺失视为到期」语义一致, 不应 FileNotFoundError 硬崩。
     for name, expect_stale in (('advanced_calibration.json', True),
                                ('odds_change_analysis_calibration.json', True),
                                ('odds_movement_calibration.json', False),
                                ('sporttery_pools_calibration.json', False),
                                ('league_patterns_analysis.json', False)):
-        obj = json.loads((ROOT / 'predictions' / name).read_text(encoding='utf-8'))
-        stale, age = static_calibration_stale(obj, ROOT / 'predictions' / name, now=now)
+        path = ROOT / 'predictions' / name
+        if not path.is_file():
+            stale, age = static_calibration_stale(None, path, now=now)
+            assert stale is True and age is None, (name, stale, age)
+            continue
+        obj = json.loads(path.read_text(encoding='utf-8'))
+        stale, age = static_calibration_stale(obj, path, now=now)
         assert stale is expect_stale, (name, stale, age)
 
 

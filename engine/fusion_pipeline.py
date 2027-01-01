@@ -2,8 +2,18 @@
 
 从 v215_e2e.py `predict_match` 融合段迁入，行为完全一致。
 输入通过 ctx 字典传入；运行时标定数据与 DB 回调通过显式参数注入。
+
+重构说明 (2027-01-01 融合审计 F1/F6/F7/F8):
+  - 概率以单一列表 probs 为唯一状态源 (p1_w/p1_d/p1_l 仅在出口解包一次),
+    消除双份状态源的同步隐患;
+  - state 写入统一走 _safe_state 包装, 状态库故障只记诊断不拖垮预测 (F7);
+  - query_draw_bias_fn 缺省/返回 None 时按 0.0 处理, 默认参数可跑通 (F1);
+  - model_calib 在无规则让位生效时重算主推方向对齐 argmax (F6);
+  - 杯赛惩罚异常记诊断 note (F8), 裸赔率比较统一走 float 防护;
+  - print → logging; Ultra 8.0 / 低置信让位魔法数收编为模块常量。
 """
 import copy
+import logging
 from functools import partial
 
 from engine.math import power_method, shin_method
@@ -23,13 +33,27 @@ from engine.accuracy_improvements import (
 from engine.bma_weights import dirichlet_ci_from_sources
 from engine.history_features import compute_rest_days, compute_form_score, compute_h2h
 
+logger = logging.getLogger(__name__)
+
+# --- Ultra 8.0: HAD主场偏差修正常量 (此前内联魔法数) ---
+HOME_BIAS_CAP = 0.65             # 主胜概率封顶, 溢出对半回补平/负
+HOME_BIAS_AWAY_ODDS_MAX = 3.0    # 客胜赔 < 3.0 时触发主胜概率微调
+HOME_BIAS_AWAY_P_MIN = 0.40      # 且主胜概率 > 0.40 才触发
+HOME_BIAS_SUB = 0.03             # 主胜扣减量
+HOME_BIAS_REDIST = 0.015         # 平/负各回补量
+
+# --- 改4: 低置信让位 — 按主推概率档的校准因子与回跟阈值 ---
+LOWCONF_CAL_FACTORS = (0.66, 1.00, 1.15, 1.30)   # p>=0.60 / >=0.50 / >=0.40 / <0.40
+LOWCONF_FALLBACK_P = 0.28                        # 校准命中低于此值 → 跟热门
+
 
 def _pos(v):
-    """赔率有效: 可转 float 且 > 0; 缺失/0/None 一律 False"""
-    try:
-        return float(v) > 0
-    except (TypeError, ValueError):
-        return False
+    """赔率有效: 数值类型且 > 0; 缺失/0/None/非数值(含数字字符串) 一律 False。
+
+    之前用 float(v) 转换判断, '4.2' 这类字符串会通过 _triple_ok 却在
+    power_method/shin_method 的原始值比较处 TypeError (审计 F8)。
+    """
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
 
 
 def _triple_ok(d):
@@ -80,7 +104,8 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     ow = ctx['ow']; od = ctx['od']; ol = ctx['ol']
     scores = ctx['scores']
     lam_h = ctx['lam_h']; lam_a = ctx['lam_a']
-    p1_w = ctx['p1_w']; p1_d = ctx['p1_d']; p1_l = ctx['p1_l']
+    # 单一概率状态源 (重构): probs 即 [主胜, 平, 客胜], 全链路只在这一份列表上演进
+    probs = [ctx['p1_w'], ctx['p1_d'], ctx['p1_l']]
     home_form_cache = ctx['home_form_cache']; away_form_cache = ctx['away_form_cache']
     home_stats = ctx['home_stats']; away_stats = ctx['away_stats']
     _hist_elo_h = ctx['_hist_elo_h']; _hist_elo_a = ctx['_hist_elo_a']
@@ -94,29 +119,52 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     notes = []
     flags = {}
 
+    def _safe_state(method, *args, **kwargs):
+        """F7: state 写入统一安全包装 — 状态库故障只记诊断, 不拖垮整场预测"""
+        if state is None:
+            return
+        try:
+            getattr(state, method)(*args, **kwargs)
+        except Exception as exc:
+            notes.append(f'[诊断] state.{method} 写入失败: {type(exc).__name__}: {exc}')
+
     # Ultra 6.4: 平局校准先验参数
     _league_for_cal = sp.get('league', '')
-    _draw_odds_for_cal = had.get('d') if had and 'd' in had else (od if od > 1.5 else None)
+    # F8: 平赔缺省时用 od, 但 od 可能是非数值 → float 防护
+    _draw_odds_for_cal = had.get('d') if had and 'd' in had else None
+    if _draw_odds_for_cal is None:
+        try:
+            _od_f = float(od)
+            _draw_odds_for_cal = od if _od_f > 1.5 else None
+        except (TypeError, ValueError):
+            _draw_odds_for_cal = None
+
+    # F1: query_draw_bias_fn 缺省或返回 None 时按 0.0 (契约: 缺省时跳过该反馈,
+    # 而不是崩溃; 生产回调总返回 float, 行为不变)
+    if query_draw_bias_fn:
+        _qdb = query_draw_bias_fn()
+        if _qdb is None:
+            _qdb = 0.0
+    else:
+        _qdb = 0.0
 
     # 1. 负二项模型概率 → 自适应Logit校准
     poisson_wdl_raw = [v / 100 for v in scores['poisson_wdl']]
-    _qdb = query_draw_bias_fn() if query_draw_bias_fn else None
     poisson_calibrated = calibrate_probabilities(
         poisson_wdl_raw, source='poisson', lam_total=lam_h + lam_a, lam_h=lam_h, lam_a=lam_a,
         league=_league_for_cal, draw_odds=_draw_odds_for_cal,
         is_cup_league_fn=is_cup_league_fn, draw_bias=_qdb)
 
     # 2. 市场隐含概率
-    market_probs = [p1_w, p1_d, p1_l]
     market_probs = calibrate_probabilities(
-        market_probs, source='market', lam_total=lam_h + lam_a, lam_h=lam_h, lam_a=lam_a,
+        probs, source='market', lam_total=lam_h + lam_a, lam_h=lam_h, lam_a=lam_a,
         league=_league_for_cal, draw_odds=_draw_odds_for_cal,
         is_cup_league_fn=is_cup_league_fn, draw_bias=_qdb)
 
     # 3. Power方法概率 (HAD 三项齐备才用; 缺失不补 0)
     if _triple_ok(had):
         power_probs = power_method([had['h'], had['d'], had['a']])
-    elif ow > 0:
+    elif _pos(ow):
         power_probs = power_method([ow, od, ol])
     else:
         power_probs = market_probs
@@ -157,40 +205,35 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     # P1-3: learned_fusion 已停用；恒用 compute_fuse_weights 动态自适应权重
     # (dq 渐变 / xG 真实性分级 / Elo 精度分级 / CUSUM 漂移响应)
     if _xg_is_proxy:
-        print(f"  [融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
+        logger.warning("[融合] ⚠️ xG为proxy占位符(非真实Understat), Poisson权重降权, 置信度封顶★★★★")
     if _xg_missing:
         flags['xg_missing'] = True
-        print(f"  [融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.13 (P2真实性分级)")
+        logger.warning("[融合] ⚠️ xG完全缺失(无real/proxy), Poisson权重降至≤0.13 (P2真实性分级)")
 
     # E 方案 (b): 纯写入 — 四源概率快照 (从今天起每场开始积累逐源数据, 零行为变化)
-    if state is not None:
-        try:
-            state.set_had_sources({
-                'market': market_probs,
-                'power': power_probs,
-                'poisson': poisson_calibrated,
-                'elo': elo_probs,
-            }, weights_raw=fuse_weights)
-        except Exception as exc:
-            notes.append(f'[诊断] 四源概率快照写入失败: {type(exc).__name__}: {exc}')
+    _safe_state('set_had_sources', {
+        'market': market_probs,
+        'power': power_probs,
+        'poisson': poisson_calibrated,
+        'elo': elo_probs,
+    }, weights_raw=fuse_weights)
 
     fused_probs, model_agreement = ensemble_fuse(
         [market_probs, power_probs, poisson_calibrated, elo_probs], weights=fuse_weights)
     js_agreement = compute_js_agreement([market_probs, power_probs, poisson_calibrated, elo_probs])
-    p1_w, p1_d, p1_l = fused_probs
+    probs = list(fused_probs)
 
     # E 方案 (b): Dirichlet 后验 95% CI — 以 fused_probs 为中心
     # B-P0-1: 此时点仅保留"融合时点"口径 (posterior_ci_at_fusion);
     #   与最终概率对齐的 posterior_ci 在链尾 set_had_probs('final') 处重算。
-    if state is not None:
-        try:
-            _ci = dirichlet_ci_from_sources(
-                [market_probs, power_probs, poisson_calibrated, elo_probs],
-                fused_probs)
-            if _ci:
-                state.set_had_posterior_ci(_ci, at_fusion=True)
-        except Exception as exc:
-            notes.append(f'[诊断] Dirichlet后验CI计算失败: {type(exc).__name__}: {exc}')
+    try:
+        _ci = dirichlet_ci_from_sources(
+            [market_probs, power_probs, poisson_calibrated, elo_probs],
+            probs)
+        if _ci:
+            _safe_state('set_had_posterior_ci', _ci, at_fusion=True)
+    except Exception as exc:
+        notes.append(f'[诊断] Dirichlet后验CI计算失败: {type(exc).__name__}: {exc}')
 
     # 升级2: 赔率→概率 isotonic 校准
     # 仅 HAD 三项开盘时应用: 校准器由去水市场概率训练, HAD 未开盘时输入不在
@@ -198,20 +241,19 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     if (_triple_ok(had) and mu and upgrades and upgrades.get('odds_calibration')
             and upg_params and upg_params.get('odds_calibrator')):
         try:
-            p1_w, p1_d, p1_l = mu.apply_odds_calibrator(
-                [p1_w, p1_d, p1_l], upg_params['odds_calibrator'])
+            probs = list(mu.apply_odds_calibrator(probs, upg_params['odds_calibrator']))
         except Exception as exc:
             notes.append(f'[诊断] 赔率isotonic校准失败: {type(exc).__name__}: {exc}')
 
     # Ultra 6.7: 高级标定
     _adv_probs, _adv_notes = apply_advanced_calibration(
-        [p1_w, p1_d, p1_l], sp, had, hhad,
+        probs, sp, had, hhad,
         adv_calib=adv_calib,
         rest_days_fn=partial(compute_rest_days, conn_fn=get_adv_db_fn),
         league_param_fn=get_league_param_fn,
         form_score_fn=partial(compute_form_score, conn_fn=get_adv_db_fn),
         h2h_fn=partial(compute_h2h, conn_fn=get_adv_db_fn))
-    p1_w, p1_d, p1_l = _adv_probs
+    probs = list(_adv_probs)
 
     # Ultra 11.0: 赔率变动特征分析校准
     _oca_notes = []
@@ -219,39 +261,45 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _had_init = sp.get('sporttery_bonus', {}).get('had_init')
         _hhad_init = sp.get('sporttery_bonus', {}).get('hhad_init')
         _oca_probs, _oca_notes, _ = apply_odds_change_analysis_calibration(
-            [p1_w, p1_d, p1_l], had, hhad, _league_for_cal,
+            probs, had, hhad, _league_for_cal,
             odds_change=None, had_hhad_change=None, had_init=_had_init, hhad_init=_hhad_init,
             calib=odds_change_calib)
-        p1_w, p1_d, p1_l = _oca_probs
+        probs = list(_oca_probs)
     if _oca_notes:
         _adv_notes.extend(_oca_notes)
 
     # Ultra 6.9: 融合后平局校准
-    _draw_calib_in = [p1_w, p1_d, p1_l]
-    p1_w, p1_d, p1_l = post_fusion_draw_calibration(
-        [p1_w, p1_d, p1_l], had, _league_for_cal,
-        calibration=calibration, league_param_fn=get_league_param_fn)
-    if state is not None:
-        state.set_had_draw_calib(_draw_calib_in, [p1_w, p1_d, p1_l])
+    _draw_calib_in = list(probs)
+    probs = list(post_fusion_draw_calibration(
+        probs, had, _league_for_cal,
+        calibration=calibration, league_param_fn=get_league_param_fn))
+    _safe_state('set_had_draw_calib', _draw_calib_in, list(probs))
 
     # Ultra 8.0: HAD主场偏差修正
-    away_odds_val = had.get('a') if had else None
-    if p1_w > 0.65:
-        excess = p1_w - 0.65
-        p1_w = 0.65
-        p1_d += excess * 0.5
-        p1_l += excess * 0.5
-    if away_odds_val and 1 < away_odds_val < 3.0 and p1_w > 0.40:
-        p1_w -= 0.03
-        p1_d += 0.015
-        p1_l += 0.015
+    # F8: 客胜赔统一走 float 防护 (字符串赔率不再 TypeError)
+    _away_odds_val = None
+    if had:
+        try:
+            _v = float(had.get('a'))
+            _away_odds_val = _v if _v > 0 else None
+        except (TypeError, ValueError):
+            _away_odds_val = None
+    if probs[0] > HOME_BIAS_CAP:
+        excess = probs[0] - HOME_BIAS_CAP
+        probs[0] = HOME_BIAS_CAP
+        probs[1] += excess * 0.5
+        probs[2] += excess * 0.5
+    if (_away_odds_val and 1 < _away_odds_val < HOME_BIAS_AWAY_ODDS_MAX
+            and probs[0] > HOME_BIAS_AWAY_P_MIN):
+        probs[0] -= HOME_BIAS_SUB
+        probs[1] += HOME_BIAS_REDIST
+        probs[2] += HOME_BIAS_REDIST
 
-    fused_probs = [p1_w, p1_d, p1_l]
+    fused_probs = probs
     had_dirs = ['胜', '平', '负']
 
     # P1: 纯写入 — 市场锚之前的模型融合态快照 (不参与任何计算)
-    if state is not None:
-        state.set_had_probs('model_pre_anchor', fused_probs)
+    _safe_state('set_had_probs', 'model_pre_anchor', list(probs))
 
     # Ultra 13.16: 市场优先四策
     _market_first = {'enabled': False, 'lambda_model': None, 'policies': [],
@@ -265,7 +313,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
 
     if _mkt_anchor:
         _market_first['enabled'] = True
-        _model_probs_pre = [p1_w, p1_d, p1_l]
+        _model_probs_pre = list(probs)
         _market_first['model_probs_pre'] = [round(x, 4) for x in _model_probs_pre]
         # 缺失不取中值兜底: 按最低档 0 计 (低质量), 并显式记录缺失
         if isinstance(dq, dict) and isinstance(dq.get('score'), (int, float)):
@@ -290,40 +338,39 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
         _market_first['lambda_model'] = _lam_m
         _market_first['lambda_base'] = _lam_base
         _market_first['divergence_pp'] = round(_div_pp, 1)
-        p1_w = _lam_m * p1_w + (1 - _lam_m) * _mkt_anchor[0]
-        p1_d = _lam_m * p1_d + (1 - _lam_m) * _mkt_anchor[1]
-        p1_l = _lam_m * p1_l + (1 - _lam_m) * _mkt_anchor[2]
-        _s = p1_w + p1_d + p1_l
-        p1_w, p1_d, p1_l = p1_w / _s, p1_d / _s, p1_l / _s
-        fused_probs = [p1_w, p1_d, p1_l]
+        probs = [_lam_m * probs[0] + (1 - _lam_m) * _mkt_anchor[0],
+                 _lam_m * probs[1] + (1 - _lam_m) * _mkt_anchor[1],
+                 _lam_m * probs[2] + (1 - _lam_m) * _mkt_anchor[2]]
+        _s = probs[0] + probs[1] + probs[2]
+        probs = [probs[0] / _s, probs[1] / _s, probs[2] / _s]
+        fused_probs = probs
         _fav_i = _mkt_anchor.index(max(_mkt_anchor))
         _market_first['fav_dir'] = had_dirs[_fav_i]
         _market_first['policies'].append(
             f"市场锚λ={_lam_m}(dq基础{_lam_base},分歧{_div_pp:.1f}pp)")
         flags['market_first'] = True
         # P1: 纯写入 — 市场锚态快照 (锚概率 + 模型权重λ + 锚热门方向)
-        if state is not None:
-            state.set_had_probs('market_anchor', _mkt_anchor)
-            state.set_had_anchor(lambda_model=_lam_m, fav_dir=had_dirs[_fav_i])
+        _safe_state('set_had_probs', 'market_anchor', _mkt_anchor)
+        _safe_state('set_had_anchor', lambda_model=_lam_m, fav_dir=had_dirs[_fav_i])
 
         # 改进2/1: 对称概率封顶 + 平局通道 (仅 HAD 三项齐备时生效)
         if _triple_ok(had):
-            fused_probs, _cap_on = cap_extreme_probabilities(fused_probs, had)
+            probs, _cap_on = cap_extreme_probabilities(probs, had)
+            fused_probs = probs
             if _cap_on:
-                p1_w, p1_d, p1_l = fused_probs
                 flags['extreme_prob_capped'] = True
                 _market_first['policies'].append('极端概率封顶≤68%')
                 notes.append('高置信收口: 主客极端概率对称封顶≤68%(客队强队≤65%), 溢出回补平局')
-            fused_probs, _draw_on, _draw_reason = apply_draw_channel(fused_probs, had)
+            probs, _draw_on, _draw_reason = apply_draw_channel(probs, had)
+            fused_probs = probs
             if _draw_on:
-                p1_w, p1_d, p1_l = fused_probs
                 flags['draw_channel'] = True
                 _market_first['policies'].append(_draw_reason)
                 notes.append(_draw_reason)
-        had_min_idx = fused_probs.index(max(fused_probs))
+        had_min_idx = probs.index(max(probs))
 
         # 平局通道豁免: p_d>=30% 且平赔支撑时, 不再被偏离门槛/低置信让位强行回跟热门
-        _draw_exempt = draw_channel_exempt(fused_probs, had)
+        _draw_exempt = draw_channel_exempt(probs, had)
         if _draw_exempt:
             _market_first['policies'].append('平局通道豁免回跟护栏')
 
@@ -340,18 +387,17 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 notes.append(
                     f"偏离门槛: 模型{had_dirs[_model_pick_i]}领先市场隐含{_edge * 100:.0f}pp, "
                     f"未达显著门槛(≥15pp且一致性≥0.60、dq≥70、主推概率≥35%), 回跟{had_dirs[_fav_i]}")
-                if state is not None:
-                    state.record_rule('had_deviation_gated', _model_pick_i, _fav_i,
-                                      f"偏离不显著{_edge * 100:.0f}pp→回跟热门")
+                _safe_state('record_rule', 'had_deviation_gated', _model_pick_i, _fav_i,
+                            f"偏离不显著{_edge * 100:.0f}pp→回跟热门")
 
         # 改4: 低置信让位
-        _p_pick = fused_probs[had_min_idx]
-        _p_cal = _p_pick * (0.66 if _p_pick >= 0.60 else 1.00 if _p_pick >= 0.50
-                            else 1.15 if _p_pick >= 0.40 else 1.30)
-        if _p_cal < 0.28 and had_min_idx != _fav_i and not _draw_exempt:
-            if state is not None:
-                state.record_rule('had_lowconf_fallback', had_min_idx, _fav_i,
-                                  f"低置信{_p_cal:.0%}→跟热门")
+        _p_pick = probs[had_min_idx]
+        _p_cal = _p_pick * (LOWCONF_CAL_FACTORS[0] if _p_pick >= 0.60 else LOWCONF_CAL_FACTORS[1]
+                            if _p_pick >= 0.50 else LOWCONF_CAL_FACTORS[2]
+                            if _p_pick >= 0.40 else LOWCONF_CAL_FACTORS[3])
+        if _p_cal < LOWCONF_FALLBACK_P and had_min_idx != _fav_i and not _draw_exempt:
+            _safe_state('record_rule', 'had_lowconf_fallback', had_min_idx, _fav_i,
+                        f"低置信{_p_cal:.0%}→跟热门")
             had_min_idx = _fav_i
             _market_first['policies'].append(f"低置信{_p_cal:.0%}→跟热门")
             flags['lowconf_fallback'] = True
@@ -360,49 +406,55 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                 f"(≤2星实测33% vs ≥3星69%)")
 
         if len(_market_first['policies']) > 1:
-            print(f"  [市场优先] λ={_lam_m} 策略: {'; '.join(_market_first['policies'][1:])}")
+            logger.info("[市场优先] λ=%s 策略: %s",
+                        _lam_m, '; '.join(_market_first['policies'][1:]))
     else:
         if _triple_ok(had):
-            fused_probs, _cap_on = cap_extreme_probabilities(fused_probs, had)
+            probs, _cap_on = cap_extreme_probabilities(probs, had)
+            fused_probs = probs
             if _cap_on:
-                p1_w, p1_d, p1_l = fused_probs
                 flags['extreme_prob_capped'] = True
                 notes.append('高置信收口: 主客极端概率对称封顶≤68%(客队强队≤65%), 溢出回补平局')
-            fused_probs, _draw_on, _draw_reason = apply_draw_channel(fused_probs, had)
+            probs, _draw_on, _draw_reason = apply_draw_channel(probs, had)
+            fused_probs = probs
             if _draw_on:
-                p1_w, p1_d, p1_l = fused_probs
                 flags['draw_channel'] = True
                 notes.append(_draw_reason)
-        had_min_idx = fused_probs.index(max(fused_probs))
+        had_min_idx = probs.index(max(probs))
 
     if model_calib:
-        fused_probs, model_notes = apply_model_calibration(
-            fused_probs, had_min_idx, model_calib)
+        # F6: model_calib 以主推方向为修正中心, 强负 bias 可翻转 argmax。
+        # 若无规则让位生效 (方向==修正前argmax), 修正后重算主推对齐最终概率;
+        # 若规则让位已生效 (改2/改4 有意让方向≠argmax), 规则方向优先, 不重算。
+        _rule_override = had_min_idx != probs.index(max(probs))
+        _mc_pre = list(probs)
+        probs, model_notes = apply_model_calibration(_mc_pre, had_min_idx, model_calib)
         # 链尾封顶: model_calibration 自身封顶 0.90/0.60, 若未来启用会突破 68%/65%
         # 极端概率收口; 在其后重新执行 cap_extreme_probabilities, 保证最终口径一致。
         if _triple_ok(had):
-            fused_probs, _cap_again = cap_extreme_probabilities(fused_probs, had)
+            probs, _cap_again = cap_extreme_probabilities(probs, had)
             if _cap_again:
                 notes.append('模型校准后链尾封顶: 极端概率重新收口≤68%(客队强队≤65%)')
-        p1_w, p1_d, p1_l = fused_probs
+        if not _rule_override:
+            had_min_idx = probs.index(max(probs))
+        fused_probs = probs
         _adv_notes.extend(model_notes)
 
     # P1: 纯写入 — HAD 最终概率态与主推方向快照 (规则只改方向, 不改概率)
-    if state is not None:
-        state.set_had_probs('final', fused_probs)
-        # B-P0-1: 最终概率口径的 Dirichlet CI (所有校准/规则改写之后重算)
-        try:
-            _ci_final = dirichlet_ci_from_sources(
-                [market_probs, power_probs, poisson_calibrated, elo_probs],
-                fused_probs)
-            if _ci_final:
-                state.set_had_posterior_ci(_ci_final)
-        except Exception as exc:
-            notes.append(f'[诊断] Dirichlet最终CI计算失败: {type(exc).__name__}: {exc}')
-        state.set_had_decided(had_min_idx, had_dirs)
+    _safe_state('set_had_probs', 'final', list(probs))
+    # B-P0-1: 最终概率口径的 Dirichlet CI (所有校准/规则改写之后重算)
+    try:
+        _ci_final = dirichlet_ci_from_sources(
+            [market_probs, power_probs, poisson_calibrated, elo_probs],
+            probs)
+        if _ci_final:
+            _safe_state('set_had_posterior_ci', _ci_final)
+    except Exception as exc:
+        notes.append(f'[诊断] Dirichlet最终CI计算失败: {type(exc).__name__}: {exc}')
+    _safe_state('set_had_decided', had_min_idx, had_dirs)
 
     # Ultra 6.0: λ-赔率方向冲突校准
-    lam_conflict = lambda_direction_conflict(lam_h, lam_a, p1_w, p1_l)
+    lam_conflict = lambda_direction_conflict(lam_h, lam_a, probs[0], probs[2])
 
     lam_recalibrated = False
     lam_h_orig, lam_a_orig = round(lam_h, 2), round(lam_a, 2)
@@ -412,7 +464,7 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
     shadow_lam_h = shadow_lam_a = None
 
     if lam_conflict:
-        _realloc = reallocate_lambdas(lam_h, lam_a, p1_w, p1_d, p1_l)
+        _realloc = reallocate_lambdas(lam_h, lam_a, probs[0], probs[1], probs[2])
         if _realloc is not None:
             shadow_scores = copy.deepcopy(scores)
             shadow_lam_h, shadow_lam_a = lam_h, lam_a
@@ -442,12 +494,13 @@ def run_fusion_pipeline(ctx, *, mu=None, upgrades=None, upg_params=None,
                                     mu=mu, upgrades=upgrades)
             notes.append(f"杯赛首回合惩罚: {cup_leg_penalty_info['note']}")
             flags['cup_leg_penalty'] = True
-    except Exception:
-        pass
+    except Exception as exc:
+        # F8: 失败可见化 — 至少记诊断, 不再完全静默
+        notes.append(f'[诊断] 杯赛惩罚计算失败: {type(exc).__name__}: {exc}')
 
     return {
-        'p1_w': p1_w, 'p1_d': p1_d, 'p1_l': p1_l,
-        'fused_probs': fused_probs, 'had_dirs': had_dirs, 'had_min_idx': had_min_idx,
+        'p1_w': probs[0], 'p1_d': probs[1], 'p1_l': probs[2],
+        'fused_probs': probs, 'had_dirs': had_dirs, 'had_min_idx': had_min_idx,
         'market_probs': market_probs, 'poisson_calibrated': poisson_calibrated,
         'power_probs': power_probs, 'elo_probs': elo_probs, 'fuse_weights': fuse_weights,
         '_elo_lam_h': _elo_lams[0] if _elo_lams else None,
