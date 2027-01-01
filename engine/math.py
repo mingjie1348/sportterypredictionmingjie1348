@@ -12,12 +12,12 @@ import math
 # ============================================================
 
 def poisson(k, lam):
-    """泊松分布概率"""
+    """泊松分布概率 (lgamma 实现, 对大 k 数值稳定)"""
     if k < 0:
         return 0.0
     if lam <= 0:
         return 1.0 if k == 0 else 0.0
-    return math.exp(-lam) * (lam ** k) / math.factorial(k)
+    return math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1))
 
 
 def negbin_pmf(k, lam, r=10.0):
@@ -31,7 +31,13 @@ def negbin_pmf(k, lam, r=10.0):
 
 
 def skellam_pmf(k, lam_h, lam_a):
-    """Skellam 分布 — 两组独立泊松变量之差的概率"""
+    """Skellam 分布 — 两组独立泊松变量之差的概率
+
+    常规 λ 范围: 级数求 I_|k|(2√(λhλa)) 后与 exp 项相乘。
+    x = 2√(λhλa) > 500 时 I_n 级数结果接近 e^x 会浮点上溢、exp 项会下溢,
+    改用 log 渐近式 log I_n(x) ≈ x - 0.5·log(2πx) + log1p(-(4n²-1)/(8x))
+    在对数空间合成, 极端 λ 不再归零 (P4 修复)。
+    """
     if lam_h <= 0 or lam_a <= 0:
         if lam_h <= 0 and lam_a <= 0:
             return 1.0 if k == 0 else 0.0
@@ -40,13 +46,13 @@ def skellam_pmf(k, lam_h, lam_a):
             return poisson(-k, lam_pos)
         else:
             return poisson(k, lam_pos)
-    try:
-        bessel_val = _iv(abs(k), 2 * math.sqrt(lam_h * lam_a))
-    except Exception:
-        bessel_val = 0.0
-    log_base = -(lam_h + lam_a)
-    if lam_a > 0:
-        log_base += (k / 2.0) * math.log(lam_h / lam_a)
+    n = abs(k)
+    x = 2.0 * math.sqrt(lam_h * lam_a)
+    log_base = -(lam_h + lam_a) + (k / 2.0) * math.log(lam_h / lam_a)
+    if x > 500.0:
+        log_iv = x - 0.5 * math.log(2.0 * math.pi * x) + math.log1p(-(4.0 * n * n - 1.0) / (8.0 * x))
+        return math.exp(log_base + log_iv)
+    bessel_val = _iv(n, x)
     return math.exp(log_base) * bessel_val
 
 

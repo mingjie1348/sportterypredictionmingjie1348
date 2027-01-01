@@ -13,6 +13,36 @@ from .stats import dynamic_dc_rho
 from .accuracy_improvements import apply_ttg_tail_gate
 
 
+def over_prob_for_gl(gl, probs):
+    """大小球盘口大球概率 (P1 修复: 0.25/0.75 机构线按两半注平均, 推球计半胜)。
+
+    gl: 盘口 (0.5 步进整数/半球, 或 0.25/0.75 机构线); probs: {"h-a": p} 比分矩阵。
+    - 半球/整数线: 赢盘概率 (推球质量不计)
+    - 0.25 线 (= n 与 n+0.5 各半): P(≥n+1) + 0.25·P(==n)
+      [旧实现误记 0.5·P(==n), 高估约 0.25·P(==n)]
+    - 0.75 线 (= n+0.5 与 n+1 各半): 0.5·P(≥n+1) + 0.5·P(≥n+2) + 0.25·P(==n+1)
+      [旧实现漏掉 0.5·P(≥n+1) 半注, 低估约 0.5·P(≥n+1) - 0.5·P(≥n+2) - 0.25·P(==n+1)]
+    """
+    int_part = int(gl)
+    frac = round(gl - int_part, 2)
+
+    def _tg(s):
+        return int(s[0]) + int(s[2])
+
+    def p_ge(n):
+        return sum(p for s, p in probs.items() if _tg(s) >= n)
+
+    def p_eq(n):
+        return sum(p for s, p in probs.items() if _tg(s) == n)
+
+    if frac == 0.25:
+        return p_ge(int_part + 1) + 0.25 * p_eq(int_part)
+    if frac == 0.75:
+        return 0.5 * p_ge(int_part + 1) + 0.5 * (p_ge(int_part + 2) + 0.5 * p_eq(int_part + 1))
+    # 0.5 / 0.0 及其它: 赢盘概率 (与原口径一致)
+    return p_ge(int_part + 1)
+
+
 def _blend_crs_market(probs, crs_market, weight=0.5):
     """比分矩阵与竞彩 CRS 市场分布按质量守恒融合 (CRS 专有)。
 
@@ -76,21 +106,8 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
     l = sum(p for s, p in probs.items() if int(s[0]) < int(s[2]))
 
     def over_prob(gl):
-        int_part = int(gl)
-        frac = round(gl - int_part, 2)
-        if frac == 0.5:
-            return sum(p for s, p in probs.items() if total_goals(s) >= int_part + 1)
-        elif frac == 0.0:
-            return sum(p for s, p in probs.items() if total_goals(s) >= int_part + 1)
-        elif frac == 0.25:
-            full = sum(p for s, p in probs.items() if total_goals(s) >= int_part + 1)
-            half = sum(p for s, p in probs.items() if total_goals(s) == int_part)
-            return full + half * 0.5
-        elif frac == 0.75:
-            full = sum(p for s, p in probs.items() if total_goals(s) >= int_part + 2)
-            half = sum(p for s, p in probs.items() if total_goals(s) == int_part + 1)
-            return full + half * 0.5
-        return sum(p for s, p in probs.items() if total_goals(s) >= int_part + 1)
+        # P1 修复后统一走模块级实现 (0.25/0.75 机构线口径修正, 其余盘口行为不变)
+        return over_prob_for_gl(gl, probs)
 
     if market_goal_line is not None:
         market_goal_line = round(float(market_goal_line), 2)
@@ -121,8 +138,10 @@ def compute_scores(lam_h, lam_a, goal_line=0, market_goal_line=None, top_n=5,
         hd = sum(v for k, v in margin_probs.items() if k + goal_line == 0)
         hl = sum(v for k, v in margin_probs.items() if k + goal_line < 0)
 
-    if (goal_line is not None and mu and (upgrades or {}).get('hhad_same_source')
-            and (upgrades or {}).get('bivariate_poisson')):
+    # P3 修复: hhad_same_source 不再要求 bivariate_poisson 同时开启。
+    # 升级#8 语义是 "HHAD 与比分矩阵同源", 与是否启用二元泊松无关;
+    # 生产环境两开关本就同 True, 行为不变, 解耦仅消除单开 #8 失效的隐患。
+    if (goal_line is not None and mu and (upgrades or {}).get('hhad_same_source')):
         try:
             hw = sum(p for s, p in probs.items()
                      if (int(s.split('-')[0]) - int(s.split('-')[1])) + goal_line > 0)

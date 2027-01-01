@@ -41,11 +41,15 @@ def _clamp(x, lo=LAM_MIN, hi=LAM_MAX):
 def poisson_pmf(k, lam):
     if lam <= 0:
         return 1.0 if k == 0 else 0.0
-    return math.exp(-lam) * lam ** k / math.factorial(k)
+    return math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1))
 
 
 def score_matrix(lam_h, lam_a, rho=0.0, max_goals=MAX_GOALS):
-    """Dixon-Coles 修正后的比分矩阵 (归一化)。rho>0 抬高低比分平局。"""
+    """Dixon-Coles 修正后的比分矩阵 (归一化)。
+
+    标准 DC 符号: rho<0 抬高 0-0/1-1 低比分平局 (rho>0 降低);
+    grid 拟合 (fit_rho) 会按数据自行确定符号, 传入前勿按 "正=抬平局" 的错误直觉取值。
+    """
     lam_h = max(1e-6, float(lam_h))
     lam_a = max(1e-6, float(lam_a))
     ph = [poisson_pmf(i, lam_h) for i in range(max_goals + 1)]

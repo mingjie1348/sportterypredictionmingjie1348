@@ -5,6 +5,8 @@ _MU / UPGRADES 通过依赖注入传入，保持纯函数可测性。
 """
 from __future__ import annotations
 
+import math
+
 from .math import negbin_pmf, poisson, skellam_pmf
 from .stats import dynamic_dc_rho
 
@@ -38,6 +40,18 @@ def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
         mu: 模型升级对象 (提供 bp_matrix), None 时跳过二元泊松混合
         upgrades: 升级开关 dict, None 时跳过二元泊松混合
     """
+    # λ 入口防护 (P2 配套): 负值/非有限值钳到 0, 下游 poisson/negbin/skellam
+    # 对 lam<=0 均有正确退化路径
+    try:
+        lam_h = float(lam_h)
+        lam_a = float(lam_a)
+    except (TypeError, ValueError):
+        lam_h = lam_a = 0.0
+    if not (math.isfinite(lam_h) and lam_h > 0):
+        lam_h = 0.0
+    if not (math.isfinite(lam_a) and lam_a > 0):
+        lam_a = 0.0
+
     probs = {}
     total_lam = lam_h + lam_a
     r_param = LEAGUE_R_PARAM.get(league, 0)
@@ -60,14 +74,17 @@ def compute_dc_matrix(lam_h, lam_a, use_negbin=True, use_dc=True, league=None,
 
     if use_dc:
         rho = dynamic_dc_rho(lam_h, lam_a, league_rho=LEAGUE_RHO_PARAM.get(league))
+        # DC tau 下限截断 (P2 修复): league 模式 rho 可达 -0.20, λ主/λ客 > 1/|rho|
+        # 时 (1 + lam*rho) 为负, 负概率进入归一化会污染全矩阵。与 bayes_had
+        # score_matrix 的 max(tau, 1e-9) 保护对齐; 常规 λ/rho 范围内 tau≥1 不受影响。
         if '0-0' in probs:
-            probs['0-0'] *= (1 - lam_h * lam_a * rho)
+            probs['0-0'] *= max(1.0 - lam_h * lam_a * rho, 0.0)
         if '1-0' in probs:
-            probs['1-0'] *= (1 + lam_a * rho)
+            probs['1-0'] *= max(1.0 + lam_a * rho, 0.0)
         if '0-1' in probs:
-            probs['0-1'] *= (1 + lam_h * rho)
+            probs['0-1'] *= max(1.0 + lam_h * rho, 0.0)
         if '1-1' in probs:
-            probs['1-1'] *= (1 - rho)
+            probs['1-1'] *= max(1.0 - rho, 0.0)
         total_p = sum(probs.values())
         if total_p > 0:
             for k in probs:

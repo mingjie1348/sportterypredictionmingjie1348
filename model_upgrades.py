@@ -664,7 +664,8 @@ def bp_matrix(lam_h, lam_a, rho=0.12, max_goals=8):
     l1, l2 = max(1e-6, lam_h - lam3), max(1e-6, lam_a - lam3)
 
     def pois(k, lam):
-        return math.exp(-lam) * lam ** k / math.factorial(k)
+        # lgamma 实现: 与 engine.math.poisson 统一, 大 k 数值稳定 (P6)
+        return math.exp(-lam + k * math.log(lam) - math.lgamma(k + 1))
 
     mat = {}
     for x in range(max_goals + 1):
@@ -674,7 +675,7 @@ def bp_matrix(lam_h, lam_a, rho=0.12, max_goals=8):
                 # Karlis & Ntzoufras 二元泊松卷积: X=X1+X3, Y=X2+X3 (三者独立)
                 # P(X=x,Y=y) = Σ_k P1(x-k)·P2(y-k)·P3(k) — 不含组合数因子
                 p += pois(x - k, l1) * pois(y - k, l2) * pois(k, lam3)
-            mat[(x, y)] = p * math.exp(-0)  # 保持浮点
+            mat[(x, y)] = p  # (P6) 移除无意义的 * math.exp(-0)
     s = sum(mat.values())
     return {k: v / s for k, v in mat.items()} if s > 0 else mat
 
