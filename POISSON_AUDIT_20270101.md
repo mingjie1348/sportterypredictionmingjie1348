@@ -57,7 +57,7 @@ margin_probs 用独立泊松 Skellam, 比分矩阵经 DC 修正。实测平局�
 3. 统一 poisson 为 lgamma 版: `exp(-lam + k*log(lam) - lgamma(k+1))`, 与旧版最大误差 <1e-12
 4. hhad_same_source 解耦双开关 AND
 5. skellam log-space 化(可选), 移除静默 except
-6. WSL 系统 python3 无 pytest, 建议 `.wbtest_venv/bin/pip install pytest` 使 tests/ 可跑
+6. WSL 系统 python3 已安装 pytest, 可直接运行 `python3 -m pytest tests -q`
 
 ## 四、遗留观察
 

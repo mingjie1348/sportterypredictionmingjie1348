@@ -1,0 +1,3 @@
+# 云端流水线依赖 (deploy-pages.yml; 与 requirements-dev.txt 共享分析层约束)
+-r requirements.txt
+duckdb>=2.0,<3

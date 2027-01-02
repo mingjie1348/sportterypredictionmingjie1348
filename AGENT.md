@@ -37,7 +37,7 @@
 
 ```
 Python: requests (清单见 requirements.txt; 分析层另需 pandas/numpy/scipy/duckdb)
-Node.js: jsdom@29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
+Node.js: jsdom@^29.1.1 (WAF绕过, 可选; 缺失时 SWOT 自动降级)
 ```
 
 ### 目录结构

@@ -85,13 +85,15 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-cloud.txt
 
       - name: Install deps
-        # duckdb 为可选 OLAP 分析层依赖 (requirements-dev.txt 亦已声明)。
+        # duckdb 约束统一由 requirements-cloud.txt 声明 (requirements-dev.txt 同源)。
         # 云端装上后 analytics 步骤产出多维聚合; 安装/运行失败时该步骤优雅降级。
-        # requests[socks]: 代理为 socks5:// 时 requests 需要 PySocks; HTTP 代理无额外开销。
-        run: pip install -r requirements.txt "duckdb>=1.1,<2" "requests[socks]"
+        # requests[socks] 已在 requirements.txt 中统一声明, 支持 socks5 代理。
+        run: pip install -r requirements-cloud.txt
 
       - name: Run auto pipeline
         # cloud 阶段: discover → predict → verify → recheck → v2_backtest →

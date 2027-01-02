@@ -28,7 +28,8 @@
 - 可选：Node.js + `npm install`（仅 SWOT 高级情报抓取用 jsdom，缺失时自动降级）
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt      # 运行依赖 (requests[socks])
+pip install -r requirements-dev.txt  # 开发/CI/分析层 (含 v2 与 cloud 依赖)
 ```
 
 ### 运行方式

@@ -232,7 +232,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 ## 8. 技术栈
 
 - **Python**：requests, sqlite3（清单见 `requirements.txt`；分析层另需 pandas/numpy/scipy/duckdb）
-- **Node.js**：jsdom@29（阿里云 WAF acw_sc__v2 求解，可选，缺失时 SWOT 自动降级）
+- **Node.js**：jsdom@^29.1.1（阿里云 WAF acw_sc__v2 求解，可选，缺失时 SWOT 自动降级）
 - **数据库**：SQLite
 - **生产数据源**：sporttery.cn, nowscore.com, 500.com, leisu.com
 - **生产 xG 口径**：`team_xg` 当前使用 `fd_shot/ns_shot` 射门回归代理，缺失时使用实际进球占位；统一视为 **proxy 占位符（非真实 Understat）**，`has_xg=False`、`is_proxy=True`。
@@ -242,7 +242,7 @@ python memory.py init                # 从 LEARNINGS.md 重新导入
 
 ```bash
 export SPORTTERY_WORKSPACE=/workspace/sporttery   # 可选, 默认脚本所在目录
-pip install -r requirements.txt                   # requests (全数据模式)
+pip install -r requirements.txt                   # requests[socks] (全数据模式)
 npm install                                       # 可选: SWOT 求解 WAF 的 jsdom
 ```
 

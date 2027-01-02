@@ -1,10 +1,10 @@
 # 开发/CI 依赖 (安装: pip install -r requirements-dev.txt)
--r requirements.txt
-pytest>=9.0
-ruff>=0.6
+-r requirements-v2.txt
+-r requirements-cloud.txt
+pytest>=9.0,<10
+ruff>=0.17,<1
 # 可选 OLAP 分析层 (storage.duckdb_analytics / scripts/analytics.py)。
 # 非主线必需: 未安装时分析层优雅降级, 门户与回测照常构建; CI 装上以便跑契约测试。
-duckdb>=1.1,<3
 pyarrow>=18
 # Lake 层与相关测试使用 pandas (storage/lake, tests/test_lake*.py)
-pandas>=2.2,<3
+pandas>=2.2.3,<3

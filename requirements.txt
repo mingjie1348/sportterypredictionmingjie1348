@@ -4,4 +4,4 @@
 # 全数据模式: 不生成 PDF/HTML 报告文件, 所有产物为结构化 JSON/SQLite/门户数据。
 # SWOT 高级情报抓取的 Node 依赖见 package.json (npm install, 可选)。
 
-requests>=2.25        # HTTP 抓取 (体彩/nowscore/500.com/leisu)
+requests[socks]>=2.25 # HTTP 抓取 (体彩/nowscore/500.com/leisu, 含 socks5 代理支持)
