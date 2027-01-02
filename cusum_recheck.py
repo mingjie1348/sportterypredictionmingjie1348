@@ -38,6 +38,7 @@ DRIFT_STATE = os.path.join(WS, 'predictions', 'drift_state.json')
 sys.path.insert(0, WS)
 from v215_verify import cusum_drift_detection   # noqa: E402  (口径与主验证一致)
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
+from storage.sqlite import connect_uri
 
 DRIFT_POINT = '2026-08-10'        # 兜底值; 实际从 drift_state.json 读取 (gen_drift_state 写入)
 try:
@@ -56,7 +57,7 @@ RELEASE_RATE = 42.0               # 最近3批滚动命中率门槛 (基线42.9%
 
 def load_stats():
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT verify_date, total, has_pred, had_hits, had_rate, hhad_hits,
@@ -90,7 +91,7 @@ def window_split(point):
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
     latest_history = latest_verified_history_filter()
     out = []
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         c = conn.cursor()
         for op in ('<', '>='):
             n, h = c.execute(f"""

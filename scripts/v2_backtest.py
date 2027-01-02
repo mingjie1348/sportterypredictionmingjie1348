@@ -21,6 +21,7 @@ if ROOT not in sys.path:
 
 from prediction_v2.dataset import build_dataset  # noqa: E402
 from storage.json_store import atomic_write_json  # noqa: E402
+from storage.sqlite import connect_uri
 
 WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or ROOT
 DB_PATH = os.path.join(WORKSPACE, 'predictions', 'historical_odds.db')
@@ -44,7 +45,7 @@ def main():
         return 0
     import sqlite3
     try:
-        with sqlite3.connect(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro', uri=True) as con:
+        with connect_uri(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro') as con:
             n_hist = con.execute('SELECT COUNT(*) FROM historical_matches').fetchone()[0]
     except sqlite3.Error:
         n_hist = 0

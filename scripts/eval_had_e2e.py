@@ -38,6 +38,7 @@ from verification.metrics import (  # noqa: E402
     class_reliability, ece_bootstrap_ci, ece_top, multiclass_metrics,
 )
 from verification.paths import DB_PATH  # noqa: E402
+from storage.sqlite import connect_uri
 
 _OUT = {'胜': 0, '平': 1, '负': 2}
 ECE_MAX = 0.05
@@ -59,7 +60,7 @@ def _stars(text):
 def _load(since=None):
     if not os.path.isfile(DB_PATH):
         return None, f'库不存在: {DB_PATH}'
-    conn = sqlite3.connect(Path(DB_PATH).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(DB_PATH).resolve().as_uri() + '?mode=ro')
     conn.row_factory = sqlite3.Row
     tables = {r['name'] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}

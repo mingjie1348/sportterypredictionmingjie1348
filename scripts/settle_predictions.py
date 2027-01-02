@@ -26,7 +26,6 @@ hit/actual 保持 NULL (不估算)。同编号跨周并存, 按 (场次, 比赛�
 import argparse
 import os
 import re
-import sqlite3
 import sys
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
@@ -37,6 +36,7 @@ if ROOT not in sys.path:
 
 from data.pred_log import db_path, link_history, settle, settle_void, unsettled  # noqa: E402
 from data.sporttery import fetch_match_results, parse_result  # noqa: E402
+from storage.sqlite import connect_uri
 
 
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -115,7 +115,7 @@ def _load_historical_scores(dates):
     if not dates or not os.path.exists(HIST_DB):
         return out
     try:
-        conn = sqlite3.connect(f'file:{HIST_DB}?mode=ro', uri=True)
+        conn = connect_uri(f'file:{HIST_DB}?mode=ro')
         try:
             marks = ','.join('?' for _ in dates)
             rows = conn.execute(
@@ -158,7 +158,7 @@ def _undecidable(match_key, match_date):
     """已结算但 hit 仍为 NULL 的行 [(market, pick)] + 原因 (只读)"""
     out = []
     try:
-        conn = sqlite3.connect(f'file:{db_path()}?mode=ro', uri=True)
+        conn = connect_uri(f'file:{db_path()}?mode=ro')
         try:
             rows = conn.execute(
                 "SELECT market, pick, actual FROM pred_snapshots "

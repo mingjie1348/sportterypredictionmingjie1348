@@ -194,15 +194,15 @@ def migrate_from_existing():
     """迁移现有分散别名到统一库:
       1. nowscore_fetch.TEAM_NAME_ALIASES → source 'nowscore' (英文别名归 'en')
       2. predictions/team_alias.json → source 'short'
-      3. src.config.TEAM_NAME_MAP (中文→英文) → source 'en'
+      3. domain.team_name_mapping.TEAM_NAME_MAP (中文→英文) → source 'en'
     返回迁移统计 dict
     """
     stats = {'nowscore': 0, 'team_alias': 0, 'en_map': 0, 'teams': 0}
 
     # 1. nowscore 别名表
     try:
-        import nowscore_fetch
-        for canon, aliases in (nowscore_fetch.TEAM_NAME_ALIASES or {}).items():
+        from domain.team_aliases import TEAM_NAME_ALIASES
+        for canon, aliases in (TEAM_NAME_ALIASES or {}).items():
             if canon not in _cache['teams']:
                 _cache['teams'][canon] = {'aliases': [], 'sources': {}}
             info = _cache['teams'][canon]
@@ -238,9 +238,9 @@ def migrate_from_existing():
     except Exception as e:
         print(f'  [迁移] team_alias.json 失败: {e}')
 
-    # 3. src.config.TEAM_NAME_MAP (中文→英文)
+    # 3. domain.team_name_mapping.TEAM_NAME_MAP (中文→英文)
     try:
-        from src.config import TEAM_NAME_MAP
+        from domain.team_name_mapping import TEAM_NAME_MAP
         for cn, en in (TEAM_NAME_MAP or {}).items():
             if cn not in _cache['teams']:
                 _cache['teams'][cn] = {'aliases': [], 'sources': {}}

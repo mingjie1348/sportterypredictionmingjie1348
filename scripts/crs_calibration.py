@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import math
 import os
-import pickle
 import sys
 from collections import defaultdict
 
@@ -267,15 +266,7 @@ def main():
     matches = bt.load_matches(0)
     score_by_id = {m['id']: m for m in matches}
     tag = f'v4_{len(matches)}_0_sqlite'
-    rows = None
-    if os.path.exists(bt.CACHE_PATH):
-        try:
-            with open(bt.CACHE_PATH, 'rb') as f:
-                blob = pickle.load(f)
-            if blob.get('tag') == tag:
-                rows = blob['rows']
-        except Exception:
-            rows = None
+    rows = bt.load_cache(tag)
     if rows is None:
         rows = bt.build_cache(matches, True)
     print(f'[CRS] λ 样本: {len(rows)} 场', file=sys.stderr)

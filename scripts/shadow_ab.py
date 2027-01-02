@@ -31,6 +31,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from verification.stats import _wilson_ci  # noqa: E402
+from storage.sqlite import connect_uri
 
 SNAP_DB = os.path.join(WORKSPACE, 'predictions', 'pred_snapshots.db')
 
@@ -38,7 +39,7 @@ SNAP_DB = os.path.join(WORKSPACE, 'predictions', 'pred_snapshots.db')
 def _connect(path, required):
     if not os.path.isfile(path):
         return None, f'库不存在: {path}'
-    conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(path).resolve().as_uri() + '?mode=ro')
     conn.row_factory = sqlite3.Row
     tables = {r['name'] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}

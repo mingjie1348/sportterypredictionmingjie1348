@@ -12,7 +12,6 @@ deep_analysis.py — 历史数据深度利用 (任务1/2/3/5, 一切为了命中
 import json
 import math
 import os
-import sqlite3
 import sys
 from collections import defaultdict
 from contextlib import closing
@@ -25,6 +24,7 @@ if _WS not in sys.path:
 from engine.formatting import stars_to_score  # noqa: E402
 from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
+from storage.sqlite import connect_uri
 
 RDB = os.path.join(_WS, 'predictions', 'regression.db')
 OUT_MD = os.path.join(_WS, 'predictions', 'deep_analysis.md')
@@ -221,7 +221,7 @@ def task5(L):
         return max(parts) / sum(parts)
 
     uri = Path(RDB).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         rows = conn.execute(
             "SELECT league, pred_had_p, pred_had_conf, pred_had_odds, had_hit "
             "FROM verify_history WHERE pred_had_p IS NOT NULL AND had_hit IS NOT NULL AND "

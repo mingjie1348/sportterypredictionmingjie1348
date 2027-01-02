@@ -33,6 +33,7 @@ from storage.sqlite import transaction
 from data.pred_log import (db_path, build_markets, build_star_inputs, _stars,
                            STARS_CALIBER_PRE_SWOT, STARS_CALIBER_POST_SWOT,
                            STARS_CALIBER_UNKNOWN)
+from storage.constraints import quote_ident
 # --caliber 历史别名 → 库内口径; 新增口径一律用库内词
 _CALIBER_ALIASES = {'file': STARS_CALIBER_POST_SWOT, 'pred': STARS_CALIBER_PRE_SWOT}
 _DIFF_CALIBERS = (STARS_CALIBER_PRE_SWOT, STARS_CALIBER_POST_SWOT)
@@ -141,9 +142,9 @@ CREATE TABLE IF NOT EXISTS ticket_snapshots(
 
 
 def _ensure_column(conn, table, column, decl):
-    cols = {r[1] for r in conn.execute(f'PRAGMA table_info({table})')}
+    cols = {r[1] for r in conn.execute(f'PRAGMA table_info({quote_ident(table)})')}
     if column not in cols:
-        conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {decl}')
+        conn.execute(f'ALTER TABLE {quote_ident(table)} ADD COLUMN {quote_ident(column)} {decl}')
         return True
     return False
 

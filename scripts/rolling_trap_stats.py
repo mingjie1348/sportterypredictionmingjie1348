@@ -26,6 +26,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from storage.json_store import atomic_write_json  # noqa: E402
+from storage.sqlite import connect_uri
 
 WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or ROOT
 DB_PATH = os.path.join(WORKSPACE, 'predictions', 'historical_odds.db')
@@ -169,7 +170,7 @@ def main():
         else:
             print(f'历史赔率库不存在, 保留现有实测结果并跳过: {DB_PATH}')
         return 0
-    conn = sqlite3.connect(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{DB_PATH.replace(chr(92), "/")}?mode=ro')
     try:
         rows = _load(conn)
     finally:

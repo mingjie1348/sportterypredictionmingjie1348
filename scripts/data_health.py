@@ -10,9 +10,9 @@ import argparse
 import glob
 import os
 import re
-import sqlite3
 import sys
 from datetime import date, datetime
+from storage.sqlite import connect_uri
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -21,7 +21,7 @@ PD = os.path.join(ROOT, 'predictions')
 
 
 def ro(name):
-    return sqlite3.connect('file:%s?mode=ro' % os.path.join(PD, name).replace('\\', '/'), uri=True)
+    return connect_uri('file:%s?mode=ro' % os.path.join(PD, name).replace('\\', '/'))
 
 
 def _d(s):

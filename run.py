@@ -11,9 +11,9 @@
 import json
 import os
 import shutil
-import sqlite3
 import sys
 from datetime import datetime, timezone
+from storage.sqlite import connect_uri
 
 # Windows 控制台 GBK 编码兼容: 输出含 emoji, 强制 UTF-8 (失败则忽略)
 for _stream in (sys.stdout, sys.stderr):
@@ -114,7 +114,7 @@ def doctor(*, json_output=False, offline=False):
             rec('FAIL' if required else 'WARN', label, f'数据库不存在: {rel}')
             return
         try:
-            conn = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+            conn = connect_uri(f'file:{path}?mode=ro')
             try:
                 qc = conn.execute('PRAGMA quick_check').fetchone()[0]
                 tables = [r[0] for r in conn.execute(

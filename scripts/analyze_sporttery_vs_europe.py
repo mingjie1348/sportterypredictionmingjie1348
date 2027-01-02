@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+from pathlib import Path
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path: sys.path.insert(0, _ROOT)
+from scripts.analysis_common import log, shin_method_iterative as shin_method, open_readonly
 import os
 """
 体彩赔率 vs 欧/亚指数对比分析 (Ultra 10.5)
@@ -11,24 +16,18 @@ import os
 """
 
 import json
-import sqlite3
 from datetime import datetime
 from collections import defaultdict
-from storage.sqlite import connect as _db_connect
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
 OUTPUT_PATH = os.path.join(_WORKSPACE, 'predictions', 'sporttery_vs_europe_analysis.json')
 
 
-def log(msg):
-    print(f"  [{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 
 def get_conn():
-    conn = _db_connect(DB_PATH, read_only=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return open_readonly(DB_PATH)
 
 
 def shin_method(odds):

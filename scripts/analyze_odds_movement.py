@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+from pathlib import Path
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path: sys.path.insert(0, _ROOT)
+from scripts.analysis_common import log, open_readonly
 import os
 """
 赔率变动方向与幅度的预测价值量化分析 (Ultra 10.1)
@@ -13,21 +18,15 @@ import os
 """
 
 import json
-import sqlite3
 from datetime import datetime
-from storage.sqlite import connect as _db_connect
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
 OUTPUT_PATH = os.path.join(_WORKSPACE, 'predictions', 'odds_movement_calibration.json')
 
-def log(msg):
-    print(f"  [{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 def get_conn():
-    conn = _db_connect(DB_PATH, read_only=True)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return open_readonly(DB_PATH)
 
 def compute_movement_analysis():
     """核心分析: 赔率变动特征 vs 实际结果"""

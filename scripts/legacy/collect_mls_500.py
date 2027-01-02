@@ -180,7 +180,7 @@ def collect_all_fids():
                     for fut in as_completed(futures):
                         try:
                             fixture_matches.extend(fut.result())
-                        except:
+                        except Exception:  # noqa: BLE001
                             pass
                 for m in fixture_matches:
                     m['league'] = league; m['season'] = season
@@ -234,7 +234,7 @@ def enrich_fid_info(all_fids):
                     if result.get('away'): all_fids[fid]['away'] = result['away']
                     if result.get('date'): all_fids[fid]['date'] = result['date']
                     enriched += 1
-            except:
+            except Exception:  # noqa: BLE001
                 pass
             if (i + 1) % 50 == 0:
                 print(f'    进度: {i+1}/{len(need_enrich)}')
@@ -454,7 +454,7 @@ def fetch_all_odds(all_fids):
                 if (d + timedelta(days=delta)).strftime('%Y-%m-%d') in db_dates:
                     filtered[fid] = info
                     break
-        except:
+        except (ValueError, TypeError):
             filtered[fid] = info
     
     fids = list(filtered.keys())
@@ -470,7 +470,7 @@ def fetch_all_odds(all_fids):
                 odds = fut.result()
                 if odds and odds.get('fc_ouzhi_final_w'):
                     odds_results[fid] = odds
-            except:
+            except Exception:  # noqa: BLE001
                 pass
             if (i + 1) % 50 == 0:
                 print(f'    欧赔进度: {i+1}/{len(fids)}, 有赔率: {len(odds_results)}')
@@ -485,7 +485,7 @@ def fetch_all_odds(all_fids):
             fid = futures[fut]
             try:
                 yazhi_results[fid] = fut.result()
-            except:
+            except Exception:  # noqa: BLE001
                 pass
             if (i + 1) % 50 == 0:
                 print(f'    亚指+大小球进度: {i+1}/{len(odds_results)}')
@@ -558,7 +558,7 @@ def match_and_update(all_fids, odds_results, yazhi_results):
             for delta in range(-1, 2):
                 d_str = (d + timedelta(days=delta)).strftime('%Y-%m-%d')
                 candidates.extend(by_date.get(d_str, []))
-        except:
+        except (ValueError, TypeError):
             candidates = by_date.get(date, [])
         
         best_match = None
@@ -571,7 +571,7 @@ def match_and_update(all_fids, odds_results, yazhi_results):
                     md = datetime.strptime(date, '%Y-%m-%d')
                     diff = abs((rd - md).days)
                     score = 1.0 / (1 + diff)
-                except:
+                except (ValueError, TypeError):
                     pass
                 if score > best_score:
                     best_score = score

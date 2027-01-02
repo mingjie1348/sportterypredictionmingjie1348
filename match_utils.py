@@ -84,7 +84,7 @@ for _std, _aliases in LEAGUE_ALIASES.items():
 # 队名别名表 — 从 nowscore_fetch 导入 (共享)
 # ============================================================
 try:
-    from nowscore_fetch import TEAM_NAME_ALIASES
+    from domain.team_aliases import TEAM_NAME_ALIASES
 except ImportError:
     TEAM_NAME_ALIASES: dict[str, list[str]] = {}
 

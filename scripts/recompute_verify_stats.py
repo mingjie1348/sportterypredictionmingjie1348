@@ -14,7 +14,6 @@ P1-1/P1-2 回填脚本:
 import argparse
 import json
 import os
-import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,6 +23,7 @@ if ROOT not in sys.path:
 from verification.db_utils import backup_db  # noqa: E402
 from verification.paths import DB_PATH  # noqa: E402
 from verification.stats_recompute import ensure_stats_columns, recompute_all  # noqa: E402
+from storage.sqlite import connect
 
 
 def main():
@@ -42,7 +42,7 @@ def main():
         if dst:
             print(f'备份: {dst}')
 
-    conn = sqlite3.connect(args.db)
+    conn = connect(args.db)
     try:
         if not args.dry_run:
             with conn:

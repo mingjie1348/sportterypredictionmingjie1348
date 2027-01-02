@@ -25,7 +25,7 @@ import io
 import json
 import math
 import os
-import pickle
+import json
 import sys
 import tempfile
 from collections import defaultdict
@@ -790,6 +790,28 @@ def validate_verify_history(rows, pools_calib, league_pat):
         print(f"{f:>6.2f}{len(pairs):>6}{ok / len(pairs) * 100:>11.1f}%{prod_hit * 100:>11.1f}%")
 
 
+
+
+def load_cache(tag):
+    """读取 JSON λ/概率缓存 (tag 不匹配或文件损坏返回 None)。"""
+    if not os.path.exists(CACHE_PATH):
+        return None
+    try:
+        with open(CACHE_PATH, encoding='utf-8') as f:
+            blob = json.load(f)
+        return blob['rows'] if blob.get('tag') == tag else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def save_cache(tag, rows):
+    """原子写入 JSON 缓存, 避免使用 pickle 反序列化。"""
+    tmp = CACHE_PATH + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'tag': tag, 'rows': rows}, f, ensure_ascii=False)
+    os.replace(tmp, CACHE_PATH)
+
+
 def main():
     global _LAKE
     ap = argparse.ArgumentParser()
@@ -822,42 +844,32 @@ def main():
 
     cache_tag = f'v4_{len(matches)}_{args.limit}_{"lake" if args.lake else "sqlite"}'
     rows = None
-    if not args.no_cache and os.path.exists(CACHE_PATH):
-        try:
-            with open(CACHE_PATH, 'rb') as f:
-                blob = pickle.load(f)
-            if blob.get('tag') == cache_tag:
-                rows = blob['rows']
-                print('[缓存] 命中 λ/模型概率缓存', file=sys.stderr)
-        except Exception:
-            rows = None
+    if not args.no_cache:
+        rows = load_cache(cache_tag)
+        if rows is not None:
+            print('[缓存] 命中 λ/模型概率缓存', file=sys.stderr)
     if rows is None:
         rows = build_cache(matches, args.check_parity)
-        with open(CACHE_PATH, 'wb') as f:
-            pickle.dump({'tag': cache_tag, 'rows': rows}, f)
+        save_cache(cache_tag, rows)
     if rows and 'model_anchored' not in rows[0]:
         build_anchored_models(rows)
-        with open(CACHE_PATH, 'wb') as f:
-            pickle.dump({'tag': cache_tag, 'rows': rows}, f)
+        save_cache(cache_tag, rows)
     if rows and 'model_pre' not in rows[0]:
         # 不做 TTG_BIAS_ADJ 的 λ 口径 (用于检验"总λ加性修正是否仍然必要")
         for r in rows:
             r['model_pre'] = model_probs(r['lam_pre_h'], r['lam_pre_a'], r['league'])
-        with open(CACHE_PATH, 'wb') as f:
-            pickle.dump({'tag': cache_tag, 'rows': rows}, f)
+        save_cache(cache_tag, rows)
     if rows and 'model_prod' not in rows[0]:
         # 把 λ 总量整体缩放到生产实测水平(2.375+0.35=2.725), 检验结论对 λ 水平的敏感性
         mean_post = sum(r['lam_total'] for r in rows) / max(len(rows), 1)
         k = 2.725 / mean_post
         for r in rows:
             r['model_prod'] = model_probs(r['lam_h'] * k, r['lam_a'] * k, r['league'])
-        with open(CACHE_PATH, 'wb') as f:
-            pickle.dump({'tag': cache_tag, 'rows': rows}, f)
+        save_cache(cache_tag, rows)
         print(f'[λ缩放] k={k:.4f} (使总λ均值={mean_post * k:.3f})', file=sys.stderr)
     if rows and len(rows[0].get('anchor_grid') or {}) < 8:
         build_anchor_grid(rows)
-        with open(CACHE_PATH, 'wb') as f:
-            pickle.dump({'tag': cache_tag, 'rows': rows}, f)
+        save_cache(cache_tag, rows)
     print(f'有效样本: {len(rows)} 场 (λ 可复算)', file=sys.stderr)
 
     ttg_raw = load_ttg_odds()

@@ -27,7 +27,6 @@ import json
 import math
 import os
 import re
-import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,6 +35,7 @@ from domain.rules import MIN_SAMPLES
 from storage.json_store import atomic_write_json
 from verification.db_utils import latest_verified_history_filter
 from storage.sqlite import connect as _db_connect
+from storage.sqlite import connect_uri
 
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__))
 REGRESSION_DB = os.path.join(_WORKSPACE, 'predictions', 'regression.db')
@@ -751,7 +751,7 @@ def build_draw_window_samples(db_path=REGRESSION_DB):
         return None
     try:
         uri = Path(db_path).resolve().as_uri() + '?mode=ro'
-        with closing(sqlite3.connect(uri, uri=True)) as conn:
+        with closing(connect_uri(uri)) as conn:
             cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
             need = {'pred_had_probs', 'had_hit', 'hhad_hit'}
             if not need.issubset(set(cols)):
@@ -785,7 +785,7 @@ def fit_confidence_calibrator(db_path=REGRESSION_DB):
         return None
     try:
         uri = Path(db_path).resolve().as_uri() + '?mode=ro'
-        with closing(sqlite3.connect(uri, uri=True)) as conn:
+        with closing(connect_uri(uri)) as conn:
             cols = [r[1] for r in conn.execute("PRAGMA table_info(verify_history)")]
             if not {'pred_had_probs', 'pred_had_dir', 'had_hit'}.issubset(set(cols)):
                 return None

@@ -52,7 +52,7 @@ def solve_waf(session, url):
     rd_text = rd_match.group(1).replace('&quot;', '"')
     try:
         renderData = json.loads(rd_text)
-    except:
+    except (ValueError, TypeError):
         return None, 'renderData_parse_error'
 
     arg1 = renderData.get('l1', '')[10:60]

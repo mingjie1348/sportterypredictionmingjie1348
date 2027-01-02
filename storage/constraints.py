@@ -23,10 +23,22 @@ from storage.sqlite import connect, transaction
 # verify_history 逻辑重复键: 同比赛日 + 同主客 + 同预测文件的重复验证行
 VERIFY_HISTORY_DEDUP_KEY = ('match_date', 'home', 'away', 'pred_file')
 _UNIQUE_RE = re.compile(r'UNIQUE\s*\(([^)]+)\)', re.I)
+_IDENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
-def _quote(ident: str) -> str:
-    return '"' + ident.replace('"', '""') + '"'
+def validate_identifier(ident: str) -> str:
+    """校验 SQL 标识符仅含安全字符, 拒绝任何注入形态。"""
+    if not isinstance(ident, str) or not _IDENT_RE.fullmatch(ident):
+        raise ValueError(f'非法 SQL 标识符: {ident!r}')
+    return ident
+
+
+def quote_ident(ident: str) -> str:
+    """白名单校验后加双引号引用 SQL 标识符。"""
+    return '"' + validate_identifier(ident) + '"'
+
+
+_quote = quote_ident
 
 
 def _table_names(conn: sqlite3.Connection) -> List[str]:

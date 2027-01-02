@@ -60,6 +60,7 @@ from engine.formatting import stars_to_score
 from storage import sqlite as sqlite_store
 from storage.migrations import Migration, migrate
 from storage.sqlite import transaction
+from storage.constraints import quote_ident
 
 
 # 星级口径词表 (与 data.snapshot_archive / 各消费方的 --caliber 保持一致)
@@ -194,7 +195,7 @@ def _migrate(conn):
     cols = {row[1] for row in conn.execute('PRAGMA table_info(pred_snapshots)')}
     for name, typ in _MIGRATIONS:
         if name not in cols:
-            conn.execute(f'ALTER TABLE pred_snapshots ADD COLUMN {name} {typ}')
+            conn.execute(f'ALTER TABLE pred_snapshots ADD COLUMN {quote_ident(name)} {typ}')
     for name, value_col in (('stars_caliber', 'stars'), ('probs_caliber', 'probs')):
         conn.execute(
             f"UPDATE pred_snapshots SET {name}=? "
@@ -213,7 +214,7 @@ def _unique_cols(conn):
         name, unique = row[1], row[2]
         if not unique:
             continue
-        return tuple(r[2] for r in conn.execute(f'PRAGMA index_info("{name}")'))
+        return tuple(r[2] for r in conn.execute(f'PRAGMA index_info({quote_ident(name)})'))
     return ()
 
 

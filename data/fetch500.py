@@ -407,5 +407,5 @@ class Fetch500Source(DataSource):
     """500.com 降级备用数据源适配器"""
     name = DataSourceName.FETCH500
 
-    def fetch_results(self, match_keys):
-        return fetch_500_results(match_keys)
+    def fetch_results(self, match_keys, date=None):
+        return fetch_500_results(match_keys, date=date)

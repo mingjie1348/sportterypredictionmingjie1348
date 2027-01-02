@@ -287,7 +287,7 @@ def find_prediction_file(date_str, match_numbers):
                 if len(found) > best_hits:
                     best_hits = len(found)
                     best_data, best_file, best_found = data, pred_file, found
-            except:
+            except (OSError, ValueError, TypeError, KeyError):
                 continue
         if best_data is not None:
             break  # 周几一致的组内已找到, 不再扫描其他周几文件
@@ -470,7 +470,7 @@ def compare_predictions(old_pred, new_pred, history=None):
             new_w = float(new_init['ouzhi_now'].split('/')[0])
             if abs(new_w - old_w) > 0.05:
                 trend_details.append(f"欧指主胜{'↓' if new_w < old_w else '↑'}{abs(new_w-old_w):.2f}")
-        except:
+        except (ValueError, TypeError, KeyError, IndexError):
             pass
 
     # 从history中提取更早的趋势
@@ -926,7 +926,7 @@ def main():
                         new_v = float(c['new'])
                         if old_v > 0 and abs((new_v - old_v) / old_v) > 0.10:
                             alerts.append(f"⚡ {key} {c['field']}: {c['old']}→{c['new']} ({(new_v-old_v)/old_v*100:+.1f}%)")
-                    except:
+                    except (ValueError, TypeError, KeyError, ZeroDivisionError):
                         pass
             # 检测: 趋势反转
             if trends.get('direction') == '反转':

@@ -38,6 +38,7 @@ from verification.metrics import (  # noqa: E402
     class_reliability, ece_top, multiclass_metrics, paired_bootstrap,
     per_sample_losses,
 )
+from storage.sqlite import connect_uri
 
 HIST_DB = os.path.join(ROOT, 'predictions', 'historical_odds.db')
 _OUT = {'H': 0, 'D': 1, 'A': 2}
@@ -51,7 +52,7 @@ def _ord(s):
 def _load(since, until):
     if not os.path.isfile(HIST_DB):
         return None, f'库不存在: {HIST_DB}'
-    conn = sqlite3.connect(f'file:{HIST_DB}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{HIST_DB}?mode=ro')
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(

@@ -35,6 +35,7 @@ from engine.rule_gates import RULES, decide  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.metrics import _valid, paired_bootstrap  # noqa: E402
 from verification.paths import DB_PATH as VERIFY_DB  # noqa: E402
+from storage.sqlite import connect_uri
 
 SNAP_DB = os.path.join(ROOT, 'predictions', 'pred_snapshots.db')
 HIST_DB = os.path.join(ROOT, 'predictions', 'historical_odds.db')
@@ -45,7 +46,7 @@ TG_KMAX = 12
 def _connect(path, table):
     if not os.path.isfile(path):
         return None, f'库不存在: {path}'
-    conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(path).resolve().as_uri() + '?mode=ro')
     conn.row_factory = sqlite3.Row
     names = {r['name'] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -88,7 +89,7 @@ def _merge_verify_results(out):
     """
     if not os.path.isfile(VERIFY_DB):
         return 0
-    conn = sqlite3.connect(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro')
     conn.row_factory = sqlite3.Row
     try:
         names = {r['name'] for r in conn.execute(

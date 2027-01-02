@@ -43,9 +43,8 @@ from v215_e2e import ENGINE_VERSION
 
 # Phase 2 (架构重构): 取数逻辑迁入 data/ 包，此处委托导入
 from data.sporttery import (
-    fetch_match_results, fetch_zqbfzb_results, parse_result,
+    fetch_match_results, parse_result,
 )
-from data.fetch500 import fetch_500_results
 
 # Phase 3 (拆分): 统计/校准/核心验证迁入 verification 包, 行为不变
 from verification.db_utils import backup_db, latest_verified_history_filter
@@ -359,7 +358,7 @@ def parse_input(input_str):
                 bd = datetime.strptime(full_date, '%Y-%m-%d')
                 date_range = ((bd - timedelta(days=3)).strftime('%Y-%m-%d'),
                               (bd + timedelta(days=3)).strftime('%Y-%m-%d'))
-            except:
+            except (ValueError, TypeError):
                 date_range = None
             return pred_keys, date_range
 
@@ -372,7 +371,7 @@ def parse_input(input_str):
             date_range = ((dt - timedelta(days=3)).strftime('%Y-%m-%d'),
                           (dt + timedelta(days=3)).strftime('%Y-%m-%d'))
             return keys, date_range
-        except:
+        except (ValueError, TypeError):
             return [f"{date_code}{n}" for n in nums], None
 
     # 格式1: 周X编号 (直接指定matchNumStr)
@@ -537,7 +536,7 @@ def load_predictions(match_keys, results_data):
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-        except:
+        except (OSError, ValueError, TypeError):
             continue
 
         meta = data.get('meta', {})
@@ -595,11 +594,14 @@ def write_skill_state(payload):
 # Phase 6: 回归分析数据库
 # ============================================================
 def safe_alter(conn, table, column, definition):
-    """安全添加列(如果已存在则跳过)"""
+    """安全添加列(如果已存在则跳过); 标识符经白名单校验并引用。"""
+    from storage.constraints import quote_ident
+    t, c = quote_ident(table), quote_ident(column)
     try:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-    except:
-        pass  # 列已存在
+        conn.execute(f"ALTER TABLE {t} ADD COLUMN {c} {definition}")
+    except Exception as exc:
+        if 'duplicate column name' not in str(exc).lower():
+            raise
 
 
 
@@ -1774,85 +1776,21 @@ def main():
     match_keys, date_range = parse_input(INPUT)
     print(f"\n[Phase1] 解析输入: match_keys={match_keys}, date_range={date_range}")
 
-    # Phase 2: 从sporttery比分直播API获取赛果 (Ultra 7.11: 主数据源)
-    # 历史批次(非今日): 直播页与500按"周X编号"索引, 会错配到本周同编号场次;
-    # 此类验证只信官方按日期返回的终局赛果, 避免污染回归库。
+    # Phase 2 (插件化编排): 通过 DataSourceOrchestrator 按铁律优先级取数并合并,
+    # 合并口径与历史批次保护与既有实现完全一致。
+    from data.base import DataSourceOrchestrator
+    from data.sporttery import SportterySource
+    from data.fetch500 import Fetch500Source
+    from data.nowscore import NowscoreSource
+    from data.leisu import LeisuSource
     _target_day = (datetime.strptime(date_range[0], '%Y-%m-%d') + timedelta(days=3)).strftime('%Y-%m-%d')
     _historical = _target_day < datetime.now().strftime('%Y-%m-%d')
-    print("\n[Phase2] 从sporttery比分直播(zqbfzb)获取赛果(优先)...")
-    results_zqbfzb = {} if _historical else fetch_zqbfzb_results(match_keys)
-    if _historical:
-        print("  [历史批次] 跳过直播页匹配, 仅使用官方按日期赛果")
-    print(f"  zqbfzb获取到 {len(results_zqbfzb)} 场比赛赛果")
-
-    # 从sporttery赛果API获取补充数据(赔率/goalLine/winFlag)
-    print("\n  从sporttery赛果API获取赔率补充...")
-    results_sporttery = fetch_match_results(date_range)
-
-    # 500.com fallback: 境外 runner 访问体彩 API 失败时, 用 500.com 同批次日期
-    # 完场页兜底; 历史批次也适用 (按开盘日 ?e=YYYY-MM-DD 精确取当日竞彩场次)。
-    need_500 = [k for k in match_keys
-                if not (results_sporttery.get(k)
-                        and ':' in (results_sporttery[k].get('sectionsNo999') or ''))]
-    if not _historical:
-        need_500 = [k for k in need_500
-                    if k not in results_zqbfzb
-                    or ':' not in results_zqbfzb[k].get('sectionsNo999', '')]
-    results_500 = {}
-    if need_500:
-        print(f"\n  500.com fallback: {len(need_500)}场待补, 尝试500.com (date={_target_day})...")
-        results_500 = fetch_500_results(need_500, date=_target_day)
-        print(f"  500.com获取到 {len(results_500)} 场比赛赛果")
-
-    # 合并: zqbfzb比分(优先) + sporttery赔率/goalLine + 500.com fallback
-    target_results = {}
-    for key in match_keys:
-        zq = results_zqbfzb.get(key)
-        sport = results_sporttery.get(key)
-        r500 = results_500.get(key)
-
-        if _historical:
-            if sport and ':' in (sport.get('sectionsNo999') or ''):
-                merged = sport.copy()
-                merged['source'] = 'sporttery(历史终局)'
-                target_results[key] = merged
-            elif r500:
-                target_results[key] = r500
-            continue
-        if zq and ':' in zq.get('sectionsNo999', ''):
-            # zqbfzb有比分 — 以zqbfzb为主, 补充sporttery的goalLine/赔率
-            merged = zq.copy()
-            if sport:
-                # 补充zqbfzb缺失的字段: goalLine, winFlag, 终赔
-                if not merged.get('goalLine') and sport.get('goalLine'):
-                    merged['goalLine'] = sport['goalLine']
-                if not merged.get('h') and sport.get('h'):
-                    merged['h'] = sport['h']
-                    merged['d'] = sport.get('d', '')
-                    merged['a'] = sport.get('a', '')
-            merged['source'] = 'zqbfzb' + ('+sporttery' if sport else '')
-            target_results[key] = merged
-        elif r500 and sport:
-            # zqbfzb无比分, 500.com有 — 合并500.com比分 + sporttery赔率
-            merged = sport.copy()
-            merged['sectionsNo999'] = f"{r500['home_score']}:{r500['away_score']}"
-            # 500 半场缺失时不得拼成 "None:None"; 保留 sporttery 原半场字段(通常为空→NULL)
-            if r500.get('half_home') is not None and r500.get('half_away') is not None:
-                merged['sectionsNo1'] = f"{r500['half_home']}:{r500['half_away']}"
-            merged['winFlag'] = 'H' if r500['home_score'] > r500['away_score'] else ('D' if r500['home_score'] == r500['away_score'] else 'A')
-            merged['source'] = '500.com+sporttery'
-            target_results[key] = merged
-        elif r500:
-            target_results[key] = r500
-        elif zq and sport:
-            # zqbfzb无比分但有比赛信息, 合并sporttery
-            merged = sport.copy()
-            merged['source'] = 'zqbfzb+sporttery(无比分)'
-            target_results[key] = merged
-        elif zq:
-            target_results[key] = zq
-        elif sport:
-            target_results[key] = sport
+    _orch = DataSourceOrchestrator([
+        SportterySource(), Fetch500Source(), NowscoreSource(), LeisuSource(),
+    ])
+    target_results = _orch.collect_verification_results(
+        match_keys, date_range=date_range, target_day=_target_day,
+        historical=_historical, log=print)
 
     # ★★★ Ultra 7.7: 应用手动比分覆盖 (仅显式开启, API未返回比分时使用已验证的真实比分) ★★★
     for key, manual_score in _active_manual.items():

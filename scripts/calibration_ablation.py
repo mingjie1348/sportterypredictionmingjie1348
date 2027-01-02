@@ -20,7 +20,6 @@ import argparse
 import json
 import math
 import os
-import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +30,7 @@ if ROOT not in sys.path:
 
 from engine.stats import ensemble_fuse  # noqa: E402
 from verification.metrics import paired_bootstrap, per_sample_losses  # noqa: E402
+from storage.sqlite import connect_uri
 
 PRED_DIR = os.path.join(ROOT, 'predictions')
 VERIFY_DB = os.path.join(PRED_DIR, 'regression.db')
@@ -78,7 +78,7 @@ def _norm(v):
 def _load_rows():
     if not os.path.isfile(VERIFY_DB):
         raise FileNotFoundError(VERIFY_DB)
-    conn = sqlite3.connect(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro')
     try:
         rows = conn.execute(
             'SELECT match_date, match_key, had_result, pred_file '

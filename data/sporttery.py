@@ -557,3 +557,11 @@ class SportterySource(DataSource):
 
     def fetch_matches(self, date_range):
         return fetch_match_results(date_range)
+
+    def fetch_live_results(self, match_keys):
+        """比分直播页赛果 (Phase2 优先比分源)"""
+        return fetch_zqbfzb_results(match_keys)
+
+    def fetch_official_results(self, date_range):
+        """体彩官方按日期赛果/赔率补充"""
+        return fetch_match_results(date_range)

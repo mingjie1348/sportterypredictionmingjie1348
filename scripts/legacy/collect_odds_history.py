@@ -218,7 +218,7 @@ def backfill_match_ids():
                     break
                 try:
                     data = r.json()
-                except:
+                except ValueError:
                     break
                 
                 val = data.get('value')
@@ -352,7 +352,7 @@ def fetch_odds_history(match_id):
         return None
     try:
         data = r.json()
-    except:
+    except ValueError:
         return None
     
     if data.get('errorCode') != '0':

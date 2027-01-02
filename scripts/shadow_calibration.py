@@ -22,7 +22,6 @@ import json
 import math
 import os
 import re
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -33,6 +32,7 @@ if ROOT not in sys.path:
 from engine.formatting import normalize_pct_triple, stars_to_score  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.paths import DB_PATH  # noqa: E402
+from storage.sqlite import connect_uri
 
 LABELS = {
     'had': ('胜', '平', '负'),
@@ -322,7 +322,7 @@ def main():
     if not os.path.isfile(DB_PATH):
         print(f'库不存在: {DB_PATH}', file=sys.stderr)
         return 1
-    conn = sqlite3.connect(Path(DB_PATH).resolve().as_uri() + '?mode=ro', uri=True)
+    conn = connect_uri(Path(DB_PATH).resolve().as_uri() + '?mode=ro')
     try:
         markets = ('had', 'hhad') if args.market == 'both' else (args.market,)
         out = [evaluate(m, args.min_train, args.min_n, conn) for m in markets]

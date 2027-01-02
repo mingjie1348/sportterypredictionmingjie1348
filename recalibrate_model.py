@@ -28,6 +28,7 @@ from engine.advanced_calibration import (
 )
 from engine.formatting import format_wdl_pct, parse_pct_triple
 from verification.db_utils import latest_verified_history_filter
+from storage.sqlite import connect_uri
 
 WORKSPACE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(WORKSPACE, 'predictions', 'regression.db')
@@ -77,7 +78,7 @@ def selected_probability(probs, pred_dir):
 def _load_rows(db_path):
     uri = Path(db_path).resolve().as_uri() + '?mode=ro'
     latest_history = latest_verified_history_filter()
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         conn.row_factory = sqlite3.Row
         return [dict(r) for r in conn.execute('''
             SELECT match_date, verify_date, match_key, pred_had_probs,

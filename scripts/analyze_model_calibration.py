@@ -25,6 +25,12 @@ import os
 import sqlite3
 from datetime import datetime
 from collections import defaultdict
+from pathlib import Path
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path: sys.path.insert(0, _ROOT)
+from scripts.analysis_common import log, shin_method_iterative as shin_method
+from storage.sqlite import connect_uri
 _WORKSPACE = os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
@@ -33,14 +39,12 @@ ODDS_MOVEMENT_PATH = os.path.join(_WORKSPACE, 'predictions', 'odds_movement_cali
 POOLS_PATH = os.path.join(_WORKSPACE, 'predictions', 'sporttery_pools_calibration.json')
 
 
-def log(msg):
-    print(f"  [{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 
 def get_conn():
     """只读连接: 纯诊断脚本不写任何库。"""
     uri = 'file:' + DB_PATH.replace('\\', '/') + '?mode=ro'
-    conn = sqlite3.connect(uri, uri=True)
+    conn = connect_uri(uri)
     conn.row_factory = sqlite3.Row
     return conn
 

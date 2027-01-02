@@ -7,7 +7,6 @@
 数据库路径可通过 db_path 注入；缺省按 SPORTTERY_WORKSPACE 环境变量，
 否则使用项目根目录（本包的上一级）。
 """
-import math
 import os
 import re
 import time
@@ -18,7 +17,7 @@ from engine.formatting import stars_to_score
 from engine.thresholds import STAR_TIER_HIGH
 from storage import sqlite as sqlite_store
 from verification.db_utils import latest_verified_history_filter
-from verification.stats import bayesian_hit_rate, beta_cdf
+from engine.bayesian_stats import bayesian_hit_rate, beta_cdf
 
 
 _GOAL_BIAS_CACHE = {'value': None}

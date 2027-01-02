@@ -38,9 +38,7 @@ import pyarrow.parquet as pq
 
 from storage.json_store import atomic_write_json
 
-ROOT = Path(__file__).resolve().parents[2]
-LAKE_REL = Path('data') / 'lake'
-FULL_REL = LAKE_REL / 'databases'
+from storage.lake.paths import FULL_REL, LAKE_REL, ROOT  # noqa: F401
 FULL_MANIFEST_NAME = '_manifest.json'
 FULL_CONTRACT_VERSION = 2
 VERSIONS_DIRNAME = 'versions'

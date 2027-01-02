@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+from pathlib import Path
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path: sys.path.insert(0, _ROOT)
+from scripts.analysis_common import log, shin_method_iterative as shin_method
 import os
 """
 体彩各玩法（TTG/HAFU/CRS）赔率偏差分析 (Ultra 10.2)
@@ -23,8 +28,6 @@ DB_PATH = os.path.join(_WORKSPACE, 'predictions', 'historical_odds.db')
 OUTPUT_PATH = os.path.join(_WORKSPACE, 'predictions', 'sporttery_pools_calibration.json')
 
 
-def log(msg):
-    print(f"  [{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 
 def get_conn():

@@ -91,6 +91,14 @@ CLOUD_TIMEOUT = {
 # 其余步骤(依赖中国境内数据源)失败仅记 warning, 不阻断部署。
 CRITICAL_STEPS = {'build'}
 
+# 下游步骤的上游依赖 (仅用于降级标注与产物状态, 不改变 CRITICAL_STEPS 语义)
+STEP_DEPENDENCIES = {
+    'portal': ('discover', 'predict', 'verify', 'recheck', 'v2_backtest'),
+    'analytics': ('portal',),
+    'build': ('portal',),
+    'lake': ('portal', 'analytics'),
+}
+
 
 def _python(script):
     return [sys.executable, str(ROOT / script)]
@@ -230,7 +238,8 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
         'status': 'running', 'started_at': datetime.now().isoformat(timespec='seconds'),
         'finished_at': None, 'steps': [],
     }
-    ctx = {'batch': None, 'batches': [], 'date': date, 'params': {}}
+    ctx = {'batch': None, 'batches': [], 'date': date, 'params': {},
+           'failed_steps': [], 'degraded_steps': []}
 
     with open(log_path, 'w', encoding='utf-8') as log_fh:
         _log_line(f'=== 流水线启动 stage={stage} run_id={run_id} dry_run={dry_run} ===', log_fh)
@@ -260,12 +269,27 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
                     'started_at': datetime.now().isoformat(timespec='seconds'),
                     'finished_at': None, 'log_tail': '',
                 }
+                degraded_by = [d for d in STEP_DEPENDENCIES.get(step, ())
+                               if d in ctx['failed_steps']]
+                if degraded_by:
+                    entry['degraded_by'] = degraded_by
+                    if step not in ctx['degraded_steps']:
+                        ctx['degraded_steps'].append(step)
                 result['steps'].append(entry)
 
                 _log_line(f'[{step_tag}] $ {" ".join(cmd)}', log_fh)
                 env = os.environ.copy()
                 env.setdefault('PYTHONIOENCODING', 'utf-8')
                 env['PYTHONUNBUFFERED'] = '1'
+                if step == 'build':
+                    # 把上游失败/降级状态注入站点数据产物, 供门户与运维识别陈旧数据
+                    env['SPORTTERY_PIPELINE_STATUS'] = json.dumps({
+                        'stage': stage, 'run_id': run_id, 'soft': bool(soft),
+                        'status': 'degraded' if ctx['failed_steps'] else 'ok',
+                        'failed_steps': list(ctx['failed_steps']),
+                        'degraded_steps': list(ctx['degraded_steps']),
+                        'generated_at': datetime.now().isoformat(timespec='seconds'),
+                    }, ensure_ascii=False)
                 timeout = timeouts.get(step, 600 if soft else 1800)
                 t0 = time.monotonic()
                 rc, output = -1, ''
@@ -303,6 +327,8 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
                 entry['elapsed_s'] = round(time.monotonic() - t0, 1)
                 entry['log_tail'] = tail
                 entry['status'] = 'done' if rc == 0 else 'failed'
+                if rc != 0 and step not in ctx['failed_steps']:
+                    ctx['failed_steps'].append(step)
                 _log_line(f'[{step_tag}] {"完成" if rc == 0 else "失败"} '
                           f'(exit={rc}, {entry["elapsed_s"]}s)', log_fh)
                 if rc != 0 and tail.strip():
@@ -330,6 +356,7 @@ def run_stage(stage, dry_run=False, date=None, only=None, run_id=None, soft=Fals
         else:
             result['status'] = ('done' if all(s['status'] == 'done' for s in result['steps'])
                                 else 'failed')
+        result['degraded_steps'] = list(ctx['degraded_steps'])
         result['finished_at'] = datetime.now().isoformat(timespec='seconds')
         _log_line(f'=== 流水线结束 status={result["status"]} soft={soft} ===', log_fh)
 

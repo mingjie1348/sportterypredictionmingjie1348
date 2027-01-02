@@ -43,34 +43,11 @@ def _zero(*args, **kwargs):
 
 def make_runtime(*, xg_fn=None):
     """固定常量 + 无 IO 回调, 保证测试结果只受代码逻辑影响。"""
-    return {
-        "_get_adv_db": _no_db,
-        "team_name_variants": lambda name: [name],
-        "fetch_xg_rolling_stats": xg_fn or _no_value,
-        "_build_initial_summary": lambda *a, **k: {},
-        "get_cup_leg_penalty": _no_value,
-        "get_league_param": lambda league, param, default=None: default,
-        "_is_cup_league": lambda league: False,
-        "_get_drift_multipliers": lambda: {},
-        "query_draw_bias": _zero,
-        "query_goal_bias": _zero,
-        "query_historical_feedback": lambda *a, **k: {},
-        "_MU": mu,
-        "UPGRADES": {},
-        "_UPG_PARAMS": {},
-        "_CALIBRATION": {},
-        "_ODDS_MOVEMENT_CALIB": {},
-        "_ADV_CALIB": {},
-        "_ODDS_CHANGE_ANALYSIS_CALIB": {},
-        "_MODEL_CALIB": {},
-        "_POOLS_CALIB": {},
-        "_LEAGUE_PATTERNS_CALIB": {},
-        "LEAGUE_AVG_GF_MAP": {"英超": 1.45},
-        "LEAGUE_HOME_ADV": {"英超": 1.15},
-        "LEAGUE_AVG_GOALS_MAP": {"英超": 2.8},
-        "DC_LAMBDA_BLEND": 0.35,
-        "RECOMMEND_MODE": "prob",
-    }
+    from engine.runtime_config import RuntimeConfig
+    overrides = {'_MU': mu}
+    if xg_fn is not None:
+        overrides['fetch_xg_rolling_stats'] = xg_fn
+    return RuntimeConfig.defaults(**overrides).as_dict()
 
 
 def make_sp(*, with_market=True, with_goal_line=True):

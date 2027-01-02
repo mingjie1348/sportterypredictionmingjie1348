@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from storage.json_store import atomic_write_json
-from storage.lake.full import LAKE_REL, ROOT
+from storage.lake.paths import LAKE_REL, ROOT
 
 _LOCK = threading.Lock()
 MAX_EVENTS = 200

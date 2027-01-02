@@ -28,7 +28,6 @@ import glob
 import json
 import math
 import os
-import sqlite3
 import sys
 import time
 
@@ -43,6 +42,7 @@ from engine.feedback_rules import get_feedback_rules  # noqa: E402
 from engine.market_data import build_hhad_prior  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.stats import bayesian_hit_rate, beta_cdf  # noqa: E402
+from storage.sqlite import connect_uri
 
 NEFF_BANDS = [
     ('<50', 0.0, 50.0),
@@ -326,7 +326,7 @@ def hhad_prior_section(pred_dir, hist_db, params, max_files=0,
                               'with_line_prior': line_prior,
                               'source_key_counts': key_counts},
                 'estimated': out_est}
-    conn = sqlite3.connect(f'file:{hist_db}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{hist_db}?mode=ro')
     try:
         row = conn.execute(
             'SELECT MAX(match_date) FROM historical_matches '
@@ -360,7 +360,7 @@ def hhad_prior_section(pred_dir, hist_db, params, max_files=0,
         picked = candidates[::stride][:sample_n]
 
         def _conn():
-            return sqlite3.connect(f'file:{hist_db}?mode=ro', uri=True)
+            return connect_uri(f'file:{hist_db}?mode=ro')
 
         scopes = {'exact': 0, 'side': 0, 'none': 0}
         neff_all, neff_exact, neff_side = [], [], []
@@ -436,7 +436,7 @@ def skill_state_section(pred_dir, reg_db, rules):
         out['reason'] = f'regression.db 不存在: {reg_db}'
         return out
     vd = out['verify_date']
-    conn = sqlite3.connect(f'file:{reg_db}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{reg_db}?mode=ro')
     try:
         latest = latest_verified_history_filter()
         # 与 v215_verify.write_skill_state 同口径: 该次 verify 批次 (verify_date 当日)

@@ -13,7 +13,6 @@
 import glob
 import json
 import os
-import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +22,7 @@ if ROOT not in sys.path:
 from data.hhad_log import _pjson, connect, db_path, log_pred_snapshots  # noqa: E402
 from engine.math import power_method, shin_method  # noqa: E402
 from storage.lake.full_query import FullLakeReader  # noqa: E402
+from storage.sqlite import connect_uri
 COLS = ('origin, match_date, match_key, league, home, away, handicap, '
         'odds_h, odds_d, odds_a, p_shin, p_power, p_poisson, p_post_draw, '
         'p_final, engine_version, created_at')
@@ -129,7 +129,7 @@ def backfill_from_odds():
 
 def print_stats():
     """输出来源/日期范围/总量统计"""
-    conn = sqlite3.connect(f'file:{db_path()}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{db_path()}?mode=ro')
     try:
         total = conn.execute("SELECT COUNT(*) FROM hhad_snapshots").fetchone()[0]
         by_origin = dict(conn.execute(

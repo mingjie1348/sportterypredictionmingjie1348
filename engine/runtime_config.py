@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 _CALLBACKS = (
     '_get_adv_db', 'team_name_variants', 'fetch_xg_rolling_stats',
@@ -116,3 +116,106 @@ class RuntimeConfig(Mapping):
 
     def as_dict(self):
         return dict(self.items())
+
+    @classmethod
+    def defaults(cls, **overrides):
+        """无 IO 默认契约 + 覆盖项, 避免各入口手工构造 25 键字典。
+
+        返回 RuntimeConfig (仍兼容 Mapping 访问); 需要可变 dict 时调用 `.as_dict()`。
+        """
+        base = {
+            '_get_adv_db': _noop,
+            'team_name_variants': _default_variants,
+            'fetch_xg_rolling_stats': _noop,
+            '_build_initial_summary': _empty_mapping,
+            'get_cup_leg_penalty': _noop,
+            'get_league_param': _default_league_param,
+            '_is_cup_league': lambda league: False,
+            '_get_drift_multipliers': _empty_mapping,
+            'query_draw_bias': _zero,
+            'query_goal_bias': _zero,
+            'query_historical_feedback': _default_feedback,
+            '_MU': None,
+            'UPGRADES': {},
+            '_UPG_PARAMS': {},
+            '_CALIBRATION': {},
+            '_ODDS_MOVEMENT_CALIB': {},
+            '_ADV_CALIB': {},
+            '_ODDS_CHANGE_ANALYSIS_CALIB': {},
+            '_MODEL_CALIB': {},
+            '_POOLS_CALIB': {},
+            '_LEAGUE_PATTERNS_CALIB': {},
+            'LEAGUE_AVG_GF_MAP': {'英超': 1.45},
+            'LEAGUE_HOME_ADV': {'英超': 1.15},
+            'LEAGUE_AVG_GOALS_MAP': {'英超': 2.8},
+            'DC_LAMBDA_BLEND': 0.35,
+            'RECOMMEND_MODE': 'prob',
+        }
+        base.update(overrides)
+        return cls.from_dict(base)
+
+
+@runtime_checkable
+class DataCallbackProvider(Protocol):
+    """运行时外部数据回调窄协议 (仅声明 IO 注入点)。"""
+    _get_adv_db: Callable
+    team_name_variants: Callable
+    fetch_xg_rolling_stats: Callable
+    _build_initial_summary: Callable
+    get_cup_leg_penalty: Callable
+    get_league_param: Callable
+    _is_cup_league: Callable
+    _get_drift_multipliers: Callable
+    query_draw_bias: Callable
+    query_historical_feedback: Callable
+    query_goal_bias: Optional[Callable]
+
+
+@runtime_checkable
+class CalibrationTablesProvider(Protocol):
+    """标定映射表窄协议 (只读 Mapping 集合)。"""
+    UPGRADES: Mapping
+    _UPG_PARAMS: Mapping
+    _CALIBRATION: Mapping
+    _ODDS_MOVEMENT_CALIB: Mapping
+    _ADV_CALIB: Mapping
+    _ODDS_CHANGE_ANALYSIS_CALIB: Mapping
+    _MODEL_CALIB: Mapping
+    _POOLS_CALIB: Mapping
+    _LEAGUE_PATTERNS_CALIB: Mapping
+    LEAGUE_AVG_GF_MAP: Mapping
+    LEAGUE_HOME_ADV: Mapping
+    LEAGUE_AVG_GOALS_MAP: Mapping
+
+
+@runtime_checkable
+class RuntimeSettingsProvider(Protocol):
+    """标量运行参数窄协议。"""
+    DC_LAMBDA_BLEND: float
+    RECOMMEND_MODE: str
+
+
+def _noop(*args, **kwargs):
+    return None
+
+
+def _empty_mapping(*args, **kwargs):
+    return {}
+
+
+def _zero(*args, **kwargs):
+    return 0.0
+
+
+def _default_league_param(league, param, default=None):
+    return default
+
+
+def _default_variants(name):
+    return [name]
+
+
+def _default_feedback(*args, **kwargs):
+    return {}
+
+

@@ -667,7 +667,8 @@ def test_probability_calibration_tiers_ignore_missing_stars(monkeypatch):
          'pred_had_dir': '胜', 'actual_had': '负'},
     ])
     assert [sample['conf_score'] for sample in samples] == [None, None]
-    monkeypatch.setattr(stats, 'evaluate_conf_calibrator', lambda _samples: {'available': False})
+    from verification import stats_calibration
+    monkeypatch.setattr(stats_calibration, 'evaluate_conf_calibrator', lambda _samples: {'available': False})
     result = stats._calibration_core(samples)
     assert result['tiers'] == []
     assert result['tier_ece'] is None
@@ -683,7 +684,8 @@ def test_hhad_calibration_uses_final_direction_not_argmax(monkeypatch):
         'pred_hhad_p': '60%/25%/15%', 'pred_hhad_dir': '让负',
         'actual_hhad': '受让负',
     }])
-    monkeypatch.setattr(stats, 'evaluate_conf_calibrator', lambda _samples: {'available': False})
+    from verification import stats_calibration
+    monkeypatch.setattr(stats_calibration, 'evaluate_conf_calibrator', lambda _samples: {'available': False})
     result = stats._calibration_core(samples)
     assert result['hhad']['n'] == 1
     assert result['hhad']['bins'][0]['mean_pred'] == 0.15
@@ -852,7 +854,8 @@ def test_confidence_calibrator_evaluation_uses_selected_direction_margin(tmp_pat
     params_path.write_text(json.dumps({
         'conf_calibrator': {'xs': [-0.5, 0.0, 0.5], 'ys': [0.2, 0.4, 0.8], 'n': 100},
     }), encoding='utf-8')
-    monkeypatch.setattr(stats, 'PREDICTIONS_DIR', str(tmp_path))
+    from verification import stats_calibration
+    monkeypatch.setattr(stats_calibration, 'PREDICTIONS_DIR', str(tmp_path))
     samples = [{'p': [0.60, 0.30, 0.10], 'idx': 2, 'hit': 0} for _ in range(10)]
 
     result = stats.evaluate_conf_calibrator(samples)
@@ -989,8 +992,9 @@ def test_recalibration_deployment_uses_cross_validated_logloss(monkeypatch):
     from verification import stats
 
     pairs = [(0.2 + i * 0.01, i % 2) for i in range(60)]
-    monkeypatch.setattr(stats, '_fit_platt', lambda _pairs: (2.0, 0.0))
-    monkeypatch.setattr(stats, '_cal_bin_stats', lambda rows, n_bins=10: ({}, 0.0))
+    from verification import stats_calibration
+    monkeypatch.setattr(stats_calibration, '_fit_platt', lambda _pairs: (2.0, 0.0))
+    monkeypatch.setattr(stats_calibration, '_cal_bin_stats', lambda rows, n_bins=10: ({}, 0.0))
     result = stats._recalibration_check(pairs)
     assert result['deploy'] is False
     assert result['cv_logloss_recal'] > result['cv_logloss_raw']

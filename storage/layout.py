@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Dict, List
 
 # 契约化标定参数的文件名唯一来源（纯标准库模块，无循环依赖）
-from scripts.calibration_cycle import CALIBRATION_FILES as _CALIBRATION_CONTRACT
+from domain.calibration_contract import CALIBRATION_FILES as _CALIBRATION_CONTRACT
 
 CODE_ROOT = Path(__file__).resolve().parent.parent
 

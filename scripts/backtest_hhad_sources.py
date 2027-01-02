@@ -15,7 +15,6 @@ RPS 与 log-loss 均为纯 Python 实现, 不引入新依赖。
 import json
 import math
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -26,6 +25,7 @@ if ROOT not in sys.path:
 from data.hhad_log import db_path  # noqa: E402
 from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
+from storage.sqlite import connect_uri
 
 VERIFY_DB = os.path.join(ROOT, 'predictions', 'regression.db')
 SOURCES = (
@@ -78,7 +78,7 @@ def _load_results():
         res.setdefault((str(match_date), home, away), (goals[0], goals[1], goal_line))
 
     if os.path.exists(VERIFY_DB):
-        conn = sqlite3.connect(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro', uri=True)
+        conn = connect_uri(Path(VERIFY_DB).resolve().as_uri() + '?mode=ro')
         try:
             names = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
@@ -118,7 +118,7 @@ def main():
     print("=== HHAD 多源概率回测 ===")
     print(f"快照库: {db_path()}")
     results = _load_results()
-    conn = sqlite3.connect(f'file:{db_path()}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{db_path()}?mode=ro')
     try:
         rows = conn.execute(
             "SELECT origin, match_date, home, away, handicap, "

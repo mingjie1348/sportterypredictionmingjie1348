@@ -52,20 +52,7 @@ CYCLE_STALE_DAYS = 14
 
 # (文件名, 时间字段, 类别, 必需顶层键)
 # static: 固定历史快照的一次性标定表; gated: 门控晋升/训练参数
-CALIBRATION_FILES = (
-    ('model_calibration.json', 'generated_at', 'gated',
-     ('version', 'overall', 'probability_correction')),
-    ('model_upgrades_params.json', 'trained_at', 'gated',
-     ('dc_model',)),
-    ('advanced_calibration.json', 'generated_at', 'static',
-     ('total_matches', 'ht_ft_transition')),
-    ('odds_movement_calibration.json', 'generated_at', 'static',
-     ('total_matches_analyzed', 'overall', 'calibration')),
-    ('odds_change_analysis_calibration.json', 'generated_at', 'static',
-     ('total_had_sample', 'draw_change')),
-    ('sporttery_pools_calibration.json', 'generated_at', 'static',
-     ('ttg', 'hafu', 'crs')),
-)
+from domain.calibration_contract import CALIBRATION_FILES  # noqa: F401
 
 # 契约不仅校验顶层键存在, 还校验值结构 (防止空壳/标量占位通过检查)
 CONTRACT_TYPES = {

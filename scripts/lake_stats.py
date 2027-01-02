@@ -30,6 +30,7 @@ from storage.lake.full import FULL_REL  # noqa: E402
 from storage.lake.full_query import FullLakeReader  # noqa: E402
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
 from verification.stats import mcnemar_vs_market  # noqa: E402
+from storage.sqlite import connect_uri
 
 
 def load_verified_matches(reg_db=None):
@@ -38,7 +39,7 @@ def load_verified_matches(reg_db=None):
     if not Path(reg_db).exists():
         return []
     uri = Path(reg_db).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         conn.row_factory = sqlite3.Row
         sql = 'SELECT * FROM verify_history WHERE ' + latest_verified_history_filter()
         return [dict(r) for r in conn.execute(sql)]
@@ -46,7 +47,7 @@ def load_verified_matches(reg_db=None):
 
 def _load_market_hist_sqlite(db_path):
     uri = Path(db_path).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         conn.row_factory = sqlite3.Row
         return [dict(r) for r in conn.execute(MARKET_HIST_SQL)]
 

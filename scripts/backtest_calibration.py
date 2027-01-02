@@ -10,6 +10,11 @@
 4. 比较各方案的命中率、校准改善度、对数损失
 """
 
+from pathlib import Path
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path: sys.path.insert(0, _ROOT)
+from scripts.analysis_common import shin_method_z_iter as shin_method
 import json
 import math
 import os

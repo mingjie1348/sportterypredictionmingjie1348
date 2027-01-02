@@ -34,7 +34,6 @@ engine/confidence.py 的 `calibrate_hit_rate` 原实现对 HAD 概率 p>=0.60 �
 import argparse
 import os
 import random
-import sqlite3
 import sys
 from collections import defaultdict
 
@@ -44,6 +43,7 @@ if ROOT not in sys.path:
 
 from engine.math import shin_method  # noqa: E402
 from engine.confidence import hit_rate_to_score, calibrate_hhad_hit_rate  # noqa: E402
+from storage.sqlite import connect_uri
 
 
 def calibrate_hit_rate_old(p):
@@ -63,7 +63,7 @@ def calibrate_hit_rate_new(p):
 
 
 def load_records(db_path):
-    conn = sqlite3.connect('file:%s?mode=ro' % db_path.replace('\\', '/'), uri=True)
+    conn = connect_uri('file:%s?mode=ro' % db_path.replace('\\', '/'))
     last = {}
     for otype, mid, _seq, h, d, a, gl in conn.execute(
         "SELECT odds_type, match_db_id, seq, h, d, a, goal_line FROM odds_change_history "

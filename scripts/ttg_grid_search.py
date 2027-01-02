@@ -15,7 +15,6 @@ import argparse
 import json
 import math
 import os
-import pickle
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -43,15 +42,7 @@ def load_rows():
     """复用 backtest_ttg 的 λ/模型概率缓存, 确保与 --check-parity 完全同源。"""
     matches = bt.load_matches(0)
     tag = f'v4_{len(matches)}_0_sqlite'
-    rows = None
-    if os.path.exists(bt.CACHE_PATH):
-        try:
-            with open(bt.CACHE_PATH, 'rb') as f:
-                blob = pickle.load(f)
-            if blob.get('tag') == tag:
-                rows = blob['rows']
-        except Exception:
-            rows = None
+    rows = bt.load_cache(tag)
     if rows is None:
         rows = bt.build_cache(matches, True)
     if rows and 'model_anchored' not in rows[0]:

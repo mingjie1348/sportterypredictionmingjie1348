@@ -17,7 +17,6 @@ walk-forward 保证无未来信息 (训练行严格早于测试场次)。
 """
 import argparse
 import os
-import sqlite3
 import sys
 from datetime import date
 
@@ -26,12 +25,13 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from engine.bayesian_config import load_bayesian_params  # noqa: E402
+from storage.sqlite import connect_uri
 
 MAX_HISTORY = 1200
 
 
 def _load(db_path):
-    conn = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{db_path}?mode=ro')
     rows = conn.execute(
         "SELECT league, match_date, home_score, away_score, sp_goal_line "
         "FROM historical_matches WHERE home_score IS NOT NULL AND away_score IS NOT NULL "

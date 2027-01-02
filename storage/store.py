@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sqlite3
+import uuid
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -400,10 +402,19 @@ class PortalStore:
         return self.layout.primary_db
 
     # --- 快照导出 (本地有 regression.db 时) ---
+    def _snapshot_digest(self):
+        """回归库指纹, 用于避免同一进程内重复导出快照。"""
+        reg = self.layout.regression_db
+        if not reg.is_file():
+            return None
+        st = reg.stat()
+        return (str(reg), st.st_mtime_ns, st.st_size)
+
     def export_snapshots(self):
         """从业务库导出逐场/统计快照; CI 无库时保持不变。"""
         reg = self.layout.regression_db
         if not reg.is_file():
+            self._last_export_digest = None
             return
         try:
             with self.store.connection('regression', read_only=True,
@@ -646,33 +657,69 @@ class PortalStore:
                          ('recheck_generated', generated))
         return len(rows)
 
+        self._last_export_digest = self._snapshot_digest()
+
     # --- 建库 (走统一迁移框架) ---
+    @staticmethod
+    def _replace_database(target: Path, tmp: Path):
+        """原子替换目标库并清理旧 WAL/SHM 残留, 保持 WAL 模式契约。"""
+        for suffix in ('-wal', '-shm'):
+            sidecar = Path(str(target) + suffix)
+            if sidecar.exists():
+                try:
+                    probe = sqlite3.connect(str(target), timeout=1)
+                    try:
+                        probe.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+                    finally:
+                        probe.close()
+                except sqlite3.Error:
+                    pass
+                sidecar.unlink(missing_ok=True)
+        os.replace(tmp, target)
+        conn = sqlite3.connect(str(target))
+        try:
+            conn.execute('PRAGMA journal_mode=WAL')
+        finally:
+            conn.close()
+
     def build(self, db_path=None, export=True):
-        """从结构化源 (重) 建统一主库, 返回统计 dict。"""
+        """从结构化源 (重) 建统一主库, 返回统计 dict。
+
+        先写同目录临时库并在关闭前 checkpoint, 再原子替换目标库;
+        即使灌数中途失败, 既有 portal.db 也保持完整可用。
+        """
         db_path = Path(db_path) if db_path else self.db_path
         if export:
             self.export_snapshots()
-        if db_path.exists():
-            db_path.unlink()
-        conn = self.store.connect(db_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = db_path.with_name(f'{db_path.name}.tmp.{uuid.uuid4().hex[:8]}')
+        for suffix in ('', '-wal', '-shm'):
+            Path(str(tmp) + suffix).unlink(missing_ok=True)
         try:
-            # 与业务库一致: 事务化 + 校验和台账 + user_version
-            migrations.migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
-            self._ingest_batches(conn)
-            stats = {
-                'batches': conn.execute('SELECT count(*) FROM batches').fetchone()[0],
-                'matches': conn.execute('SELECT count(*) FROM matches').fetchone()[0],
-                'v2': self._ingest_v2(conn),
-                'recheck': self._ingest_recheck(conn),
-                'analytics': self._ingest_analytics(conn),
-            }
-            conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
-                         ('built_at', datetime.now(timezone.utc).isoformat(timespec='seconds')))
-            conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
-                         ('schema_version', str(schema.PORTAL_SCHEMA_VERSION)))
-            conn.commit()
+            conn = self.store.connect(tmp)
+            try:
+                # 与业务库一致: 事务化 + 校验和台账 + user_version
+                migrations.migrate(conn, schema.PORTAL_MIGRATIONS, domain=schema.PORTAL_DOMAIN)
+                self._ingest_batches(conn)
+                stats = {
+                    'batches': conn.execute('SELECT count(*) FROM batches').fetchone()[0],
+                    'matches': conn.execute('SELECT count(*) FROM matches').fetchone()[0],
+                    'v2': self._ingest_v2(conn),
+                    'recheck': self._ingest_recheck(conn),
+                    'analytics': self._ingest_analytics(conn),
+                }
+                conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                             ('built_at', datetime.now(timezone.utc).isoformat(timespec='seconds')))
+                conn.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                             ('schema_version', str(schema.PORTAL_SCHEMA_VERSION)))
+                conn.commit()
+                conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            finally:
+                conn.close()
+            self._replace_database(db_path, tmp)
         finally:
-            conn.close()
+            for suffix in ('', '-wal', '-shm'):
+                Path(str(tmp) + suffix).unlink(missing_ok=True)
         return stats
 
     def ensure(self, db_path=None):
@@ -694,7 +741,8 @@ class PortalStore:
         """从统一主库读出构建页面所需的全部数据。"""
         db_path = Path(db_path) if db_path else self.db_path
         self.ensure(db_path)
-        self.export_snapshots()
+        if self._snapshot_digest() != getattr(self, '_last_export_digest', object()):
+            self.export_snapshots()
         vd = {}
         vd_by_key = {}
         for r in _snapshot_verify_rows(self.layout.verify_details_snapshot,

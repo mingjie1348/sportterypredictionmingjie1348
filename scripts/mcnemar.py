@@ -38,7 +38,6 @@ import argparse
 import json
 import math
 import os
-import sqlite3
 import sys
 from datetime import datetime
 
@@ -47,6 +46,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from data.pred_log import db_path  # noqa: E402
+from storage.sqlite import connect_uri
 
 BASE_MARKETS = ('HAD', 'HHAD', 'TTG', 'CRS', 'HAFU')
 
@@ -266,7 +266,7 @@ def load_hits(start=None, end=None):
         params.append(end)
     by_market = {}
     try:
-        conn = sqlite3.connect(f'file:{p}?mode=ro', uri=True)
+        conn = connect_uri(f'file:{p}?mode=ro')
         try:
             for md, mk, market, hit in conn.execute(sql, params):
                 by_market.setdefault(market, {})[(md, mk)] = int(hit)

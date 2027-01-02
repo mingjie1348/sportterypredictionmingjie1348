@@ -97,6 +97,22 @@ def connect(path, *, read_only: bool = False, timeout: Optional[float] = None,
         raise
 
 
+def connect_uri(uri: str, *, timeout: Optional[float] = None,
+                busy_timeout: Optional[int] = None):
+    """打开既有只读 SQLite URI (file:...?mode=ro[&immutable=1]), 共享统一超时配置。"""
+    timeout = (_env_number('SPORTTERY_DB_TIMEOUT', 5.0, float)
+               if timeout is None else float(timeout))
+    busy_timeout = (_env_number('SPORTTERY_DB_BUSY_TIMEOUT_MS', 5000, int)
+                    if busy_timeout is None else int(busy_timeout))
+    conn = sqlite3.connect(uri, uri=True, timeout=timeout)
+    try:
+        conn.execute(f'PRAGMA busy_timeout={busy_timeout}')
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
 def is_frozen_archive(path, root=None) -> bool:
     """判断库是否属于冻结归档/静态基线 (应只读且 immutable=1)。"""
     from storage.layout import CODE_ROOT

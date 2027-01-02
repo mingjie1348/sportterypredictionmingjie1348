@@ -27,6 +27,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from verification.stats import _wilson_ci  # noqa: E402
+from storage.sqlite import connect_uri
 
 SNAP_DB = os.path.join(ROOT, 'predictions', 'pred_snapshots.db')
 DIRS = ('让胜', '让平', '让负')
@@ -146,7 +147,7 @@ def main(argv=None):
     if not os.path.isfile(SNAP_DB):
         print(f'库不存在: {SNAP_DB}')
         return 1
-    conn = sqlite3.connect(f'file:{SNAP_DB}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{SNAP_DB}?mode=ro')
     conn.row_factory = sqlite3.Row
     try:
         rows = _load(conn)

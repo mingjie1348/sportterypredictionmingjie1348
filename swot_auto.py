@@ -335,6 +335,7 @@ def fetch_swot_auto(matches, all_data=None):
 
 if __name__ == '__main__':
     # 独立测试: 用当前sporttery场次
-    import v215_e2e as e
+    import importlib as _il
+    e = _il.import_module('v215_e2e')
     m = e.fetch_sporttery_matches(e.MATCH_NUMBERS, e.TARGET_DATE)
     fetch_swot_auto(m)

@@ -19,7 +19,6 @@ import glob
 import json
 import os
 import re
-import sqlite3
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +27,7 @@ if ROOT not in sys.path:
 
 from engine.bma_weights import dirichlet_ci_from_sources  # noqa: E402
 from engine.bayesian_config import load_bayesian_params  # noqa: E402
+from storage.sqlite import connect_uri
 
 BANDS = [(0.0, 0.35), (0.35, 0.45), (0.45, 0.55), (0.55, 0.65), (0.65, 1.01)]
 
@@ -38,7 +38,7 @@ def _parse_pct(text):
 
 
 def verify_band_gaps(db_path):
-    conn = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
+    conn = connect_uri(f'file:{db_path}?mode=ro')
     rows = conn.execute(
         "SELECT pred_had_p, pred_had_dir, had_hit FROM verify_history "
         "WHERE verify_date IS NOT NULL AND had_hit IS NOT NULL "

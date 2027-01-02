@@ -23,7 +23,6 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import sys
 from datetime import datetime, timedelta
 
@@ -35,6 +34,7 @@ from verification.paths import DB_PATH  # noqa: E402
 from verification.stats_recompute import (  # noqa: E402
     _AGG_COLUMNS, compute_stats_from_detail,
 )
+from storage.sqlite import connect_uri
 
 SNAP_DB = os.path.join(ROOT, 'predictions', 'pred_snapshots.db')
 DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -42,7 +42,7 @@ VOID_MARKS = ('无效', '取消', '延期', '推迟')
 
 
 def _ro(path):
-    return sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+    return connect_uri(f'file:{path}?mode=ro')
 
 
 def _differs(a, b, tol=1e-4):

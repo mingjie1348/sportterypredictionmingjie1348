@@ -41,6 +41,7 @@ from engine.formatting import stars_to_score  # noqa: E402
 from engine.thresholds import STAR_TIER_HIGH  # noqa: E402
 from v215_verify import cusum_drift_detection   # noqa: E402  (口径与主验证一致)
 from verification.db_utils import latest_verified_history_filter  # noqa: E402
+from storage.sqlite import connect_uri
 
 # 基准响应 (漂移 6pp 时的乘数), 按 CUSUM 建议: 降权Power/Elo, 偏向市场
 BASE_MULT = {'market': 1.12, 'power': 0.85, 'poisson': 1.00, 'elo': 0.70}
@@ -53,7 +54,7 @@ MIN_DRIFT_SIDE_N = 20     # 漂移前后每侧最少可判定样本, 防 n=1 触
 def load_stats():
     import sqlite3
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT verify_date, has_pred, had_hits, had_rate
@@ -65,11 +66,10 @@ def load_stats():
 
 def match_rates(point):
     """按漂移点切分 verify_history, 返回 (前[n,h,rate], 后[n,h,rate]), 仅计有预测场次"""
-    import sqlite3
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
     latest_history = latest_verified_history_filter()
     out = []
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         c = conn.cursor()
         for op in ('<', '>='):
             n, h = c.execute(f"""
@@ -83,10 +83,9 @@ def match_rates(point):
 
 def direction_weakness(point):
     """漂移后各预测方向命中率"""
-    import sqlite3
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
     latest_history = latest_verified_history_filter()
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         c = conn.cursor()
         c.execute("""
             SELECT pred_had_dir, COUNT(*), SUM(had_hit)
@@ -106,9 +105,8 @@ def star_distribution_monitor():
     个可判定星级样本时, 若高星占比下降 >=5pp 或由 >=5% 跌至 0, 标记断崖,
     提示高置信反馈 (data.feedback) 与高档校准 (calibrate_confidence) 空转风险。
     """
-    import sqlite3
     uri = Path(DB).resolve().as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as conn:
+    with closing(connect_uri(uri)) as conn:
         rows = conn.execute(
             "SELECT verify_date, pred_had_conf FROM verify_history "
             "WHERE had_hit IS NOT NULL AND pred_had_conf IS NOT NULL "

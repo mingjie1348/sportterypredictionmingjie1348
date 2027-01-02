@@ -23,6 +23,7 @@ Ultra 11.13/11.14 (让平覆盖双选): 让平概率大时体现在HAD双选兜�
   让平高发窗口触发 → 强制HAD双选=让平侧+平(让球盘→胜平, 受让盘→平负),
   覆盖"让平+平局+让平侧HAD方向"三大类, 让平场双选命中率100%(单选0/20必失)
 """
+import io
 import logging
 
 import json, re, time, os, sys, random, threading, difflib
@@ -68,7 +69,6 @@ def _load_trap_stats():
         return None
 
 
-configure_trap_stats(_load_trap_stats())
 
 # Windows 控制台 GBK 编码兼容: 脚本输出含 emoji(⚠️/✅/★)与中文,
 # 默认 GBK 控制台会 UnicodeEncodeError; 强制 UTF-8 输出 (失败则忽略)
@@ -79,11 +79,6 @@ for _stream in (sys.stdout, sys.stderr):
         logging.debug('v215_e2e: silent skip: %r', _e)
 
 # 记忆系统 v2.0: 预测前自动召回铁律和相关记忆
-try:
-    from memory import MemoryStore
-    _mem = MemoryStore()
-except Exception:
-    _mem = None
 
 # ============================================================
 # 版本标识 (写入预测文件 + 运行摘要, 便于回溯某份结论由哪版引擎产出)
@@ -142,24 +137,6 @@ def _check_data_source_policy(all_data):
         print(f"  [策略自检🔒] ⚠️ 违规: {violations} 使用了500.com但无nowscore失败凭证!")
     return violations
 
-try:
-    from nowscore_fetch import fetch_nowscore_match_data
-    # Ultra 13.5.2: 沙箱环境 nowscore 网络不可达, 通过环境变量跳过
-    NOWSCORE_AVAILABLE = True and not os.environ.get('SKIP_NOWSCORE')
-    if os.environ.get('SKIP_NOWSCORE'):
-        print("  [nowscore] SKIP_NOWSCORE=1, 跳过 nowscore 数据源")
-except ImportError:
-    # 🔒 策略要求 nowscore 不得随意禁用: 导入失败时按策略重试一次
-    # (可能是工作目录/sys.path 问题), 仍失败才降级并显著告警
-    try:
-        import sys as _sys
-        _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from nowscore_fetch import fetch_nowscore_match_data
-        NOWSCORE_AVAILABLE = True
-    except ImportError:
-        NOWSCORE_AVAILABLE = False
-        print("  ⚠️⚠️ [策略告警] nowscore_fetch 模块导入失败, 主力辅助数据源不可用!")
-        print("  ⚠️⚠️ 按锁定策略这将全部降级500.com, 请立即检查 nowscore_fetch.py 是否存在/可导入")
 
 # ============================================================
 # Phase 0: 用户输入
@@ -439,14 +416,6 @@ DC_LAMBDA_BLEND = 0.35 # DCλ 与市场λ 的混合权重 (DC占35%)
 # ===== Ultra 12.1: 双选达标池阈值 (用户铁律: 命中率达标后兼顾盈利) =====
 # 双选概率≥此值即满足"命中率第一"底线, 达标池内按赔率最高选。
 # 用户确认: 让胜让平76%已足够稳, 此时应选赔率更优组合而非盲目追求最高概率。
-try:
-    import model_upgrades as _MU
-    _UPG_PARAMS = _MU.load_upgrades()
-    _UPG_OK = [k for k, v in UPGRADES.items() if v]
-    print(f"  [升级] Ultra 12.0 已加载: {len(_UPG_OK)}项开关, 已训参数: {list(_UPG_PARAMS.keys())}")
-except Exception as _e:
-    _MU, _UPG_PARAMS = None, {}
-    print(f"  [升级] model_upgrades 未加载, 全部回退原逻辑: {_e}")
 
 # ===== Ultra 7.4: 杯赛首回合大比分惩罚 (仅限欧冠/欧罗巴/欧协联等两回合制杯赛) =====
 from cup_leg_penalty import get_cup_leg_penalty, clear_cache as clear_leg_cache, is_cup_competition as _is_cup_league
@@ -2034,7 +2003,6 @@ def _persist_ou_snapshot(result, match_num):
     md = (result.get('match_date') or '').strip()
     if not (home and away and md):
         return
-    import sqlite3
     db = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       'predictions', 'historical_odds.db')
     conn = _db_connect(db, timeout=5)
@@ -2583,7 +2551,6 @@ def _load_league_calibration():
             logging.debug('v215_e2e: silent skip: %r', _e)
 
 # 启动时加载 (失败则使用经验值, 不影响原有逻辑)
-_CALIBRATION = _load_league_calibration()
 
 
 def get_league_param(league, param, default):
@@ -2614,16 +2581,8 @@ LEAGUE_HOME_ADV = {
 }
 
 # Ultra 6.6: 用历史标定值覆盖 (如果可用)
-if _CALIBRATION:
-    for _lg, _data in _CALIBRATION['leagues'].items():
-        if _data['sample_size'] >= 20:
-            LEAGUE_HOME_ADV[_lg] = _data['home_adv']
 
 # Ultra 6.6: 用历史标定值覆盖平局率 (LEAGUE_DRAW_RATE 为 engine.calibration 共享对象)
-if _CALIBRATION:
-    for _lg, _data in _CALIBRATION['leagues'].items():
-        if _data['sample_size'] >= 20:
-            LEAGUE_DRAW_RATE[_lg] = _data['d_rate']
 
 # Ultra 6.6: 联赛特定场均进球 (替代硬编码 LEAGUE_AVG_GF=1.3)
 # 语义区分 (Ultra 7.1 修复): 标定库 avg_goals 是"全场总进球"(主+客, 约2.4~3.3),
@@ -2631,28 +2590,11 @@ if _CALIBRATION:
 # 降级路径 total_goals_base 才是全场总进球语义 → 用 LEAGUE_AVG_GOALS_MAP。
 LEAGUE_AVG_GF_MAP = {}     # 单队场均进球 — bayesian_shrinkage 先验
 LEAGUE_AVG_GOALS_MAP = {}  # 全场总进球 — 降级路径总λ基数
-if _CALIBRATION:
-    for _lg, _data in _CALIBRATION['leagues'].items():
-        if _data['sample_size'] >= 20:
-            LEAGUE_AVG_GF_MAP[_lg] = round(_data['avg_goals'] / 2, 4)
-            LEAGUE_AVG_GOALS_MAP[_lg] = _data['avg_goals']
 
 # P5 (2026-11-11): 小杯赛联赛映射 — 把母联赛标定值复制到杯赛 key 下, 使
 # league_avg_goals_map / league_home_adv_map / LEAGUE_DRAW_RATE 对其可查,
 # Elo λ 映射与 HHAD 第4源不再因缺基准而整条失效 (消费方 fusion_pipeline/lambda_model 零改动)。
 # setdefault: 杯赛自身样本达标 (n>=20) 时以实测值为准, 不被别名覆盖。
-if _CALIBRATION:
-    for _cup, _parent in SMALL_CUP_LEAGUE_ALIAS.items():
-        _p = _CALIBRATION['leagues'].get(_parent) if _parent else None
-        if _p and _p['sample_size'] >= 20:
-            _adv, _dr, _ag = _p['home_adv'], _p['d_rate'], _p['avg_goals']
-        else:
-            _adv, _dr, _ag = (SMALL_CUP_POOL_HOME_ADV, SMALL_CUP_POOL_DRAW_RATE,
-                              SMALL_CUP_POOL_AVG_GOALS)
-        LEAGUE_HOME_ADV.setdefault(_cup, _adv)
-        LEAGUE_DRAW_RATE.setdefault(_cup, _dr)
-        LEAGUE_AVG_GOALS_MAP.setdefault(_cup, _ag)
-        LEAGUE_AVG_GF_MAP.setdefault(_cup, round(_ag / 2, 4))
 
 # Ultra 9.3: 联赛特定负二项离散参数r (贝叶斯收缩)
 # 从历史数据估计: r = μ² / (σ² - μ), 其中μ=avg_goals, σ²=进球方差
@@ -2668,66 +2610,6 @@ if _CALIBRATION:
 _DB_R = os.path.join(
     os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__)),
     'predictions', 'historical_odds.db')
-if os.path.exists(_DB_R):
-    _conn_r = None
-    try:
-        _conn_r = _db_connect(_DB_R, read_only=True)
-        _c_r = _conn_r.cursor()
-        # 收集所有联赛的原始MLE估计 + 样本量
-        _all_r_estimates = {}  # league -> (r_ml, n)
-        # 从主表(五大联赛)获取
-        _c_r.execute('''
-            SELECT league_cn, AVG(1.0*home_goals+away_goals) as mu,
-                   AVG(1.0*(home_goals+away_goals)*(home_goals+away_goals)) - AVG(1.0*home_goals+away_goals)*AVG(1.0*home_goals+away_goals) as var,
-                   COUNT(*) as n
-            FROM understat_matches
-            WHERE is_result=1 AND home_goals IS NOT NULL AND away_goals IS NOT NULL
-            GROUP BY league_cn
-            HAVING n >= 30
-        ''')
-        for _row_r in _c_r.fetchall():
-            _lg_r, _mu_r, _var_r, _n_r = _row_r
-            if _mu_r and _var_r and _var_r > _mu_r * 0.01:
-                _r_est = (_mu_r * _mu_r) / max(0.01, _var_r - _mu_r)
-                _r_clamped = max(4.0, min(20.0, _r_est))
-                _all_r_estimates[_lg_r] = (_r_clamped, _n_r)
-        # 从proxy表获取非五大联赛的r
-        _c_r.execute('''
-            SELECT league_cn, AVG(1.0*home_goals+away_goals) as mu,
-                   AVG(1.0*(home_goals+away_goals)*(home_goals+away_goals)) - AVG(1.0*home_goals+away_goals)*AVG(1.0*home_goals+away_goals) as var,
-                   COUNT(*) as n
-            FROM understat_proxy
-            WHERE is_result=1 AND home_goals IS NOT NULL AND away_goals IS NOT NULL
-            GROUP BY league_cn
-            HAVING n >= 20
-        ''')
-        for _row_r in _c_r.fetchall():
-            _lg_r, _mu_r, _var_r, _n_r = _row_r
-            if _mu_r and _var_r and _var_r > _mu_r * 0.01 and _lg_r not in _all_r_estimates:
-                _r_est = (_mu_r * _mu_r) / max(0.01, _var_r - _mu_r)
-                _r_clamped = max(4.0, min(20.0, _r_est))
-                _all_r_estimates[_lg_r] = (_r_clamped, _n_r)
-
-        if _all_r_estimates:
-            # 计算全局加权平均r (用样本量加权)
-            _total_n = sum(n for _, n in _all_r_estimates.values())
-            _r_global = sum(r * n for r, n in _all_r_estimates.values()) / _total_n if _total_n > 0 else 10.0
-            # 贝叶斯收缩: 向全局均值收缩
-            _SHRINK_C = 50.0  # 收缩强度常数
-            for _lg_r, (_r_ml, _n_r) in _all_r_estimates.items():
-                _shrink_weight = _n_r / (_n_r + _SHRINK_C)
-                _r_shrunk = _shrink_weight * _r_ml + (1.0 - _shrink_weight) * _r_global
-                LEAGUE_R_PARAM[_lg_r] = max(4.0, min(20.0, _r_shrunk))
-                _LEAGUE_R_N[_lg_r] = _n_r
-    except Exception as _e:
-        logging.debug('v215_e2e: silent skip: %r', _e)
-    finally:
-        # 修复: 异常时也关闭连接, 避免句柄泄漏
-        if _conn_r is not None:
-            try:
-                _conn_r.close()
-            except Exception as _e:
-                logging.debug('v215_e2e: silent skip: %r', _e)
 
 # Ultra 9.3: 联赛特定半场进球比例 (从 historical_matches 数据驱动)
 # 替代固定 0.45/0.55 分拆, 用于 compute_half_full 半全场预测
@@ -2736,36 +2618,6 @@ if os.path.exists(_DB_R):
 _DB_HT = os.path.join(
     os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__)),
     'predictions', 'historical_odds.db')
-if os.path.exists(_DB_HT):
-    _conn_ht = None
-    try:
-        _conn_ht = _db_connect(_DB_HT, read_only=True)
-        _c_ht = _conn_ht.cursor()
-        # 从 historical_matches 表计算每联赛半场进球比例
-        # 半场比例 = 半场总进球 / 全场总进球
-        _c_ht.execute('''
-            SELECT league, COUNT(*) as n,
-                   AVG(1.0*half_home_score+half_away_score) / NULLIF(AVG(1.0*home_score+away_score), 0) as ht_ratio
-            FROM historical_matches
-            WHERE half_home_score IS NOT NULL AND home_score IS NOT NULL
-              AND (home_score+away_score) > 0
-              AND league IS NOT NULL AND league != ''
-            GROUP BY league
-            HAVING n >= 30
-        ''')
-        for _row_ht in _c_ht.fetchall():
-            _lg_ht, _n_ht, _ratio_ht = _row_ht
-            if _ratio_ht and 0.2 < _ratio_ht < 0.6:
-                LEAGUE_HT_RATIO[_lg_ht] = round(_ratio_ht, 3)
-    except Exception as _e:
-        logging.debug('v215_e2e: silent skip: %r', _e)
-    finally:
-        # 修复: 异常时也关闭连接, 避免句柄泄漏
-        if _conn_ht is not None:
-            try:
-                _conn_ht.close()
-            except Exception as _e:
-                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # P-B: 联赛特定 Dixon-Coles ρ — 从 historical_matches 低比分格(0-0/1-0/0-1/1-1)
@@ -2774,159 +2626,11 @@ if os.path.exists(_DB_HT):
 _DB_RHO = os.path.join(
     os.environ.get('SPORTTERY_WORKSPACE') or os.path.dirname(os.path.abspath(__file__)),
     'predictions', 'historical_odds.db')
-if os.path.exists(_DB_RHO):
-    _conn_rho = None
-    try:
-        import math as _math_rho
-
-        def _dc_rho_grid_fit(lh, la, p00, p10, p01, p11):
-            """固定联赛场均 λ, 对 4 个低比分格经验频率做 ρ 网格 MLE"""
-            def _pois(k, l):
-                return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
-            base = [_pois(0, lh) * _pois(0, la), _pois(1, lh) * _pois(0, la),
-                    _pois(0, lh) * _pois(1, la), _pois(1, lh) * _pois(1, la)]
-            obs = (p00, p10, p01, p11)
-            best_rho, best_ll = -0.05, -1e30
-            _r = -0.20
-            while _r <= 0.0001:
-                taus = (1 - lh * la * _r, 1 + la * _r, 1 + lh * _r, 1 - _r)
-                if min(taus) > 0:
-                    ll = sum(o * _math_rho.log(max(b * t, 1e-12))
-                             for o, b, t in zip(obs, base, taus))
-                    if ll > best_ll:
-                        best_ll, best_rho = ll, _r
-                _r += 0.005
-            return best_rho
-
-        _conn_rho = _db_connect(_DB_RHO, read_only=True)
-        _g = _conn_rho.execute('''
-            SELECT AVG(1.0*home_score), AVG(1.0*away_score),
-                   AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
-            FROM historical_matches
-            WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
-        _rho_global = _dc_rho_grid_fit(*_g) if _g and _g[0] else -0.05
-        for _row in _conn_rho.execute('''
-            SELECT league, COUNT(*) n,
-                   AVG(1.0*home_score), AVG(1.0*away_score),
-                   AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
-                   AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
-            FROM historical_matches
-            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
-              AND league IS NOT NULL AND league != ''
-            GROUP BY league HAVING n >= 60'''):
-            _rho_mle = _dc_rho_grid_fit(_row[2], _row[3], _row[4], _row[5], _row[6], _row[7])
-            # 贝叶斯收缩 (C=150): 小样本联赛向全局 ρ 收缩
-            LEAGUE_RHO_PARAM[_row[0]] = round((_row[1] * _rho_mle + 150 * _rho_global) / (_row[1] + 150), 4)
-        if LEAGUE_RHO_PARAM:
-            print(f"  [P-B] 联赛DC-ρ标定: {len(LEAGUE_RHO_PARAM)}个联赛 "
-                  f"(全局ρ={_rho_global:.3f}, 范围[{min(LEAGUE_RHO_PARAM.values()):.3f},{max(LEAGUE_RHO_PARAM.values()):.3f}])")
-    except Exception as _e_rho:
-        print(f"  [P-B] 联赛ρ拟合失败, 保持启发式: {_e_rho}")
-    finally:
-        if _conn_rho is not None:
-            try:
-                _conn_rho.close()
-            except Exception as _e:
-                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # P-C: BP混合权重 w 联赛化 — 在联赛ρ(P-B)已固定的DC矩阵与BP矩阵之间,
 # 对每联赛完整比分分布做 w 网格 MLE 拟合, 贝叶斯收缩(C=150)到全局w。
 # 空 dict 时 matrix.py 保持 0.5 固定混合 (零变化); 只读 DB, 启动一次性计算。
-if os.path.exists(_DB_RHO):
-    _conn_bp = None
-    try:
-        from model_upgrades import bp_matrix as _bp_matrix_fn
-
-        _BPW_MG = 8  # 拟合矩阵 0~8 球 (尾部忽略, 各自归一化)
-
-        def _dc_mat_fit(lh, la, rho_l):
-            """纯Poisson + DC-ρ低比分修正 + 归一化 (与P-B拟合同精度的近似)"""
-            def _pois(k, l):
-                return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
-            m = {(i, j): _pois(i, lh) * _pois(j, la)
-                 for i in range(_BPW_MG + 1) for j in range(_BPW_MG + 1)}
-            m[(0, 0)] *= (1 - lh * la * rho_l)
-            m[(1, 0)] *= (1 + la * rho_l)
-            m[(0, 1)] *= (1 + lh * rho_l)
-            m[(1, 1)] *= (1 - rho_l)
-            s = sum(m.values())
-            return {k: v / s for k, v in m.items()} if s > 0 else m
-
-        def _bpw_grid_fit(lh, la, rho_l, dist):
-            """dist: {(h,a): 频次} → w 网格 MLE; DC用联赛ρ, BP用全局BP_RHO"""
-            dc = _dc_mat_fit(lh, la, rho_l)
-            bp = _bp_matrix_fn(lh, la, rho=BP_RHO, max_goals=_BPW_MG)
-            obs = {(h, a): c for (h, a), c in dist.items() if h <= _BPW_MG and a <= _BPW_MG}
-            if not obs:
-                return 0.5
-            best_w, best_ll = 0.5, -1e30
-            _w = 0.0
-            while _w <= 0.5001:
-                ll = sum(c * _math_rho.log(max((1 - _w) * dc.get((h, a), 0.0)
-                                               + _w * bp.get((h, a), 0.0), 1e-12))
-                         for (h, a), c in obs.items())
-                if ll > best_ll:
-                    best_ll, best_w = ll, _w
-                _w += 0.05
-            return best_w
-
-        def _league_dist(rows):
-            return {(r[0], r[1]): r[2] for r in rows}
-
-        _conn_bp = _db_connect(_DB_RHO, read_only=True)
-        # 全局: 场均 λ + 完整比分分布
-        _g2 = _conn_bp.execute('''
-            SELECT AVG(1.0*home_score), AVG(1.0*away_score)
-            FROM historical_matches
-            WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
-        _rows_all = _conn_bp.execute('''
-            SELECT home_score, away_score, COUNT(*)
-            FROM historical_matches
-            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
-            GROUP BY home_score, away_score''').fetchall()
-        _w_global = 0.5
-        if _g2 and _g2[0]:
-            _w_global = _bpw_grid_fit(_g2[0], _g2[1], -0.05, _league_dist(_rows_all))
-        # 联赛级 (样本>=60, 与P-B同门槛)
-        for _lg in _conn_bp.execute('''
-            SELECT league FROM historical_matches
-            WHERE home_score IS NOT NULL AND away_score IS NOT NULL
-              AND league IS NOT NULL AND league != ''
-            GROUP BY league HAVING COUNT(*) >= 60'''):
-            _name = _lg[0]
-            _gg = _conn_bp.execute('''
-                SELECT AVG(1.0*home_score), AVG(1.0*away_score), COUNT(*)
-                FROM historical_matches
-                WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL''',
-                                   (_name,)).fetchone()
-            _rows_lg = _conn_bp.execute('''
-                SELECT home_score, away_score, COUNT(*)
-                FROM historical_matches
-                WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL
-                GROUP BY home_score, away_score''', (_name,)).fetchall()
-            if not _gg or not _gg[0]:
-                continue
-            _rho_l = LEAGUE_RHO_PARAM.get(_name, -0.05)
-            _w_mle = _bpw_grid_fit(_gg[0], _gg[1], _rho_l, _league_dist(_rows_lg))
-            # 贝叶斯收缩 (C=150): 小样本联赛向全局 w 收缩
-            LEAGUE_BP_WEIGHT[_name] = round((_gg[2] * _w_mle + 150 * _w_global) / (_gg[2] + 150), 3)
-        if LEAGUE_BP_WEIGHT:
-            print(f"  [P-C] BP混合权重标定: {len(LEAGUE_BP_WEIGHT)}个联赛 "
-                  f"(全局w={_w_global:.2f}, 范围[{min(LEAGUE_BP_WEIGHT.values()):.2f},{max(LEAGUE_BP_WEIGHT.values()):.2f}])")
-    except Exception as _e_bp:
-        print(f"  [P-C] BP混合权重拟合失败, 保持0.5固定: {_e_bp}")
-    finally:
-        if _conn_bp is not None:
-            try:
-                _conn_bp.close()
-            except Exception as _e:
-                logging.debug('v215_e2e: silent skip: %r', _e)
 
 
 # ============================================================
@@ -2967,7 +2671,6 @@ def _load_advanced_calibration():
         print(f'  [高级标定] 加载失败, 跳过: {e}')
         return None
 
-_ADV_CALIB = _load_advanced_calibration()
 
 # Ultra 10.1: 赔率变动方向与幅度预测价值量化校准因子
 # 数据源: predictions/odds_movement_calibration.json (3274场, 31个联赛, 5个赔率区间, 4个幅度分层)
@@ -3004,7 +2707,6 @@ def _load_odds_movement_calibration():
         print(f'  [赔率变动] 加载失败, 跳过: {e}')
         return None
 
-_ODDS_MOVEMENT_CALIB = _load_odds_movement_calibration()
 
 # Ultra 10.3: 模型校准偏差修正因子 (3290场数据分析)
 # 数据源: predictions/model_calibration.json
@@ -3033,7 +2735,6 @@ def _load_model_calibration():
         print(f'  [模型校准] 加载失败, 跳过: {e}')
         return None
 
-_MODEL_CALIB = _load_model_calibration()
 
 # Ultra 10.3: 体彩各玩法赔率偏差校准因子
 # 数据源: predictions/sporttery_pools_calibration.json
@@ -3064,7 +2765,6 @@ def _load_pools_calibration():
         print(f'  [体彩池] 加载失败, 跳过: {e}')
         return None
 
-_POOLS_CALIB = _load_pools_calibration()
 
 # Ultra 10.4: 联赛模式校准因子 (4449场, 42个联赛)
 # 数据源: predictions/league_patterns_analysis.json
@@ -3096,7 +2796,6 @@ def _load_league_patterns_calibration():
         print(f'  [联赛模式] 加载失败, 跳过: {e}')
         return None
 
-_LEAGUE_PATTERNS_CALIB = _load_league_patterns_calibration()
 
 # Ultra 10.6: 体彩赔率变动特征 + 玩法矛盾信号校准因子 (3274场)
 # 数据源: predictions/odds_change_analysis_calibration.json
@@ -3132,7 +2831,6 @@ def _load_odds_change_analysis_calibration():
         print(f'  [赔率变动分析] 加载失败, 跳过: {e}')
         return None
 
-_ODDS_CHANGE_ANALYSIS_CALIB = _load_odds_change_analysis_calibration()
 
 # --- 历史数据库连接 (单例, 懒加载, 进程级缓存) ---
 # Ultra 10.0: 统一连接管理, 所有DB查询均通过此函数获取连接
@@ -3190,7 +2888,7 @@ def _get_adv_db():
 # ============================================================
 
 # 中文→英文球队名映射 (五大联赛)
-# 唯一数据源为 src/config.TEAM_NAME_MAP (P3-7 清理后为生产队名映射唯一入口),
+# 唯一数据源为 domain/team_name_mapping.TEAM_NAME_MAP (P3-7 清理后为生产队名映射唯一入口),
 # 下方 _XG_TEAM_MAP_LOCAL 仅作导入失败时的兜底及本地覆盖
 _XG_TEAM_MAP_LOCAL = {
     # 英超
@@ -3235,9 +2933,9 @@ _XG_TEAM_MAP_LOCAL = {
     "圣埃蒂安": "Saint-Etienne", "斯特拉斯": "Strasbourg", "图卢兹": "Toulouse",
 }
 
-# 合并: src/config 为唯一源, 本地表覆盖差异项 (如 利兹联→Leeds United)
+# 合并: domain/team_name_mapping 为唯一源, 本地表覆盖差异项 (如 利兹联→Leeds United)
 try:
-    from src.config import TEAM_NAME_MAP as _CFG_TEAM_MAP
+    from domain.team_name_mapping import TEAM_NAME_MAP as _CFG_TEAM_MAP
     _XG_TEAM_MAP = {**_CFG_TEAM_MAP, **_XG_TEAM_MAP_LOCAL}
 except Exception:
     _XG_TEAM_MAP = _XG_TEAM_MAP_LOCAL
@@ -3659,6 +3357,7 @@ def fetch_xg_rolling_stats(team_cn, match_date, league_cn='', window=40):
 
 
 def predict_match(match_num, data):
+    bootstrap(verbose=False)
     """七步预测 — 内部计算，仅输出结论 (编排逻辑在 engine.predict)"""
     runtime = {
         '_get_adv_db': _get_adv_db,
@@ -3920,6 +3619,7 @@ def pre_swot_snapshot_view(pred_data, recomputed_keys=None):
 # Main: 端到端执行 + 全程监测
 # ============================================================
 def main():
+    bootstrap(verbose=True)
     t0 = time.time()
     monitor = []  # [(phase, elapsed, data_size, detail)]
 
@@ -4611,6 +4311,335 @@ def main():
         return 0
     print(f"  [失败] 批次未完整完成: {batch_status.get('note') or '存在失败场次'} (exit 1)")
     return 1
+
+
+# ============================================================
+# 显式初始化 (import 阶段零 IO / 零 stdout)
+# ============================================================
+_BOOTSTRAPPED = False
+
+def bootstrap(*, verbose=True):
+    """加载升级开关、联赛标定与校准因子; main/首次属性访问时显式触发。"""
+    global _BOOTSTRAPPED, MemoryStore, NOWSCORE_AVAILABLE, _ADV_CALIB, _BPW_MG, _CALIBRATION, _LEAGUE_PATTERNS_CALIB, _MODEL_CALIB, _MU, _ODDS_CHANGE_ANALYSIS_CALIB, _ODDS_MOVEMENT_CALIB, _POOLS_CALIB, _SHRINK_C, _UPG_OK, _UPG_PARAMS, _all_r_estimates, _bp_matrix_fn, _bpw_grid_fit, _c_ht, _c_r, _conn_bp, _conn_ht, _conn_r, _conn_rho, _dc_mat_fit, _dc_rho_grid_fit, _g, _g2, _gg, _league_dist, _math_rho, _mem, _name, _p, _pois, _r, _r_clamped, _r_est, _r_global, _r_shrunk, _rho_global, _rho_l, _rho_mle, _rows_all, _rows_lg, _shrink_weight, _sys, _total_n, _w, _w_global, _w_mle, base, bp, dc, fetch_nowscore_match_data, ll, m, obs, s, taus
+    if _BOOTSTRAPPED:
+        return
+    import contextlib
+    with contextlib.redirect_stdout(sys.stdout if verbose else io.StringIO()):
+        configure_trap_stats(_load_trap_stats())
+        try:
+            from memory import MemoryStore
+            _mem = MemoryStore(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'predictions', 'memory_store.json'))
+        except Exception:
+            _mem = None
+        try:
+            from nowscore_fetch import fetch_nowscore_match_data
+            # Ultra 13.5.2: 沙箱环境 nowscore 网络不可达, 通过环境变量跳过
+            NOWSCORE_AVAILABLE = True and not os.environ.get('SKIP_NOWSCORE')
+            if os.environ.get('SKIP_NOWSCORE'):
+                print("  [nowscore] SKIP_NOWSCORE=1, 跳过 nowscore 数据源")
+        except ImportError:
+            # 🔒 策略要求 nowscore 不得随意禁用: 导入失败时按策略重试一次
+            # (可能是工作目录/sys.path 问题), 仍失败才降级并显著告警
+            try:
+                import sys as _sys
+                _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                from nowscore_fetch import fetch_nowscore_match_data
+                NOWSCORE_AVAILABLE = True
+            except ImportError:
+                NOWSCORE_AVAILABLE = False
+                print("  ⚠️⚠️ [策略告警] nowscore_fetch 模块导入失败, 主力辅助数据源不可用!")
+                print("  ⚠️⚠️ 按锁定策略这将全部降级500.com, 请立即检查 nowscore_fetch.py 是否存在/可导入")
+        try:
+            import model_upgrades as _MU
+            _UPG_PARAMS = _MU.load_upgrades()
+            _UPG_OK = [k for k, v in UPGRADES.items() if v]
+            print(f"  [升级] Ultra 12.0 已加载: {len(_UPG_OK)}项开关, 已训参数: {list(_UPG_PARAMS.keys())}")
+        except Exception as _e:
+            _MU, _UPG_PARAMS = None, {}
+            print(f"  [升级] model_upgrades 未加载, 全部回退原逻辑: {_e}")
+        _CALIBRATION = _load_league_calibration()
+        if _CALIBRATION:
+            for _lg, _data in _CALIBRATION['leagues'].items():
+                if _data['sample_size'] >= 20:
+                    LEAGUE_HOME_ADV[_lg] = _data['home_adv']
+        if _CALIBRATION:
+            for _lg, _data in _CALIBRATION['leagues'].items():
+                if _data['sample_size'] >= 20:
+                    LEAGUE_DRAW_RATE[_lg] = _data['d_rate']
+        if _CALIBRATION:
+            for _lg, _data in _CALIBRATION['leagues'].items():
+                if _data['sample_size'] >= 20:
+                    LEAGUE_AVG_GF_MAP[_lg] = round(_data['avg_goals'] / 2, 4)
+                    LEAGUE_AVG_GOALS_MAP[_lg] = _data['avg_goals']
+        if _CALIBRATION:
+            for _cup, _parent in SMALL_CUP_LEAGUE_ALIAS.items():
+                _p = _CALIBRATION['leagues'].get(_parent) if _parent else None
+                if _p and _p['sample_size'] >= 20:
+                    _adv, _dr, _ag = _p['home_adv'], _p['d_rate'], _p['avg_goals']
+                else:
+                    _adv, _dr, _ag = (SMALL_CUP_POOL_HOME_ADV, SMALL_CUP_POOL_DRAW_RATE,
+                                      SMALL_CUP_POOL_AVG_GOALS)
+                LEAGUE_HOME_ADV.setdefault(_cup, _adv)
+                LEAGUE_DRAW_RATE.setdefault(_cup, _dr)
+                LEAGUE_AVG_GOALS_MAP.setdefault(_cup, _ag)
+                LEAGUE_AVG_GF_MAP.setdefault(_cup, round(_ag / 2, 4))
+        if os.path.exists(_DB_R):
+            _conn_r = None
+            try:
+                _conn_r = _db_connect(_DB_R, read_only=True)
+                _c_r = _conn_r.cursor()
+                # 收集所有联赛的原始MLE估计 + 样本量
+                _all_r_estimates = {}  # league -> (r_ml, n)
+                # 从主表(五大联赛)获取
+                _c_r.execute('''
+                    SELECT league_cn, AVG(1.0*home_goals+away_goals) as mu,
+                           AVG(1.0*(home_goals+away_goals)*(home_goals+away_goals)) - AVG(1.0*home_goals+away_goals)*AVG(1.0*home_goals+away_goals) as var,
+                           COUNT(*) as n
+                    FROM understat_matches
+                    WHERE is_result=1 AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+                    GROUP BY league_cn
+                    HAVING n >= 30
+                ''')
+                for _row_r in _c_r.fetchall():
+                    _lg_r, _mu_r, _var_r, _n_r = _row_r
+                    if _mu_r and _var_r and _var_r > _mu_r * 0.01:
+                        _r_est = (_mu_r * _mu_r) / max(0.01, _var_r - _mu_r)
+                        _r_clamped = max(4.0, min(20.0, _r_est))
+                        _all_r_estimates[_lg_r] = (_r_clamped, _n_r)
+                # 从proxy表获取非五大联赛的r
+                _c_r.execute('''
+                    SELECT league_cn, AVG(1.0*home_goals+away_goals) as mu,
+                           AVG(1.0*(home_goals+away_goals)*(home_goals+away_goals)) - AVG(1.0*home_goals+away_goals)*AVG(1.0*home_goals+away_goals) as var,
+                           COUNT(*) as n
+                    FROM understat_proxy
+                    WHERE is_result=1 AND home_goals IS NOT NULL AND away_goals IS NOT NULL
+                    GROUP BY league_cn
+                    HAVING n >= 20
+                ''')
+                for _row_r in _c_r.fetchall():
+                    _lg_r, _mu_r, _var_r, _n_r = _row_r
+                    if _mu_r and _var_r and _var_r > _mu_r * 0.01 and _lg_r not in _all_r_estimates:
+                        _r_est = (_mu_r * _mu_r) / max(0.01, _var_r - _mu_r)
+                        _r_clamped = max(4.0, min(20.0, _r_est))
+                        _all_r_estimates[_lg_r] = (_r_clamped, _n_r)
+
+                if _all_r_estimates:
+                    # 计算全局加权平均r (用样本量加权)
+                    _total_n = sum(n for _, n in _all_r_estimates.values())
+                    _r_global = sum(r * n for r, n in _all_r_estimates.values()) / _total_n if _total_n > 0 else 10.0
+                    # 贝叶斯收缩: 向全局均值收缩
+                    _SHRINK_C = 50.0  # 收缩强度常数
+                    for _lg_r, (_r_ml, _n_r) in _all_r_estimates.items():
+                        _shrink_weight = _n_r / (_n_r + _SHRINK_C)
+                        _r_shrunk = _shrink_weight * _r_ml + (1.0 - _shrink_weight) * _r_global
+                        LEAGUE_R_PARAM[_lg_r] = max(4.0, min(20.0, _r_shrunk))
+                        _LEAGUE_R_N[_lg_r] = _n_r
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
+            finally:
+                # 修复: 异常时也关闭连接, 避免句柄泄漏
+                if _conn_r is not None:
+                    try:
+                        _conn_r.close()
+                    except Exception as _e:
+                        logging.debug('v215_e2e: silent skip: %r', _e)
+        if os.path.exists(_DB_HT):
+            _conn_ht = None
+            try:
+                _conn_ht = _db_connect(_DB_HT, read_only=True)
+                _c_ht = _conn_ht.cursor()
+                # 从 historical_matches 表计算每联赛半场进球比例
+                # 半场比例 = 半场总进球 / 全场总进球
+                _c_ht.execute('''
+                    SELECT league, COUNT(*) as n,
+                           AVG(1.0*half_home_score+half_away_score) / NULLIF(AVG(1.0*home_score+away_score), 0) as ht_ratio
+                    FROM historical_matches
+                    WHERE half_home_score IS NOT NULL AND home_score IS NOT NULL
+                      AND (home_score+away_score) > 0
+                      AND league IS NOT NULL AND league != ''
+                    GROUP BY league
+                    HAVING n >= 30
+                ''')
+                for _row_ht in _c_ht.fetchall():
+                    _lg_ht, _n_ht, _ratio_ht = _row_ht
+                    if _ratio_ht and 0.2 < _ratio_ht < 0.6:
+                        LEAGUE_HT_RATIO[_lg_ht] = round(_ratio_ht, 3)
+            except Exception as _e:
+                logging.debug('v215_e2e: silent skip: %r', _e)
+            finally:
+                # 修复: 异常时也关闭连接, 避免句柄泄漏
+                if _conn_ht is not None:
+                    try:
+                        _conn_ht.close()
+                    except Exception as _e:
+                        logging.debug('v215_e2e: silent skip: %r', _e)
+        if os.path.exists(_DB_RHO):
+            _conn_rho = None
+            try:
+                import math as _math_rho
+
+                def _dc_rho_grid_fit(lh, la, p00, p10, p01, p11):
+                    """固定联赛场均 λ, 对 4 个低比分格经验频率做 ρ 网格 MLE"""
+                    def _pois(k, l):
+                        return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
+                    base = [_pois(0, lh) * _pois(0, la), _pois(1, lh) * _pois(0, la),
+                            _pois(0, lh) * _pois(1, la), _pois(1, lh) * _pois(1, la)]
+                    obs = (p00, p10, p01, p11)
+                    best_rho, best_ll = -0.05, -1e30
+                    _r = -0.20
+                    while _r <= 0.0001:
+                        taus = (1 - lh * la * _r, 1 + la * _r, 1 + lh * _r, 1 - _r)
+                        if min(taus) > 0:
+                            ll = sum(o * _math_rho.log(max(b * t, 1e-12))
+                                     for o, b, t in zip(obs, base, taus))
+                            if ll > best_ll:
+                                best_ll, best_rho = ll, _r
+                        _r += 0.005
+                    return best_rho
+
+                _conn_rho = _db_connect(_DB_RHO, read_only=True)
+                _g = _conn_rho.execute('''
+                    SELECT AVG(1.0*home_score), AVG(1.0*away_score),
+                           AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
+                    FROM historical_matches
+                    WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
+                _rho_global = _dc_rho_grid_fit(*_g) if _g and _g[0] else -0.05
+                for _row in _conn_rho.execute('''
+                    SELECT league, COUNT(*) n,
+                           AVG(1.0*home_score), AVG(1.0*away_score),
+                           AVG(CASE WHEN home_score=0 AND away_score=0 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=1 AND away_score=0 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=0 AND away_score=1 THEN 1.0 ELSE 0 END),
+                           AVG(CASE WHEN home_score=1 AND away_score=1 THEN 1.0 ELSE 0 END)
+                    FROM historical_matches
+                    WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+                      AND league IS NOT NULL AND league != ''
+                    GROUP BY league HAVING n >= 60'''):
+                    _rho_mle = _dc_rho_grid_fit(_row[2], _row[3], _row[4], _row[5], _row[6], _row[7])
+                    # 贝叶斯收缩 (C=150): 小样本联赛向全局 ρ 收缩
+                    LEAGUE_RHO_PARAM[_row[0]] = round((_row[1] * _rho_mle + 150 * _rho_global) / (_row[1] + 150), 4)
+                if LEAGUE_RHO_PARAM:
+                    print(f"  [P-B] 联赛DC-ρ标定: {len(LEAGUE_RHO_PARAM)}个联赛 "
+                          f"(全局ρ={_rho_global:.3f}, 范围[{min(LEAGUE_RHO_PARAM.values()):.3f},{max(LEAGUE_RHO_PARAM.values()):.3f}])")
+            except Exception as _e_rho:
+                print(f"  [P-B] 联赛ρ拟合失败, 保持启发式: {_e_rho}")
+            finally:
+                if _conn_rho is not None:
+                    try:
+                        _conn_rho.close()
+                    except Exception as _e:
+                        logging.debug('v215_e2e: silent skip: %r', _e)
+        if os.path.exists(_DB_RHO):
+            _conn_bp = None
+            try:
+                from model_upgrades import bp_matrix as _bp_matrix_fn
+
+                _BPW_MG = 8  # 拟合矩阵 0~8 球 (尾部忽略, 各自归一化)
+
+                def _dc_mat_fit(lh, la, rho_l):
+                    """纯Poisson + DC-ρ低比分修正 + 归一化 (与P-B拟合同精度的近似)"""
+                    def _pois(k, l):
+                        return _math_rho.exp(-l) * l ** k / _math_rho.factorial(k)
+                    m = {(i, j): _pois(i, lh) * _pois(j, la)
+                         for i in range(_BPW_MG + 1) for j in range(_BPW_MG + 1)}
+                    m[(0, 0)] *= (1 - lh * la * rho_l)
+                    m[(1, 0)] *= (1 + la * rho_l)
+                    m[(0, 1)] *= (1 + lh * rho_l)
+                    m[(1, 1)] *= (1 - rho_l)
+                    s = sum(m.values())
+                    return {k: v / s for k, v in m.items()} if s > 0 else m
+
+                def _bpw_grid_fit(lh, la, rho_l, dist):
+                    """dist: {(h,a): 频次} → w 网格 MLE; DC用联赛ρ, BP用全局BP_RHO"""
+                    dc = _dc_mat_fit(lh, la, rho_l)
+                    bp = _bp_matrix_fn(lh, la, rho=BP_RHO, max_goals=_BPW_MG)
+                    obs = {(h, a): c for (h, a), c in dist.items() if h <= _BPW_MG and a <= _BPW_MG}
+                    if not obs:
+                        return 0.5
+                    best_w, best_ll = 0.5, -1e30
+                    _w = 0.0
+                    while _w <= 0.5001:
+                        ll = sum(c * _math_rho.log(max((1 - _w) * dc.get((h, a), 0.0)
+                                                       + _w * bp.get((h, a), 0.0), 1e-12))
+                                 for (h, a), c in obs.items())
+                        if ll > best_ll:
+                            best_ll, best_w = ll, _w
+                        _w += 0.05
+                    return best_w
+
+                def _league_dist(rows):
+                    return {(r[0], r[1]): r[2] for r in rows}
+
+                _conn_bp = _db_connect(_DB_RHO, read_only=True)
+                # 全局: 场均 λ + 完整比分分布
+                _g2 = _conn_bp.execute('''
+                    SELECT AVG(1.0*home_score), AVG(1.0*away_score)
+                    FROM historical_matches
+                    WHERE home_score IS NOT NULL AND away_score IS NOT NULL''').fetchone()
+                _rows_all = _conn_bp.execute('''
+                    SELECT home_score, away_score, COUNT(*)
+                    FROM historical_matches
+                    WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+                    GROUP BY home_score, away_score''').fetchall()
+                _w_global = 0.5
+                if _g2 and _g2[0]:
+                    _w_global = _bpw_grid_fit(_g2[0], _g2[1], -0.05, _league_dist(_rows_all))
+                # 联赛级 (样本>=60, 与P-B同门槛)
+                for _lg in _conn_bp.execute('''
+                    SELECT league FROM historical_matches
+                    WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+                      AND league IS NOT NULL AND league != ''
+                    GROUP BY league HAVING COUNT(*) >= 60'''):
+                    _name = _lg[0]
+                    _gg = _conn_bp.execute('''
+                        SELECT AVG(1.0*home_score), AVG(1.0*away_score), COUNT(*)
+                        FROM historical_matches
+                        WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL''',
+                                           (_name,)).fetchone()
+                    _rows_lg = _conn_bp.execute('''
+                        SELECT home_score, away_score, COUNT(*)
+                        FROM historical_matches
+                        WHERE league = ? AND home_score IS NOT NULL AND away_score IS NOT NULL
+                        GROUP BY home_score, away_score''', (_name,)).fetchall()
+                    if not _gg or not _gg[0]:
+                        continue
+                    _rho_l = LEAGUE_RHO_PARAM.get(_name, -0.05)
+                    _w_mle = _bpw_grid_fit(_gg[0], _gg[1], _rho_l, _league_dist(_rows_lg))
+                    # 贝叶斯收缩 (C=150): 小样本联赛向全局 w 收缩
+                    LEAGUE_BP_WEIGHT[_name] = round((_gg[2] * _w_mle + 150 * _w_global) / (_gg[2] + 150), 3)
+                if LEAGUE_BP_WEIGHT:
+                    print(f"  [P-C] BP混合权重标定: {len(LEAGUE_BP_WEIGHT)}个联赛 "
+                          f"(全局w={_w_global:.2f}, 范围[{min(LEAGUE_BP_WEIGHT.values()):.2f},{max(LEAGUE_BP_WEIGHT.values()):.2f}])")
+            except Exception as _e_bp:
+                print(f"  [P-C] BP混合权重拟合失败, 保持0.5固定: {_e_bp}")
+            finally:
+                if _conn_bp is not None:
+                    try:
+                        _conn_bp.close()
+                    except Exception as _e:
+                        logging.debug('v215_e2e: silent skip: %r', _e)
+        _ADV_CALIB = _load_advanced_calibration()
+        _ODDS_MOVEMENT_CALIB = _load_odds_movement_calibration()
+        _MODEL_CALIB = _load_model_calibration()
+        _POOLS_CALIB = _load_pools_calibration()
+        _LEAGUE_PATTERNS_CALIB = _load_league_patterns_calibration()
+        _ODDS_CHANGE_ANALYSIS_CALIB = _load_odds_change_analysis_calibration()
+    _BOOTSTRAPPED = True
+
+
+_BOOTSTRAP_NAMES = frozenset(('MemoryStore', 'NOWSCORE_AVAILABLE', '_ADV_CALIB', '_BPW_MG', '_CALIBRATION', '_LEAGUE_PATTERNS_CALIB', '_MODEL_CALIB', '_MU', '_ODDS_CHANGE_ANALYSIS_CALIB', '_ODDS_MOVEMENT_CALIB', '_POOLS_CALIB', '_SHRINK_C', '_UPG_OK', '_UPG_PARAMS', '_all_r_estimates', '_bp_matrix_fn', '_bpw_grid_fit', '_c_ht', '_c_r', '_conn_bp', '_conn_ht', '_conn_r', '_conn_rho', '_dc_mat_fit', '_dc_rho_grid_fit', '_g', '_g2', '_gg', '_league_dist', '_math_rho', '_mem', '_name', '_p', '_pois', '_r', '_r_clamped', '_r_est', '_r_global', '_r_shrunk', '_rho_global', '_rho_l', '_rho_mle', '_rows_all', '_rows_lg', '_shrink_weight', '_sys', '_total_n', '_w', '_w_global', '_w_mle', 'base', 'bp', 'dc', 'fetch_nowscore_match_data', 'll', 'm', 'obs', 's', 'taus'))
+
+
+def __getattr__(name):
+    if name in _BOOTSTRAP_NAMES and not _BOOTSTRAPPED:
+        bootstrap(verbose=False)
+        if name in globals():
+            return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 if __name__ == '__main__':
     sys.exit(main())
